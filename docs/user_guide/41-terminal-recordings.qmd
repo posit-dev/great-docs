@@ -553,6 +553,7 @@ The shortcode accepts the following options to control player behavior:
 | `poster` | `"0"` | Time (in seconds) of the frame shown before playback starts |
 | `controls` | `"true"` | Show the control bar |
 | `theme` | `"auto"` | Player color mode: `auto`, `dark`, or `light` (see [Player colors](#player-colors)) |
+| `id` | *(none)* | The player's id, for [links to a moment](#linking-to-a-moment) in it |
 
 All options are specified as key-value attributes on the shortcode. Unrecognized options are
 silently ignored, so you can safely add new ones as they become available.
@@ -711,6 +712,36 @@ Here are some guidelines for effective chapter placement:
 
 Well-placed chapters transform a continuous recording into a structured, navigable lesson that
 readers can work through at their own pace.
+
+## Linking to a Moment
+
+A link can open a recording at a time or a chapter. Add it to the page's URL after `#`:
+
+| Link | Opens the recording at |
+|------|------------------------|
+| `#t=12.5` | 12.5 seconds |
+| `#t=1:05` | 1 minute 5 seconds (`h:mm:ss` works too) |
+| `#chapter=install-the-cli` | The start of the chapter labelled "Install the CLI" |
+| `#chapter=2` | The start of the second chapter |
+| `#chapter=install-the-cli&t=3` | 3 seconds into that chapter |
+
+A chapter is written like a heading's id: its label in lowercase, with dashes between the words and
+accents left off. The player scrolls into view at that moment and waits there, or plays on from it
+if it autoplays. A link to a chapter that isn't there leaves the player as it is.
+
+Links go to the first recording on the page. To link to another one, give it an `id` and add
+`player=` to the link:
+
+```{shortcodes="false"}
+{{< termshow file="assets/workflow" id="workflow" >}}
+```
+
+```markdown
+See [how the build is checked](#player=workflow&chapter=check).
+```
+
+The same links work from other pages (`terminal-recordings.html#chapter=install`) and from within
+the page, where clicking one takes the player there without reloading.
 
 ## Annotations
 
@@ -2367,6 +2398,9 @@ The attributes match the [shortcode options](#options):
 The on/off attributes are on when present, as in `<termshow-player autoplay>`, and off when set to
 `"false"`, which is how you hide the controls: `controls="false"`. Changing an attribute reloads the
 player with the new settings.
+
+[Links to a moment](#linking-to-a-moment) work here too. The element's own `id`, or the `id` of an
+element around it, is the one that `player=` names.
 
 Anything inside the element shows until the player starts, and stays if JavaScript is off. A
 rendered frame makes a good stand-in:
