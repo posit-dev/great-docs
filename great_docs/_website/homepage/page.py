@@ -193,7 +193,7 @@ def write_readme(
         body = landing.markdown(
             package_name,
             metadata.get("description", ""),
-            has_api_reference=has_api_reference,
+            reference_index=f"{config.reference_output}/index.qmd" if has_api_reference else None,
             has_user_guide=has_user_guide(),
         )
     else:

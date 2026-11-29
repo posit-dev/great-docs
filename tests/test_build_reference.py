@@ -580,3 +580,58 @@ def test_api_leaves_objects_that_an_extension_excludes_out_of_the_sidebar(
         {"section": "Kept", "contents": [{"text": "kept", "href": "reference/kept.qmd"}]}
     ]
     assert not (docs.layout.build_dir / "reference" / "excluded.qmd").exists()
+
+
+def test_api_publishes_under_the_configured_reference_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Publish pages, navigation, `llms.txt` and the inventory under `reference.output`
+    """
+    package = tmp_path / "reference_output_pkg"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        '__all__ = ["greet"]\n\n\ndef greet():\n    """Say hello."""\n', encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    write_pyproject(tmp_path, "reference_output_pkg")
+    write_config(
+        tmp_path,
+        {
+            "dynamic": False,
+            "reference": {
+                "output": "api",
+                "sections": [{"title": "Functions", "contents": ["greet"]}],
+            },
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    update_quarto_config(docs, run)
+    monkeypatch.chdir(docs.layout.build_dir)
+
+    try:
+        _, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+        assert ref is not None
+        llms_index = llms_txt.write_index(
+            docs.layout, ref, {}, site_url="https://example.org/", report=lambda _: None
+        ).read_text(encoding="utf-8")
+    finally:
+        run.close()
+
+    build_dir = docs.layout.build_dir
+    website = run.quarto_config["website"]
+    (sidebar,) = [s for s in website["sidebar"] if s["id"] == "reference"]
+    assert run.quarto_config["api-reference"]["dir"] == "api"
+    assert [item["href"] for item in website["navbar"]["left"]] == ["api/index.qmd"]
+    assert sidebar["contents"] == [
+        {"text": "API Index", "href": "api/index.qmd"},
+        {"section": "Functions", "contents": [{"text": "greet", "href": "api/greet.qmd"}]},
+    ]
+    assert {p.name for p in (build_dir / "api").glob("*.qmd")} == {"index.qmd", "greet.qmd"}
+    assert not (build_dir / "reference").exists()
+    assert "[greet](https://example.org/api/greet.html)" in llms_index
+    inventory = decode((build_dir / "objects.inv").read_bytes())
+    assert {entry.uri.split("#")[0] for entry in inventory.entries} == {"api/greet.html"}

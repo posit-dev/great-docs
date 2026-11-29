@@ -748,6 +748,21 @@ Quarto rendering) but differ in where configuration lives and how much you need 
    The section structure (`title`, `desc`, `contents`) is the same and you just move it from
    `quartodoc.sections` in `_quarto.yml` to `reference.sections` in `great-docs.yml`.
 
+   If your quartodoc config sets `dir` to publish the reference somewhere other than
+   `reference/`, set `reference.output` to the same directory to keep your page addresses:
+
+   ```{.yaml filename="docs/great-docs.yml"}
+   reference:
+     output: api              # quartodoc's `dir: api`
+     sections:
+       - title: Core
+         contents:
+           - MyClass
+   ```
+
+   Great Docs accepts one directory name here, not a nested path such as `docs/api`. See
+   [URL Path](05-configuration.qmd#reference-output) for the details.
+
    One syntax difference: quartodoc uses `members: []` (an empty list) to suppress inline method
    documentation on a class, while Great Docs uses `members: false`. So a quartodoc entry like:
 
@@ -770,8 +785,8 @@ Quarto rendering) but differ in where configuration lives and how much you need 
 
 4. **Clean up quartodoc artifacts.** Great Docs generates its own `_quarto.yml` inside the
    generated `docs/_quarto/default/` directory on every build, so you don't need to edit or keep your
-   old `_quarto.yml`. The main thing to do is delete the `reference/` directory that quartodoc
-   generated (but check it first for any hand-written `.qmd` content you want to migrate into
+   old `_quarto.yml`. The main thing to do is delete the `reference/` directory (or the `dir` you
+   configured) that quartodoc generated (but check it first for any hand-written `.qmd` content you want to migrate into
    your `user_guide/` directory or `great-docs.yml` reference config).
 
 5. **Build and preview.** Run `great-docs build` followed by `great-docs preview`. Your reference

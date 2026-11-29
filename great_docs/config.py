@@ -76,6 +76,12 @@ _LEGACY_SITE_KEYS: tuple[str, ...] = (
 # Docstring formats the API reference renderer can parse.
 _PARSERS: tuple[str, ...] = ("numpy", "google", "sphinx")
 
+# The list form of `reference` has nowhere to declare `output`, so its default lives here.
+_DEFAULT_REFERENCE_OUTPUT = "reference"
+
+# A single URL path segment that is not hidden from Quarto or the site.
+_REFERENCE_OUTPUT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
 
 class ConfigError(ValueError):
     """A configuration value that great-docs cannot build with"""
@@ -173,6 +179,10 @@ class Config:
             cast("ConfigDict", reference).get("show_bases", False), bool
         ):
             raise ConfigError(f"{self.config_path}: reference.show_bases must be true or false.")
+        if isinstance(reference, dict):
+            self._validate_reference_output(
+                cast("ConfigDict", reference).get("output"), self.config_path
+            )
 
         config = self._normalize_shorthands(config)
         self._validate_repository(config)
@@ -342,6 +352,37 @@ class Config:
                     f"{config_path}: quarto.website.sidebar: the id {sidebar_id!r} starts with "
                     f"{FULL_PREFIX!r}, which Great Docs reserves for its own sidebars."
                 )
+
+    @staticmethod
+    def _validate_reference_output(value: object, config_path: Path) -> None:
+        """
+        Check that `reference.output` is one directory name
+
+        Parameters
+        ----------
+        value
+            The `output` value of the mapping form of `reference`. An absent or empty
+            `output:` (null) selects the default directory.
+        config_path
+            The configuration file, named in the error.
+
+        Returns
+        -------
+        :
+
+        Raises
+        ------
+        ConfigError
+            If `value` is not one path segment of letters, digits, `-` and `_` that starts
+            with a letter or digit.
+        """
+        if value is None:
+            return
+        if not isinstance(value, str) or not _REFERENCE_OUTPUT_PATTERN.fullmatch(value):
+            raise ConfigError(
+                f"{config_path}: reference.output: {value!r} must be one directory name of "
+                "letters, digits, '-' and '_' that starts with a letter or digit."
+            )
 
     @staticmethod
     def _validate_webmcp(value: object, config_path: Path) -> ConfigDict:
@@ -1410,6 +1451,21 @@ class Config:
             if isinstance(sections, list):
                 return cast("list[ConfigDict]", sections)
         return []
+
+    @property
+    def reference_output(self) -> str:
+        """
+        The directory of the published API, CLI and MCP references
+
+        The mapping form of `reference` sets it with `output`. Otherwise, including when
+        `reference` is `false`, it is `reference`.
+        """
+        val = self["reference"]
+        if isinstance(val, dict):
+            output = cast("ConfigDict", val).get("output")
+            if isinstance(output, str):
+                return output
+        return _DEFAULT_REFERENCE_OUTPUT
 
     @property
     def reference_title(self) -> str | None:

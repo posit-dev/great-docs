@@ -432,6 +432,19 @@ csl: null
 #     contents:
 #       - helper_func
 #       - another_func
+#
+# The mapping form adds settings for the whole reference:
+#
+# reference:
+#   title: "API Reference"     # Index page title (default: translated "API Reference")
+#   desc: "Text shown under the index title"
+#   output: reference          # URL path of the API, CLI and MCP references, a single
+#                              # segment such as `api` (default: reference)
+#   show_bases: false          # Show each class's direct base classes
+#   sections:                  # The sections, written as in the list form above
+#     - title: "Core Classes"
+#       contents:
+#         - MyClass
 reference: []
 
 # A Python file that defines setup(extension), relative to this config file.

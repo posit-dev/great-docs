@@ -157,6 +157,11 @@ def test_files_outside_the_configuration_directory_are_rejected(tmp_path: Path, 
         ),
         ("site_root:\n  files: [reference/extra.json]\n", {}, "API reference"),
         (
+            "reference:\n  output: api\nsite_root:\n  files: [api/extra.json]\n",
+            {},
+            "API reference under `api/`",
+        ),
+        (
             "sections:\n  - title: Tutorials\n    dir: tutorials\nsite_root:\n  files: [tutorials/a.csv]\n",
             {},
             "section `tutorials`",

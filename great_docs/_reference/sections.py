@@ -326,7 +326,8 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     Parameters
     ----------
     config
-        The project's configuration, which sets the language of the index link.
+        The project's configuration, which sets the reference directory and the language
+        of the index link.
     spec
         The package and sections to list in the sidebar.
 
@@ -338,8 +339,9 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     from .._apiref import APIReference, SpecObject
     from .._translations import translate
 
+    directory = config.reference_output
     contents: list[dict[str, Any]] = [
-        {"text": translate("api_index", config.lang), "href": "reference/index.qmd"}
+        {"text": translate("api_index", config.lang), "href": f"{directory}/index.qmd"}
     ]
     with closing(APIReference(config, spec)) as reference:
         sections = reference.sections
@@ -347,7 +349,7 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     for section in sections:
         heading = section.title or section.subtitle or ""
         links = [
-            {"text": entry.name, "href": _page_href(entry.page_path)}
+            {"text": entry.name, "href": _page_href(directory, entry.page_path)}
             for entry in section.contents
             if isinstance(entry, SpecObject)
         ]
@@ -356,12 +358,14 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     return Sidebar("reference", None, tuple(contents))
 
 
-def _page_href(page_path: str) -> str:
+def _page_href(directory: str, page_path: str) -> str:
     """
     Make the sidebar link target of a reference page
 
     Parameters
     ----------
+    directory
+        The reference directory.
     page_path
         The page's path in the reference directory, without a suffix.
 
@@ -370,7 +374,7 @@ def _page_href(page_path: str) -> str:
     :
         The page's path relative to the Quarto project.
     """
-    return f"reference/{page_path}.qmd"
+    return f"{directory}/{page_path}.qmd"
 
 
 def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) -> None:
@@ -398,8 +402,9 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
     if reference is None:
         return
 
-    generated = {_page_href(page.path) for page in api_reference.manifest.pages}
-    prefix = _page_href("").removesuffix(".qmd")
+    directory = api_reference.settings.dir
+    generated = {_page_href(directory, page.path) for page in api_reference.manifest.pages}
+    prefix = _page_href(directory, "").removesuffix(".qmd")
 
     def dropped(link: object) -> bool:
         # Links a user adds through `quarto.website` may be bare paths or point
@@ -427,21 +432,21 @@ def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
     Parameters
     ----------
     config
-        The project's configuration, including the navbar label and the language of
-        the navbar and sidebar links.
+        The project's configuration, including the reference directory, the navbar label
+        and the language of the navbar and sidebar links.
     spec
         The package and sections to list in the sidebar.
 
     Returns
     -------
     :
-        The `reference` sidebar and a navbar link to `reference/index.qmd`. The navbar
-        label is `reference.title` when set, otherwise "Reference" in the site's language.
+        The `reference` sidebar and a navbar link to the reference index. The navbar label
+        is `reference.title` when set, otherwise "Reference" in the site's language.
     """
     from .._translations import translate
 
     label = config.reference_title or translate("reference", config.lang)
     return Contribution(
-        navbar=(NavbarLink(text=label, href="reference/index.qmd"),),
+        navbar=(NavbarLink(text=label, href=f"{config.reference_output}/index.qmd"),),
         sidebars=(sidebar(config, spec),),
     )

@@ -36,6 +36,7 @@ __all__ = [
     "find_pages",
     "generated_names",
     "generator_off_switch",
+    "reference_name",
     "remove_generated_page",
     "select_files",
     "strip_navbar_options",
@@ -111,11 +112,11 @@ _FILES = {
 """Files Great Docs may write at the site root in any build, with what writes each"""
 
 _DIRECTORIES = {
-    "reference": "writes the API reference under `reference/`",
     "user-guide": "writes the user guide under `user-guide/`",
     "assets": "copies `assets/` beside the configuration to `assets/`",
     "scripts": "writes its scripts and pre-render scripts under `scripts/`",
     "tags": "writes the tags index under `tags/`",
+    "termshow": "writes rendered terminal recordings under `termshow/`",
     "notebooks": "writes marimo notebooks under `notebooks/`",
     "_shared": "writes files that pages share under `_shared/`",
     "_marimo_islands": "writes marimo islands under `_marimo_islands/`",
@@ -128,7 +129,11 @@ _DIRECTORIES = {
     ".quarto": "has Quarto keep its state under `.quarto/`",
     ".well-known": "writes agent and MCP discovery files under `.well-known/`",
 }
-"""Directories Great Docs may write at the site root in any build, with what writes each"""
+"""
+Directories Great Docs may write at the site root in any build, with what writes each
+
+The API reference directory is left out because `reference.output` names it.
+"""
 
 
 def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
@@ -139,7 +144,7 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
     ----------
     config
         The project's configuration, which enables optional outputs and names the
-        directories that sections and custom pages publish into.
+        directories that the API reference, sections and custom pages publish into.
     layout
         The project's directories.
 
@@ -182,6 +187,7 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
             for path in ("v/", "_version_map.json", "_redirects", "vercel.json")
         )
 
+    names.append(reference_name(config))
     names.extend(GeneratedName(f"{name}/", writer) for name, writer in _DIRECTORIES.items())
     build_dir = layout.build_dir.resolve()
     for entry in cast("list[object]", config.sections or []):
@@ -207,6 +213,24 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
                 GeneratedName(f"{directory}/", f"publishes the custom pages `{page['dir']}` there")
             )
     return names
+
+
+def reference_name(config: Config) -> GeneratedName:
+    """
+    Name the directory that the API reference publishes into
+
+    Parameters
+    ----------
+    config
+        The project's configuration, whose `reference.output` names the directory.
+
+    Returns
+    -------
+    :
+        The directory, as `generated_names` lists it.
+    """
+    directory = f"{config.reference_output}/"
+    return GeneratedName(directory, f"writes the API reference under `{directory}`")
 
 
 def _llms_txt_names(config: Config) -> list[GeneratedName]:

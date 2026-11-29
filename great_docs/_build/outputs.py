@@ -11,6 +11,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 from .._content import sections, site_root
+from .._content.pages import output_destination, section_destination
 from .._website.ai_agents import llms_txt
 from .ownership import recognised_build_dirs, validate_build_dir, validate_layout_outputs
 
@@ -31,8 +32,8 @@ def validate(config: Config, layout: Layout) -> None:
     Parameters
     ----------
     config
-        The project's configuration, which lists its versions, sections, user guide and
-        custom pages.
+        The project's configuration, which lists its versions, sections, user guide,
+        custom pages and reference directory.
     layout
         The project's layout, which locates the build and site directories.
 
@@ -43,7 +44,9 @@ def validate(config: Config, layout: Layout) -> None:
         generate it; if a version tag has an unsafe or shared directory or URL; or if
         `user_guide` or `custom_pages` names a directory that a `sections` entry publishes;
         or if a page or file beside the configuration would replace what Great Docs writes
-        at the site root; or if `llms_txt.index` or `llms_txt.full` names a missing file.
+        at the site root; or if `llms_txt.index` or `llms_txt.full` names a missing file;
+        or if `reference.output` names a directory that Great Docs writes other pages into,
+        or a section or custom pages directory publishes into the reference directory.
     """
     validate_layout_outputs(layout)
     if config.versions:
@@ -59,6 +62,61 @@ def validate(config: Config, layout: Layout) -> None:
     _validate_section_claims(config, layout)
     site_root.validate(config, layout)
     _ = llms_txt.project_files(config, layout)
+    _validate_reference_output(config, layout)
+
+
+def _validate_reference_output(config: Config, layout: Layout) -> None:
+    """
+    Reject a reference directory that other pages publish into
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+    layout
+        The project's layout, which locates the build directory.
+
+    Returns
+    -------
+    :
+
+    Raises
+    ------
+    ValueError
+        If a `sections` destination or a `custom_pages` output is the reference directory
+        or lies inside it, or if Great Docs writes other pages or files into the directory
+        that `reference.output` names.
+    """
+    reference_dir = output_destination(layout, config.reference_output)
+    destinations = [
+        (f"sections ({section.get('title') or section.get('dir')})", destination)
+        for section in config.sections
+        if (destination := section_destination(layout, section)) is not None
+    ]
+    # An omitted `custom_pages` publishes nothing unless the conventional directory exists.
+    explicit = config["custom_pages"] is not None
+    for entry in config.custom_pages:
+        if not explicit and not (layout.source_dir / entry["dir"]).is_dir():
+            continue
+        try:
+            destination = output_destination(layout, entry["output"])
+        except ValueError:
+            # The custom pages step reports an output outside the build directory.
+            continue
+        destinations.append((f"custom_pages ({entry['dir']})", destination))
+    for key, destination in destinations:
+        if destination.is_relative_to(reference_dir):
+            raise ValueError(
+                f"`{key}` publishes into '{config.reference_output}/', the API reference "
+                "directory; change its directory or `reference.output`"
+            )
+    reference = site_root.reference_name(config)
+    others = [name for name in site_root.generated_names(config, layout) if name != reference]
+    if (clash := site_root.find_generated(f"{reference.path}index.html", others)) is not None:
+        raise ValueError(
+            f"`reference.output` is '{config.reference_output}', but Great Docs {clash.writer}; "
+            "choose another name"
+        )
 
 
 def _validate_section_claims(config: Config, layout: Layout) -> None:

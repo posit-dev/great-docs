@@ -24,7 +24,7 @@ _NOINDEX = re.compile(
 """A robots `<meta>` element that asks search engines not to index the page"""
 
 
-def page_type(path: str) -> str:
+def page_type(path: str, reference_dir: str) -> str:
     """
     Classify a rendered page for its sitemap settings
 
@@ -33,6 +33,8 @@ def page_type(path: str) -> str:
     path
         Path of the HTML file relative to the site directory. Forward slashes and
         backslashes are accepted as separators.
+    reference_dir
+        The directory of the API, CLI and MCP references.
 
     Returns
     -------
@@ -44,7 +46,7 @@ def page_type(path: str) -> str:
 
     if path == "index.html":
         return "homepage"
-    elif path.startswith("reference/"):
+    elif path.startswith(f"{reference_dir}/"):
         return "reference"
     elif path.startswith("user-guide/"):
         return "user_guide"
@@ -124,7 +126,7 @@ def write(
         if _NOINDEX.search(html) or 'http-equiv="refresh"' in html:
             continue
 
-        kind = page_type(rel_path)
+        kind = page_type(rel_path, config.reference_output)
 
         # A directory's `index.html` is served at the directory's address.
         if rel_path == "index.html":

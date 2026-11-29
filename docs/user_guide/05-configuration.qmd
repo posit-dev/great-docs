@@ -1087,6 +1087,32 @@ reference:
         - MyClass
 ```
 
+### URL Path [version-badge new 0.18] {#reference-output}
+
+The API reference is published under `reference/` by default, so a class page has an address
+such as `https://example.org/reference/MyClass.html`. Set `reference.output` to publish it under
+another directory:
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  output: api
+```
+
+The class page then has the address `https://example.org/api/MyClass.html`. The navbar, the
+sidebar, `objects.inv`, `llms.txt`, the sitemap and cross-references follow the setting.
+
+The value is one directory name made of letters, digits, `-` and `_`. It must start with a letter
+or a digit and cannot be a directory that Great Docs fills with other pages, such as
+`user-guide`. A custom section or custom page directory cannot publish into it.
+
+`reference.output` needs the mapping form of `reference`; put your sections under
+`reference.sections`.
+
+Changing the directory of a published site changes its addresses. Great Docs does not redirect
+the old addresses, so links from other sites to your reference pages will break. Links that you
+wrote by hand in your own pages, such as `[MyClass](../reference/MyClass.qmd)`, also keep their
+path; cross-references such as ``[](`mypackage.MyClass`)`` follow the new directory.
+
 ## Agent Skills (skill.md)
 
 Great Docs supports the [Agent Skills](https://agentskills.io/) open standard, which gives AI

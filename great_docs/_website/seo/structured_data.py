@@ -96,6 +96,9 @@ class StructuredData:
     base_url: str | None
     """The canonical site URL with a trailing slash, or `None` when unknown"""
 
+    reference_dir: str
+    """The directory of the API, CLI and MCP references"""
+
     @classmethod
     def make(
         cls,
@@ -148,7 +151,12 @@ class StructuredData:
             **{key: value for key, value in optional_fields.items() if value},
             "programmingLanguage": {"@type": "ComputerLanguage", "name": "Python"},
         }
-        return cls(package=package, site_name=site_name, base_url=base_url)
+        return cls(
+            package=package,
+            site_name=site_name,
+            base_url=base_url,
+            reference_dir=config.reference_output,
+        )
 
     def tag(self, page: Page) -> str | None:
         """
@@ -162,8 +170,8 @@ class StructuredData:
         Returns
         -------
         :
-            The element as one line of HTML for the homepage and pages under
-            `reference/`, or `None` for other pages and for pages that
+            The element as one line of HTML for the homepage and pages in the
+            reference directory, or `None` for other pages and for pages that
             already supply JSON-LD.
         """
         if _has_own_json_ld(page):
@@ -185,8 +193,8 @@ class StructuredData:
         -------
         :
             The page with the element added, or `html` unchanged when the
-            page is neither the homepage nor under `reference/`, already
-            contains JSON-LD, or has no `</head>`.
+            page is neither the homepage nor in the reference directory,
+            already contains JSON-LD, or has no `</head>`.
         """
         if (tag := self._element(output_path)) is None:
             return html
@@ -204,19 +212,20 @@ class StructuredData:
         Returns
         -------
         :
-            The element as one line of HTML for the homepage and pages under
-            `reference/`, or `None` for other pages.
+            The element as one line of HTML for the homepage and pages in the
+            reference directory, or `None` for other pages.
         """
         path = output_path
-        if path != "index.html" and not path.startswith("reference/"):
+        prefix = f"{self.reference_dir}/"
+        if path != "index.html" and not path.startswith(prefix):
             return None
 
         payload: dict[str, Any] | list[dict[str, Any]] = self.package
-        if path.startswith("reference/") and path != "reference/index.html":
+        if path.startswith(prefix) and path != f"{prefix}index.html":
             web_page: dict[str, Any] = {
                 "@context": "https://schema.org",
                 "@type": "WebPage",
-                "name": f"{path.removeprefix('reference/').removesuffix('.html')} - {self.site_name}",
+                "name": f"{path.removeprefix(prefix).removesuffix('.html')} - {self.site_name}",
                 "isPartOf": {"@type": "WebSite", "name": self.site_name},
             }
             if self.base_url:

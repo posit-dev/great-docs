@@ -448,6 +448,35 @@ class TestReference:
         assert cfg.reference_enabled is False
         assert cfg.reference == []
 
+    @pytest.mark.parametrize(
+        ("setting", "expected"),
+        [
+            ("reference: []\n", "reference"),
+            ("reference: false\n", "reference"),
+            ("reference:\n  output:\n", "reference"),
+            ("reference:\n  output: api\n", "api"),
+            ("reference:\n  output: api_v2-docs\n", "api_v2-docs"),
+        ],
+    )
+    def test_output(self, tmp_project: Path, setting: str, expected: str):
+        assert write_config(tmp_project, setting).reference_output == expected
+
+    @pytest.mark.parametrize(
+        ("value", "message"),
+        [
+            ("''", "one directory name"),
+            ("docs/api", "one directory name"),
+            ("_api", "one directory name"),
+            (".api", "one directory name"),
+            ("../api", "one directory name"),
+            ("3", "one directory name"),
+            ("[api]", "one directory name"),
+        ],
+    )
+    def test_output_rejects_unusable_directories(self, tmp_project: Path, value: str, message: str):
+        with pytest.raises(ConfigError, match=rf"reference\.output: .*{message}"):
+            write_config(tmp_project, f"reference:\n  output: {value}\n")
+
 
 class TestMarkdownPages:
     def test_default_true(self, tmp_project: Path):

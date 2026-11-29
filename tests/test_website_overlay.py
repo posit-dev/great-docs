@@ -308,7 +308,10 @@ def test_reference_pruning_keeps_the_links_a_user_adds():
         "contents": ["tutorials/intro.qmd", {"href": "index.qmd"}, {"href": "reference/gone.qmd"}],
     }
     quarto_config = {"website": {"sidebar": [{"id": "reference", "contents": [section]}]}}
-    api_reference = SimpleNamespace(manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]))
+    api_reference = SimpleNamespace(
+        manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]),
+        settings=SimpleNamespace(dir="reference"),
+    )
 
     reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
 

@@ -19735,25 +19735,29 @@ def test_sitemap_page_type():
     Classify rendered paths for sitemap settings
     """
     # Homepage
-    assert sitemap.page_type("index.html") == "homepage"
+    assert sitemap.page_type("index.html", "reference") == "homepage"
 
     # Reference pages
-    assert sitemap.page_type("reference/MyClass.html") == "reference"
-    assert sitemap.page_type("reference/index.html") == "reference"
+    assert sitemap.page_type("reference/MyClass.html", "reference") == "reference"
+    assert sitemap.page_type("reference/index.html", "reference") == "reference"
 
     # User guide
-    assert sitemap.page_type("user-guide/intro.html") == "user_guide"
-    assert sitemap.page_type("user-guide/configuration.html") == "user_guide"
+    assert sitemap.page_type("user-guide/intro.html", "reference") == "user_guide"
+    assert sitemap.page_type("user-guide/configuration.html", "reference") == "user_guide"
 
     # Changelog
-    assert sitemap.page_type("changelog.html") == "changelog"
+    assert sitemap.page_type("changelog.html", "reference") == "changelog"
 
     # Recipes (treated as user guide)
-    assert sitemap.page_type("recipes/custom-css.html") == "user_guide"
+    assert sitemap.page_type("recipes/custom-css.html", "reference") == "user_guide"
 
     # Default for other pages
-    assert sitemap.page_type("about.html") == "default"
-    assert sitemap.page_type("some/nested/page.html") == "default"
+    assert sitemap.page_type("about.html", "reference") == "default"
+    assert sitemap.page_type("some/nested/page.html", "reference") == "default"
+
+    # A configured reference directory
+    assert sitemap.page_type("api/MyClass.html", "api") == "reference"
+    assert sitemap.page_type("reference/MyClass.html", "api") == "default"
 
 
 def test_sitemap_write():
