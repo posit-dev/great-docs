@@ -101,7 +101,7 @@ await window.greatDocs.tools.call("search_docs", { query: "install" });
 The comprehensive file includes everything in `llms.txt` plus:
 
 - **Function and class signatures** with the parameters and annotations that the API reference shows
-- **Recognised docstring sections**, including edits and exclusions from [object and docstring hooks](api-reference-customisation.qmd#hooks)
+- **Recognized docstring sections**, including edits and exclusions from [object and docstring hooks](api-reference-customization.qmd#hooks)
 - **CLI help text** for all commands and subcommands (if CLI documentation is enabled)
 - **User guide content** from all user guide pages, with YAML frontmatter stripped
 
@@ -114,7 +114,7 @@ selectively.
 Great Docs generates both files after it prepares the API reference pages. It reuses
 the same objects, including any docstring edits and exclusions from object and
 docstring hooks, without running setup or those hooks again. The text export uses
-the built-in renderers. See [API reference customisation](api-reference-customisation.qmd)
+the built-in renderers. See [API reference customization](api-reference-customization.qmd)
 for examples of changes that carry through to the export.
 
 The files follow the same `parser` and `dynamic` settings as the API reference.

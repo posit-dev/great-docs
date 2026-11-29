@@ -1,13 +1,13 @@
 ---
-title: "API reference customisation"
+title: "API Reference Customization"
 guide-section: "Site Content"
 bread-crumbs: false
 tags: [API, Content]
 ---
 
-# API reference customisation
+# API Reference Customization
 
-A Python extension gives you two ways to customise your API reference.
+A Python extension gives you two ways to customize your API reference.
 
 - Use a [hook](#hooks) to run a function when Great Docs handles an event. For
   example, you can leave an object out of the reference or edit its docstring.
@@ -99,18 +99,18 @@ from great_docs.extensions import Extension
 from great_docs.rendering import FunctionRenderer, Renderers
 
 
-class LabelledFunction(FunctionRenderer):
+class LabeledFunction(FunctionRenderer):
     @property
     def summary_name(self) -> str:
         return f"Run {super().summary_name}"
 
 
 def setup(extension: Extension) -> None:
-    extension.set_renderers(Renderers(functions=LabelledFunction))
+    extension.set_renderers(Renderers(functions=LabeledFunction))
 ```
 
 You can supply a renderer for `classes`, `functions`, `attributes`,
-`type_aliases`, `modules`, `api_pages`, `reference_index` or
+`type_aliases`, `modules`, `api_pages`, `reference_index`, or
 `reference_sections`. Each takes a subclass of the corresponding renderer.
 Great Docs uses its defaults for any you leave out. The subclasses apply only to
 this project's API reference.
@@ -158,9 +158,9 @@ documented on the same page gets its own note, even if its docstring body is
 empty.
 
 The mixin applies to the default renderers for classes, functions, attributes,
-type aliases and modules. To use the same formatting in a custom object
+type aliases, and modules. To use the same formatting in a custom object
 renderer, inherit from the mixin first. For example, declare
-`class LabelledFunction(AppendNoteMixin, FunctionRenderer)`.
+`class LabeledFunction(AppendNoteMixin, FunctionRenderer)`.
 
 #### Page details {#page-details}
 
@@ -208,7 +208,7 @@ The opening line of the docstring appears in the object's description. Use
 ## Preview and freeze {#preview-and-freeze}
 
 If your extension reads files, tell Great Docs which ones to watch in `setup`.
-You can name a file, use a pattern or watch a whole directory.
+You can name a file, use a pattern, or watch a whole directory.
 
 ```python
 extension.watch("data.txt")
@@ -225,7 +225,7 @@ yourself.
 
 To refresh a page explicitly, build the project once, then pass the generated
 page's path to `great-docs freeze`. For example, the following command runs the
-current customised page and saves its results.
+current customized page and saves its results.
 
 ```bash
 great-docs freeze docs/_quarto/default/reference/Document.qmd

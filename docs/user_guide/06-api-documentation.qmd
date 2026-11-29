@@ -17,7 +17,7 @@ This page explains how discovery works, what gets documented, and how to customi
 
 To edit docstrings during generation, add content to individual objects or change
 how objects and pages render, see
-[API reference customisation](api-reference-customisation.qmd).
+[API reference customization](api-reference-customization.qmd).
 
 ## How Discovery Works
 
