@@ -166,6 +166,64 @@ class TestPlayback:
         assert _run("Termshow.fadeOpacity(0.01, 2, 0.3, 0.3)", motion="reduce") == 1
 
 
+LINK_CHAPTERS = [
+    {"time": 0, "label": "Start"},
+    {"time": 2, "label": "Install the CLI"},
+    {"time": 5, "label": "Café crème"},
+]
+
+
+def _link(hash_: str):
+    return _run(f"Termshow.parseDeepLink({json.dumps(hash_)})")
+
+
+def _link_time(hash_: str):
+    m = json.dumps({"chapters": LINK_CHAPTERS})
+    return _run(
+        f"const l = Termshow.parseDeepLink({json.dumps(hash_)}); l && Termshow.deepLinkTime({m}, l)"
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+class TestDeepLinks:
+    @pytest.mark.parametrize(
+        ("hash_", "time"),
+        [("#t=12.5", 12.5), ("#t=90", 90), ("#t=1:05", 65), ("#t=1:02:05", 3725), ("#t=4s", 4)],
+    )
+    def test_times(self, hash_: str, time: float):
+        assert _link(hash_) == {"player": None, "time": time, "chapter": None}
+
+    def test_player_and_chapter(self):
+        assert _link("#player=demo&chapter=install-the-cli") == {
+            "player": "demo",
+            "time": None,
+            "chapter": "install-the-cli",
+        }
+
+    @pytest.mark.parametrize("hash_", ["", "#", "#install", "#player=demo", "#t=soon", "#t="])
+    def test_other_fragments_arent_links(self, hash_: str):
+        # A heading's id, or a link without a time or chapter
+        assert _link(hash_) is None
+
+    @pytest.mark.parametrize(
+        ("hash_", "time"),
+        [
+            ("#chapter=install-the-cli", 2),
+            ("#chapter=Install%20the%20CLI", 2),
+            ("#chapter=cafe-creme", 5),
+            ("#chapter=2", 2),
+            ("#chapter=install-the-cli&t=1.5", 3.5),
+            ("#t=7", 7),
+        ],
+    )
+    def test_chapter_times(self, hash_: str, time: float):
+        assert _link_time(hash_) == time
+
+    @pytest.mark.parametrize("hash_", ["#chapter=missing", "#chapter=4", "#chapter=0"])
+    def test_missing_chapter(self, hash_: str):
+        assert _link_time(hash_) is None
+
+
 def _css_block(css: str, selector: str) -> str:
     match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert match, selector
