@@ -12234,6 +12234,23 @@ def test_DED_resp_tables_assets_deployed():
     assert ".gd-table-explicit>.gd-table-scroll>table" in css
 
 
+@pytest.mark.dedicated
+def test_DED_resp_tables_summary_tables_fill_width():
+    """gdtest_responsive_tables: wrapped member summary tables fill the content width."""
+    if not _has_rendered_site(_RESP_TABLES_PKG):
+        pytest.skip(f"{_RESP_TABLES_PKG} not rendered")
+    css = re.sub(r"\s+", "", _deployed_css(_RESP_TABLES_PKG))
+    # The script classes a summary table as neither plain nor explicit-width,
+    # so without this rule it keeps the scroll container's `max-content` width
+    # and lays each description out on one line.
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    assert any(
+        ".gd-table-scroll>table.gd-summary-table" in selectors.split(",")
+        and "width:100%" in body.split(";")
+        for selectors, body in rules
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # DED: WebMCP (gdtest_webmcp) — the manifest, settings and runtime on every page
 #
