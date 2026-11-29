@@ -263,6 +263,30 @@ site:
   # Translates navbar labels, widget text, tooltips, and accessibility labels.
   lang: en
 
+# Quarto Website Settings
+# -----------------------
+# Merged over the `website` block that Great Docs generates in _quarto.yml.
+# Only `website` is accepted; use `site` for `format.html` settings.
+# - Mappings merge key by key, and your value wins.
+# - Lists replace the generated list. The string "{{ contents }}" in a list
+#   stands for the generated items, e.g. `left: ["{{ contents }}", {...}]`.
+# - `sidebar` entries merge with the generated sidebar of the same `id`;
+#   your sidebars come first.
+# - `page-footer` slots replace the generated ones; the "Site created with
+#   Great Docs" line follows `center` while `attribution` is true.
+# - null removes the generated value, e.g. `page-footer: null`.
+# quarto:
+#   website:
+#     repo-url: https://github.com/owner/repo
+#     repo-actions: [issue]
+#     navbar:
+#       right: []           # drop the repository entry
+#       tools:
+#         - icon: envelope
+#           href: mailto:team@example.org
+quarto:
+  website: {}
+
 # Page Metadata
 # -------------
 # Show page timestamps in footer

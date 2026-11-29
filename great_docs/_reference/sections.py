@@ -399,12 +399,20 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
         return
 
     generated = {_page_href(page.path) for page in api_reference.manifest.pages}
+    prefix = _page_href("").removesuffix(".qmd")
+
+    def dropped(link: object) -> bool:
+        # Links a user adds through `quarto.website` may be bare paths or point
+        # outside the reference, so only missing reference pages are dropped.
+        href = cast("dict[str, Any]", link).get("href") if isinstance(link, dict) else None
+        return isinstance(href, str) and href.startswith(prefix) and href not in generated
+
     contents: list[Any] = []
-    for item in cast("list[Any]", reference["contents"]):
-        if isinstance(item, dict) and "section" in item:
-            section = cast("dict[str, Any]", item)
-            links = cast("list[dict[str, str]]", section["contents"])
-            kept = [link for link in links if link["href"] in generated]
+    for item in cast("list[Any]", reference.get("contents") or []):
+        section = cast("dict[str, Any]", item) if isinstance(item, dict) else None
+        if section is not None and isinstance(section.get("contents"), list):
+            links = cast("list[Any]", section["contents"])
+            kept = [link for link in links if not dropped(link)]
             if links and not kept:
                 continue
             item = {**section, "contents": kept}

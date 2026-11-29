@@ -2030,6 +2030,13 @@ body.quarto-light .navbar .navbar-toggler-icon {
 
 /* Search button - styled to match dark-mode toggle and GitHub widget */
 
+/* Tools from `navbar.tools` share one row with the widget tray that follows them */
+.navbar .quarto-navbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
 /* Navbar widget container — groups search, toggle, and GitHub into a flex row */
 #gd-navbar-widgets {
     display: flex;

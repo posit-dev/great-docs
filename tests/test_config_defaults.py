@@ -57,6 +57,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
         "html-math-method": "katex",
         "lang": "en",
     },
+    # Added after the snapshot: settings merged over the generated `website` block.
+    "quarto": {"website": {}},
     "show_dates": False,
     "show_author": True,
     "show_security": True,

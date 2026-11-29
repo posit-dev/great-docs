@@ -23,6 +23,7 @@ from . import (
     quarto_yml,
     scripts,
     social_cards,
+    website_overlay,
 )
 from . import resources as project_resources
 from .navigation import brand, reference_switcher
@@ -63,7 +64,8 @@ def assemble(
     Merge Great Docs' site-wide settings into a Quarto configuration
 
     Add pre-render scripts, theme, resources, page scripts, stylesheets, navigation,
-    footer, canonical links and social cards. Apply the build steps' contributions
+    footer, canonical links and social cards, then merge the user's `quarto.website`
+    settings over the `website` block. Apply the build steps' contributions
     in order and preserve unrelated configuration. Copy referenced files, including
     logos, header includes, the metadata partial and the social card image, into the
     build directory.
@@ -100,7 +102,8 @@ def assemble(
         steps, in build step order.
     report
         Callback for messages about the settings, such as the bibliography files
-        used and unknown icon names.
+        used, unknown icon names and `quarto.website` settings that drop generated
+        navigation.
     warn
         Callback for warnings about the social card image.
 
@@ -189,6 +192,11 @@ def assemble(
 
     # Reorder after every step above that adds a navbar item.
     nav_navbar.reorder(quarto_config, config)
+
+    # The user's `quarto.website` settings override every generated navbar item, sidebar
+    # and footer above. Later build steps, such as reference sidebar pruning and sidebar
+    # sharing, then work on the merged navigation.
+    website_overlay.apply(quarto_config, config, report=report)
 
     if config.has_versions:
         version_selector.register(quarto_config, config)

@@ -189,6 +189,7 @@ class Config:
         config["webmcp"] = self._validate_webmcp(config["webmcp"], self.config_path)
         config["site_root"] = self._validate_site_root(config["site_root"], self.config_path)
         self._validate_llms_txt(config["llms_txt"], self.config_path)
+        self._validate_quarto(config["quarto"], self.config_path)
         return config
 
     def _validate_repository(self, config: ConfigDict) -> None:
@@ -262,6 +263,75 @@ class Config:
                 f"{config_path}: parser: {value!r} is not one of {', '.join(_PARSERS)}."
             )
         return cast("str", value)
+
+    @staticmethod
+    def _validate_quarto(value: object, config_path: Path) -> None:
+        """
+        Check that `quarto` holds a `website` mapping that Great Docs can merge
+
+        Parameters
+        ----------
+        value
+            The merged `quarto` value.
+        config_path
+            The configuration file, named in the error.
+
+        Returns
+        -------
+        :
+
+        Raises
+        ------
+        ConfigError
+            If `quarto` is not a mapping, has a key other than `website`, or its `navbar`,
+            `sidebar` or `page-footer` has the wrong shape, or a sidebar `id` starts with
+            the prefix Great Docs reserves for its shared sidebars.
+        """
+        from ._website.navigation.shared_sidebar import FULL_PREFIX
+
+        if not isinstance(value, dict):
+            raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
+        for key in cast("ConfigDict", value):
+            if key == "format":
+                raise ConfigError(
+                    f"{config_path}: quarto.format is not supported. "
+                    "Put `format.html` settings under `site`."
+                )
+            if key != "website":
+                raise ConfigError(
+                    f"{config_path}: quarto.{key} is not supported. Only `quarto.website` is."
+                )
+        website = cast("ConfigDict", value)["website"]
+        if not isinstance(website, dict):
+            raise ConfigError(f"{config_path}: quarto.website: {website!r} must be a mapping.")
+        website = cast("ConfigDict", website)
+
+        navbar = website.get("navbar")
+        if navbar is not None and not isinstance(navbar, dict):
+            raise ConfigError(
+                f"{config_path}: quarto.website.navbar: {navbar!r} must be a mapping or null."
+            )
+        footer = website.get("page-footer")
+        if footer is not None and not isinstance(footer, (str, dict)):
+            raise ConfigError(
+                f"{config_path}: quarto.website.page-footer: {footer!r} must be text, "
+                "a mapping or null."
+            )
+        sidebars = website.get("sidebar")
+        if sidebars is None:
+            return
+        entries = cast("list[object]", sidebars if isinstance(sidebars, list) else [sidebars])
+        for sidebar in entries:
+            if not isinstance(sidebar, dict):
+                raise ConfigError(
+                    f"{config_path}: quarto.website.sidebar: {sidebar!r} must be a mapping."
+                )
+            sidebar_id = cast("ConfigDict", sidebar).get("id")
+            if isinstance(sidebar_id, str) and sidebar_id.startswith(FULL_PREFIX):
+                raise ConfigError(
+                    f"{config_path}: quarto.website.sidebar: the id {sidebar_id!r} starts with "
+                    f"{FULL_PREFIX!r}, which Great Docs reserves for its own sidebars."
+                )
 
     @staticmethod
     def _validate_webmcp(value: object, config_path: Path) -> ConfigDict:
@@ -1423,6 +1493,18 @@ class Config:
         site = dict(self.site)
         site.pop("css", None)
         return site
+
+    @property
+    def quarto_website(self) -> ConfigDict:
+        """
+        Settings merged over the `website` block Great Docs generates in `_quarto.yml`
+
+        Returns
+        -------
+        :
+            The `quarto.website` mapping, empty when the user sets nothing.
+        """
+        return self["quarto.website"]
 
     @property
     def show_dates(self) -> bool:

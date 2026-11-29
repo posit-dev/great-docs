@@ -872,6 +872,82 @@ and Tags) accept either their English or translated label, so the list above wor
 items in their original order. Use `navbar_order` to put a specific item, such as the User Guide,
 first.
 
+## Navigation and Footer
+
+Great Docs writes the `website` block of the generated `_quarto.yml`: the navbar, the sidebars and
+the page footer. To change any part of it, write Quarto's own
+[website settings](https://quarto.org/docs/websites/website-navigation.html) under
+`quarto.website`. Great Docs merges them over what it generates, so you only write what differs.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+    repo-actions: [issue]
+    search:
+      type: overlay
+    navbar:
+      collapse-below: lg
+      left:
+        - {text: Home, href: index.qmd}
+        - "{{ contents }}"
+        - {text: Blog, href: "https://blog.example.org"}
+      right: []
+      tools:
+        - icon: github
+          href: https://github.com/owner/pkg
+        - icon: envelope
+          href: mailto:team@example.org
+    page-footer:
+      center: "© 2026 The Pkg Developers."
+      right:
+        - icon: globe
+          href: https://example.org
+```
+
+With this file, the navbar shows Home, then the items Great Docs generates (User Guide, Reference,
+Changelog and so on), then Blog. The repository entry on the right is gone, and the GitHub and
+email icons sit before the Great Docs widgets (the dark-mode toggle, keyboard shortcuts and
+search). The footer shows your text followed by "Site created with Great Docs", with a globe icon
+on the right.
+
+The merge follows these rules:
+
+- Mappings merge key by key, and your value wins. `navbar.collapse-below` above keeps the
+  generated logo and title.
+- A list replaces the generated list. `right: []` removes the repository entry.
+- The string `"{{ contents }}"` in a list stands for the items Great Docs generates there. Without
+  it, `navbar.left` holds only your items, `navbar_order` no longer applies, and the build warns
+  about any generated page that no navbar item or sidebar links to.
+- A sidebar merges with the generated sidebar that has the same `id`, and your sidebars come
+  first, so a page listed in one of them shows your sidebar. Great Docs generates `user-guide`,
+  `reference`, `cli-reference`, `mcp-reference`, and a sidebar for each custom section with more
+  than one page, named after its published directory (such as `tutorials`). Ids starting with
+  `gd-full-` are reserved.
+- A footer slot (`left`, `center` or `right`) replaces the generated slot. While `attribution` is
+  `true`, the "Site created with Great Docs" line follows your `center`. Text in place of a
+  mapping (`page-footer: "..."`) sets `center`.
+- `null` removes the generated value: `page-footer: null` leaves the site without a footer.
+
+This sidebar keeps the generated API reference sections and puts a home link above them, with the
+section tree expanded two levels deep:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    sidebar:
+      - id: reference
+        collapse-level: 2
+        contents:
+          - {text: "**Home**", href: index.qmd}
+          - "{{ contents }}"
+```
+
+Links name pages by their published paths in the site, such as `user-guide/overview.qmd` for
+`user_guide/01-overview.qmd`. Of Quarto's `repo-actions`, only `issue` works: the `edit` and
+`source` actions would link to the generated build directory, not your sources. Only the `website`
+block is merged. Put `format.html` settings under `site`.
+
 ## Reference Section Order
 
 When your site includes multiple reference sections (Python API, CLI, MCP Server), the default

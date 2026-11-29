@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ from .._project.remote import HttpRemote
 from .._project.scaffold import update_gitignore
 from .._reference.exports import Exports
 from .._website import changelog as changelog_page
-from .._website import quarto_yml
+from .._website import quarto_yml, website_overlay
 from ..core import GreatDocs
 from . import options as _options
 
@@ -710,6 +711,9 @@ def changelog(
         else:
             # Link the page from a site that has been built
             if quarto_yml.path(layout.build_dir).exists():
+                # A navbar the user wrote in `quarto.website` decides its own links.
+                if website_overlay.replaces_navbar_links(config):
+                    contribution = dataclasses.replace(contribution, navbar=())
                 with quarto_yml.edit(layout.build_dir) as quarto_config:
                     quarto_yml.apply(quarto_config, contribution, config)
             click.echo(f"✅ Changelog generated: {layout.build_dir / changelog_page.FILENAME}")
