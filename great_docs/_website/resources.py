@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._content.pages import section_destination
-from .._content.walk import is_asset_dir
+from .._content.walk import find_asset_dirs
 from .._contribution import Contribution
 from . import quarto_yml
 
@@ -103,7 +103,7 @@ def _marimo(config: Config, build_dir: Path) -> Iterator[str]:
 
 def _asset_dirs(directory: Path, build_dir: Path) -> Iterator[str]:
     """
-    Yield a glob for each asset directory directly inside a published directory
+    Yield a glob for each asset directory at any depth below a published directory
 
     Quarto does not discover files referenced only through data attributes, such as
     dark-mode image variants.
@@ -118,14 +118,12 @@ def _asset_dirs(directory: Path, build_dir: Path) -> Iterator[str]:
     Returns
     -------
     :
-        The resource globs relative to `build_dir`, in directory listing order.
+        The resource globs relative to `build_dir`, in sorted path order.
     """
     if not directory.is_dir():
         return
-    prefix = directory.relative_to(build_dir).as_posix()
-    for item in directory.iterdir():
-        if item.is_dir() and is_asset_dir(item):
-            yield f"{prefix}/{item.name}/**"
+    for item in find_asset_dirs(directory):
+        yield f"{item.relative_to(build_dir).as_posix()}/**"
 
 
 def _section_asset_dirs(config: Config, layout: Layout) -> Iterator[str]:

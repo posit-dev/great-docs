@@ -13,7 +13,7 @@ from yaml12 import format_yaml
 
 from .._source_refs import source_reference_spans
 from .._yaml import YamlMapping, locate_front_matter, set_front_matter_option, split_front_matter
-from . import code_includes
+from . import code_includes, walk
 from .naming import fix_numeric_prefix_links, published_path
 
 if TYPE_CHECKING:
@@ -120,6 +120,41 @@ def copy_asset(layout: Layout, source: Path, destination: Path) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         _ = shutil.copy2(source, destination)
     return destination
+
+
+def copy_asset_dirs(
+    layout: Layout, source_dir: Path, dest_dir: Path, *, strip_prefix: bool
+) -> None:
+    """
+    Copy the asset directories at every depth below `source_dir` into the build
+
+    Each copy replaces the previous build's copy. An asset directory keeps its own name
+    and lands beside the pages of its parent directory, so the pages' relative
+    references to it resolve.
+
+    Parameters
+    ----------
+    layout
+        The project's directories. Reserved directories are not searched.
+    source_dir
+        Root of the source tree of pages.
+    dest_dir
+        Build directory that mirrors `source_dir`.
+    strip_prefix
+        Whether to strip numeric prefixes from the names of the directories above each
+        asset directory, to match the published page paths.
+
+    Returns
+    -------
+    :
+    """
+    for directory in walk.find_asset_dirs(source_dir, skip=layout.is_reserved_directory):
+        relative = directory.relative_to(source_dir)
+        parent = published_path(relative.parent, strip_prefix=strip_prefix)
+        destination = dest_dir / parent / relative.name
+        if destination.exists():
+            shutil.rmtree(destination)
+        _ = shutil.copytree(directory, destination)
 
 
 def copy_directory_metadata(

@@ -34,6 +34,7 @@ def test_lists_the_asset_directories_that_the_build_holds(tmp_path: Path):
     _mkdir(build_dir / "assets", "style.css")
     _mkdir(build_dir / "user-guide" / "images", "dark.png")
     _mkdir(build_dir / "user-guide" / "chapter", "page.qmd")
+    _mkdir(build_dir / "user-guide" / "chapter" / "data", "input.csv")
     _mkdir(build_dir / "recipes" / "_includes", "snippet.qmd")
     _mkdir(tmp_path / "recipes", "intro.qmd")
 
@@ -41,6 +42,7 @@ def test_lists_the_asset_directories_that_the_build_holds(tmp_path: Path):
 
     assert project["resources"] == [
         "logo.png",
+        "user-guide/chapter/data/**",
         "user-guide/images/**",
         "assets/**",
         "_shared/**",

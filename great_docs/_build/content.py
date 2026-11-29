@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._content import custom_pages as authored_pages
 from .._content import homepage as homepage_source
-from .._content import publish, walk
+from .._content import publish
 from .._content import sections as authored_sections
 from .._content import user_guide as authored_guide
 from .._content.pages import PageMap
@@ -255,6 +255,8 @@ def _publish_guide_pages(
     target_dir = layout.build_dir / authored_guide.SIDEBAR_ID
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
+    # Copy asset directories first so published pages replace their raw copies
+    publish.copy_asset_dirs(layout, source_dir, target_dir, strip_prefix=strip_prefix)
     copied_files = authored_guide.copy_pages(
         guide,
         target_dir,
@@ -262,13 +264,6 @@ def _publish_guide_pages(
         pages=page_map(config, layout, guide),
         add_dates=add_dates,
     )
-
-    for item in source_dir.iterdir():
-        if item.is_dir() and not layout.is_reserved_directory(item) and walk.is_asset_dir(item):
-            dst_dir = target_dir / item.name
-            if dst_dir.exists():
-                shutil.rmtree(dst_dir)
-            _ = shutil.copytree(item, dst_dir)
 
     publish.copy_directory_metadata(
         layout,
@@ -437,12 +432,9 @@ def sections(
     for section in found:
         section.destination.mkdir(parents=True, exist_ok=True)
         # Copy asset directories first so published pages replace their raw copies
-        for item in section.source.iterdir():
-            if item.is_dir() and not layout.is_reserved_directory(item) and walk.is_asset_dir(item):
-                destination = section.destination / item.name
-                if destination.exists():
-                    shutil.rmtree(destination)
-                _ = shutil.copytree(item, destination)
+        publish.copy_asset_dirs(
+            layout, section.source, section.destination, strip_prefix=not section.blog
+        )
 
         published = authored_sections.publish(
             section, config=config, layout=layout, pages=pages, add_dates=add_dates
