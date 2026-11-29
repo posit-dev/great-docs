@@ -1101,7 +1101,8 @@ reference:
 The class page then has the address `https://example.org/api/MyClass.html`. The navbar, the
 sidebar, `objects.inv`, `llms.txt`, the sitemap and cross-references follow the setting, and so
 do the [CLI](cli-documentation.qmd) and MCP references, which move to `api/cli/` and
-`api/mcp/`.
+`api/mcp/`. In a [versioned site](multi-version-docs.qmd), every version uses the directory, as
+in `v/0.1/api/MyClass.html`.
 
 The value is one directory name made of letters, digits, `-` and `_`. It must start with a letter
 or a digit and cannot be a directory that Great Docs fills with other pages, such as

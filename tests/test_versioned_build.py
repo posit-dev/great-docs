@@ -1728,7 +1728,7 @@ class TestPruneCliPages:
         class MockSnap:
             cli_commands = type("CLI", (), {"subcommands": [MockCmd()]})()
 
-        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={})
+        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={}, reference_dir="reference")
 
         assert (cli_dir / "index.qmd").exists()
         assert (cli_dir / "build.qmd").exists()
@@ -1740,7 +1740,9 @@ class TestPruneCliPages:
         class MockSnap:
             cli_commands = None
 
-        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={})  # Should not raise
+        _prune_cli_pages(
+            tmp_path, MockSnap(), quarto_config={}, reference_dir="reference"
+        )  # Should not raise
 
     def test_no_cli_commands_does_nothing(self, tmp_path: Path):
         from great_docs._versions.build import _prune_cli_pages
@@ -1752,8 +1754,32 @@ class TestPruneCliPages:
         class MockSnap:
             cli_commands = None
 
-        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={})
+        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={}, reference_dir="reference")
         assert (cli_dir / "build.qmd").exists()
+
+    def test_prunes_cli_pages_in_the_reference_output(self, tmp_path: Path):
+        from great_docs._versions.build import _prune_cli_pages
+
+        cli_dir = tmp_path / "api" / "cli"
+        cli_dir.mkdir(parents=True)
+        (cli_dir / "build.qmd").write_text("---\ntitle: build\n---\n")
+        (cli_dir / "old_cmd.qmd").write_text("---\ntitle: old-cmd\n---\n")
+        sidebar = ["api/cli/build.qmd", "api/cli/old_cmd.qmd"]
+        quarto_config: dict[str, Any] = {
+            "website": {"sidebar": [{"id": "cli-reference", "contents": sidebar}]}
+        }
+
+        class MockCmd:
+            name = "build"
+
+        class MockSnap:
+            cli_commands = type("CLI", (), {"subcommands": [MockCmd()]})()
+
+        _prune_cli_pages(tmp_path, MockSnap(), quarto_config=quarto_config, reference_dir="api")
+
+        assert (cli_dir / "build.qmd").exists()
+        assert not (cli_dir / "old_cmd.qmd").exists()
+        assert quarto_config["website"]["sidebar"][0]["contents"] == ["api/cli/build.qmd"]
 
 
 class TestRewriteCliIndex:
@@ -1806,7 +1832,7 @@ class TestPruneQuartoCliSidebar:
             }
         }
 
-        _prune_quarto_cli_sidebar(config, {"index", "build"})
+        _prune_quarto_cli_sidebar(config, {"index", "build"}, "reference")
 
         result = config
         contents = result["website"]["sidebar"][0]["contents"]
@@ -2847,6 +2873,41 @@ class TestRebuildApiFromSnapshotInventory:
         assert by_name["pkg.Pipeline.run"].role == "method"
         assert "pkg.removed_func" in by_name
         assert (dest_dir / "_inv" / "index.lua").exists()
+
+    def test_rebuild_publishes_under_the_reference_output(self, tmp_path: Path):
+        """A version's pages, sidebar and inventory stay in `reference.output`."""
+        from great_docs._interlinks.sphinx_inventory import decode
+        from tests.support import write_config
+
+        snap_path = tmp_path / "snap.json"
+        ApiSnapshot(
+            version="0.2",
+            package_name="pkg",
+            symbols={"Pipeline": SymbolInfo(name="Pipeline", kind="class")},
+        ).save(snap_path)
+        dest_dir = tmp_path / "build"
+        (dest_dir / "api" / "cli").mkdir(parents=True)
+        (dest_dir / "api" / "added_later.qmd").write_text("---\ntitle: added_later\n---\n")
+        (dest_dir / "api" / "cli" / "tool.qmd").write_text("---\ntitle: tool\n---\n")
+        sidebar = ["api/index.qmd", "api/Pipeline.qmd", "api/added_later.qmd", "api/cli/tool.qmd"]
+        quarto_config: dict[str, Any] = {"website": {"sidebar": [{"contents": sidebar}]}}
+        config = write_config(tmp_path, "reference:\n  output: api\n")
+
+        pages = _rebuild_api_from_snapshot(
+            dest_dir, snap_path, _make_entry("0.2"), config, quarto_config=quarto_config
+        )
+
+        assert pages == ["api/Pipeline.html", "api/index.html"]
+        assert (dest_dir / "api" / "Pipeline.qmd").exists()
+        assert not (dest_dir / "api" / "added_later.qmd").exists()
+        assert not (dest_dir / "reference").exists()
+        assert quarto_config["website"]["sidebar"][0]["contents"] == [
+            "api/index.qmd",
+            "api/Pipeline.qmd",
+            "api/cli/tool.qmd",
+        ]
+        inv = decode((dest_dir / "objects.inv").read_bytes())
+        assert [e.uri for e in inv.entries] == ["api/Pipeline.html"]
 
     def test_no_config_leaves_the_inventory_untouched(self, tmp_path: Path):
         """Without a config, the copied (stale) inventory is left as-is."""
@@ -4380,7 +4441,7 @@ class TestPruneCliPagesFull:
         (cli_dir / "serve.qmd").write_text("Serve cmd")
         (cli_dir / "old_cmd.qmd").write_text("Old cmd")
 
-        _prune_cli_pages(tmp_path, snap, quarto_config={})
+        _prune_cli_pages(tmp_path, snap, quarto_config={}, reference_dir="reference")
 
         # old_cmd.qmd should be removed (not in valid_stems)
         assert not (cli_dir / "old_cmd.qmd").exists()
@@ -4399,7 +4460,7 @@ class TestPruneCliPagesFull:
 
         snap = MagicMock()
         snap.cli_commands = None
-        _prune_cli_pages(tmp_path, snap, quarto_config={})  # No crash
+        _prune_cli_pages(tmp_path, snap, quarto_config={}, reference_dir="reference")  # No crash
 
     def test_no_cli_commands_returns_early(self, tmp_path: Path):
         from unittest.mock import MagicMock
@@ -4412,7 +4473,7 @@ class TestPruneCliPagesFull:
 
         snap = MagicMock()
         snap.cli_commands = None
-        _prune_cli_pages(tmp_path, snap, quarto_config={})
+        _prune_cli_pages(tmp_path, snap, quarto_config={}, reference_dir="reference")
         # All files still there
         assert (cli_dir / "build.qmd").exists()
 
@@ -4806,7 +4867,7 @@ class TestPruneCliPagesNonQmd:
         class MockSnap:
             cli_commands = type("CLI", (), {"subcommands": [MockCmd()]})()
 
-        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={})
+        _prune_cli_pages(tmp_path, MockSnap(), quarto_config={}, reference_dir="reference")
         assert txt.exists()
 
 
@@ -4837,7 +4898,7 @@ class TestPruneQuartoCliSidebarEdges:
         from great_docs._versions.build import _prune_quarto_cli_sidebar
 
         config = {}
-        _prune_quarto_cli_sidebar(config, {"index"})
+        _prune_quarto_cli_sidebar(config, {"index"}, "reference")
         assert config == {}
 
     def test_non_cli_sidebar_skipped(self, tmp_path: Path):
@@ -4850,7 +4911,7 @@ class TestPruneQuartoCliSidebarEdges:
                 ]
             }
         }
-        _prune_quarto_cli_sidebar(config, {"index"})
+        _prune_quarto_cli_sidebar(config, {"index"}, "reference")
         result = config
         assert len(result["website"]["sidebar"][0]["contents"]) == 2
 
@@ -4871,7 +4932,7 @@ class TestPruneQuartoCliSidebarEdges:
                 ]
             }
         }
-        _prune_quarto_cli_sidebar(config, {"index"})
+        _prune_quarto_cli_sidebar(config, {"index"}, "reference")
         result = config
         contents = result["website"]["sidebar"][0]["contents"]
         has_dict = any(isinstance(c, dict) for c in contents)
