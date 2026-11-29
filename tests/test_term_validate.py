@@ -558,6 +558,12 @@ class TestScreen:
         data = {"highlights": [{"at": 1, "target": {"match": r"^\$ echo hello$"}}]}
         assert _script_problems(data) == []
 
+    def test_row_match_over_wide_characters_and_combining_marks(self):
+        # No space follows a wide character, and "é" (e and U+0301) is one cell
+        events = [[0.0, "o", "$ "], [1.0, "o", "日本語 cafe\u0301  ok\r\n"], [2.0, "o", "$ "]]
+        data = {"highlights": [{"at": 1, "target": {"match": "^\\$ 日本語 cafe\u0301  ok$"}}]}
+        assert _script_problems(data, events=events) == []
+
     def test_empty_group_doesnt_count(self):
         data = {"highlights": [{"at": 1, "target": {"match": "(z*)hello", "group": 1}}]}
         assert len(_warnings(_script_problems(data))) == 1
