@@ -3914,6 +3914,12 @@ body.quarto-dark .gd-keyboard-btn {
     margin-right: 0;
 }
 
+/* A theme with light and dark modes gets a toggle from Quarto as well. Great
+   Docs' toggle also switches Quarto's stylesheets, so it replaces Quarto's. */
+body:has(#dark-mode-toggle) .quarto-color-scheme-toggle {
+    display: none !important;
+}
+
 .dark-mode-toggle {
     display: flex;
     align-items: center;
