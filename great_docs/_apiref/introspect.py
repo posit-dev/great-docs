@@ -830,7 +830,17 @@ def _load_documenting_object(
             own = _reexpose_class(home.obj, located, loader)
             return _Documented(own, located.access_path, authored)
 
-    obj = get_object(located.access_path, loader=loader)
+    try:
+        obj = get_object(located.access_path, loader=loader)
+    except KeyError:
+        # A class re-exported by a bare assignment, such as `ddict = defaultdict`, is only
+        # an attribute in the static model, so its members exist only where the class is
+        # defined. An authored docstring implies the access path was readable, so the
+        # home needs no override.
+        home = _canonical_home(located, loader)
+        if home is None:
+            raise
+        return home
     override = authored if inspect.isroutine(located.value) else None
     return _Documented(obj, located.access_path, override)
 
