@@ -219,7 +219,8 @@ def index_page(config: Config, cli: CliCommand, entry_safe: str) -> str:
     lines.append("shift-heading-level-by: 0")
     # Disabling breadcrumbs lets Quarto use the page title in the narrow-screen
     # navigation bar; CSS adds the prefix for the reference type.
-    lines.append("bread-crumbs: false")
+    if not config.show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("---")
     lines.append("")
 
@@ -360,7 +361,8 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
     lines.append("shift-heading-level-by: 0")
     # Disabling breadcrumbs lets Quarto use the page title in the narrow-screen
     # navigation bar; CSS adds the prefix for the reference type.
-    lines.append("bread-crumbs: false")
+    if not config.show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("---")
     lines.append("")
 

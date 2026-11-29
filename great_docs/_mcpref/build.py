@@ -91,6 +91,7 @@ def build_mcp_reference(
         categories=config.mcp_categories or None,
         display_name=config.mcp_name,
         language=config.lang,
+        show_breadcrumbs=config.show_breadcrumbs,
     )
     if files:
         _ = reference.generate_mcp_manifest(

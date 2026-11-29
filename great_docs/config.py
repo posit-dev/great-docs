@@ -190,6 +190,11 @@ class Config:
         config["site_root"] = self._validate_site_root(config["site_root"], self.config_path)
         self._validate_llms_txt(config["llms_txt"], self.config_path)
         self._validate_quarto(config["quarto"], self.config_path)
+        if config["breadcrumbs"] is not None and not isinstance(config["breadcrumbs"], bool):
+            raise ConfigError(
+                f"{self.config_path}: breadcrumbs: {config['breadcrumbs']!r} "
+                "must be true, false or null."
+            )
         return config
 
     def _validate_repository(self, config: ConfigDict) -> None:
@@ -305,6 +310,11 @@ class Config:
         if not isinstance(website, dict):
             raise ConfigError(f"{config_path}: quarto.website: {website!r} must be a mapping.")
         website = cast("ConfigDict", website)
+        if "bread-crumbs" in website:
+            raise ConfigError(
+                f"{config_path}: quarto.website.bread-crumbs is not supported. "
+                "Use the top-level `breadcrumbs` setting."
+            )
 
         navbar = website.get("navbar")
         if navbar is not None and not isinstance(navbar, dict):
@@ -1505,6 +1515,34 @@ class Config:
             The `quarto.website` mapping, empty when the user sets nothing.
         """
         return self["quarto.website"]
+
+    @property
+    def breadcrumbs(self) -> bool | None:
+        """
+        The site's breadcrumbs setting: shown, hidden, or `None` for Great Docs' default
+
+        The default hides breadcrumbs on guide, section, custom and reference pages so that narrow
+        screens show the page title.
+
+        Returns
+        -------
+        :
+            `True` to show breadcrumbs on every page, `False` to hide them on every page,
+            or `None` for the default.
+        """
+        return self["breadcrumbs"]
+
+    @property
+    def show_breadcrumbs(self) -> bool:
+        """
+        Whether generated pages show their breadcrumbs
+
+        Returns
+        -------
+        :
+            `True` only when `breadcrumbs` is `True`.
+        """
+        return self.breadcrumbs is True
 
     @property
     def show_dates(self) -> bool:

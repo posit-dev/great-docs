@@ -33,7 +33,7 @@ def page(
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
     strip_prefix: bool,
-    breadcrumbs: bool,
+    show_breadcrumbs: bool,
     published: Path | None = None,
 ) -> YamlMapping:
     """
@@ -57,9 +57,9 @@ def page(
     strip_prefix
         Whether the page's directory publishes names without numeric ordering prefixes.
         When true, links to missing `.qmd` pages also drop those prefixes.
-    breadcrumbs
-        Whether to hide the page's breadcrumbs. A page that does not set `bread-crumbs`
-        gains `bread-crumbs: false`, and front matter if it has none.
+    show_breadcrumbs
+        Whether the page shows its breadcrumbs. When false, a page that does not set
+        `bread-crumbs` gains `bread-crumbs: false`, and front matter if it has none.
     published
         The final published path if a later step moves the page from `destination`.
         References are rewritten for this path; the page is still written to
@@ -77,7 +77,7 @@ def page(
     if strip_prefix:
         content = fix_numeric_prefix_links(content, source.parent)
     content = rebase_references(content, source, target, layout=layout, pages=pages)
-    if breadcrumbs and "bread-crumbs" not in split_front_matter(content)[0]:
+    if not show_breadcrumbs and "bread-crumbs" not in split_front_matter(content)[0]:
         content = set_front_matter_option(content, "bread-crumbs", False)
     front_matter, _ = split_front_matter(content)
     # The page that becomes the homepage shows no dates

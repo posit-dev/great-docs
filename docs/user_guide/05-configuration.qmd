@@ -950,6 +950,20 @@ without a `#fragment`. Generated pages, such as the API reference, have only pub
 and `source` actions don't link to your source files. Only the `website` block is merged. Put
 `format.html` settings under `site`.
 
+## Breadcrumbs
+
+By default, user guide, section, custom and reference pages hide Quarto's breadcrumbs, so that
+narrow screens show the page title in the navigation bar. Blog posts keep them. Use `breadcrumbs`
+to show or hide them on every page:
+
+```{.yaml filename="docs/great-docs.yml"}
+breadcrumbs: true
+```
+
+`true` shows breadcrumbs on every page, and `false` hides them on every page. A page's own
+`bread-crumbs` front matter still wins. Set breadcrumbs here: the build rejects `bread-crumbs`
+under `quarto.website`.
+
 ## Reference Section Order
 
 When your site includes multiple reference sections (Python API, CLI, MCP Server), the default

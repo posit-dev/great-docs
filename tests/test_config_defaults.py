@@ -108,6 +108,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "navbar_style": None,
     "navbar_color": None,
     "navbar_order": None,
+    # Added after the snapshot: whether pages show breadcrumbs.
+    "breadcrumbs": None,
     "ref_section_order": [],
     "content_style": {"preset": None, "pages": "all"},
     "scale_to_fit": None,

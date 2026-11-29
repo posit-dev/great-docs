@@ -578,6 +578,13 @@ navbar_color: null
 #   - Changelog
 navbar_order: null
 
+# Breadcrumbs above each page's title (Quarto's `bread-crumbs`).
+# : null - (default) hidden on user guide, section, custom and reference pages, so
+#   that narrow screens show the page title; page front matter `bread-crumbs` wins
+# : true - shown on every page that does not set `bread-crumbs: false`
+# : false - hidden on every page
+breadcrumbs: null
+
 # Content-area gradient preset (same preset names as navbar_style); adds a
 # subtle radial glow at the top of the content area.
 # : type(str) - a preset name (sets `preset`)

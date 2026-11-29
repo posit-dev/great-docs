@@ -444,11 +444,10 @@ def copy_pages(
     layout: Layout,
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
+    show_breadcrumbs: bool,
 ) -> list[str]:
     """
     Copy the guide's pages into the build directory
-
-    Pages hide breadcrumbs unless their front matter sets `bread-crumbs`.
 
     Parameters
     ----------
@@ -462,6 +461,9 @@ def copy_pages(
         The published path of each authored page.
     add_dates
         Adds a source page's dates and authors to its text.
+    show_breadcrumbs
+        Whether pages show their breadcrumbs. When false, a page whose front matter does
+        not set `bread-crumbs` hides them.
 
     Returns
     -------
@@ -482,7 +484,7 @@ def copy_pages(
             pages=pages,
             add_dates=add_dates,
             strip_prefix=not guide.get("explicit", False),
-            breadcrumbs=True,
+            show_breadcrumbs=show_breadcrumbs,
             published=pages.destination(source.resolve()) or dst_path,
         )
         copied.append(f"{SIDEBAR_ID}/{dest_rel_path}")

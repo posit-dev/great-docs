@@ -274,6 +274,7 @@ def _publish_guide_pages(
         layout=layout,
         pages=page_map(config, layout, guide),
         add_dates=add_dates,
+        show_breadcrumbs=config.show_breadcrumbs,
     )
 
     publish.copy_directory_metadata(
@@ -615,7 +616,7 @@ def site_root_pages(
             pages=pages,
             add_dates=add_dates,
             strip_prefix=False,
-            breadcrumbs=False,
+            show_breadcrumbs=True,
         )
         content = destination.read_text(encoding="utf-8")
         stripped = site_root.strip_navbar_options(content)

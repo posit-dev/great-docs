@@ -220,14 +220,11 @@ def render_index(groups: Mapping[str, Sequence[TaggedPage]], config: Config) -> 
         The page source, front matter included.
     """
     lang = config.lang
-    front_matter = format_yaml(
-        {
-            "title": translate("site_tags", lang),
-            "bread-crumbs": False,
-            "toc": False,
-            "body-classes": "gd-tags-index",
-        }
-    )
+    metadata: dict[str, object] = {"title": translate("site_tags", lang)}
+    if not config.show_breadcrumbs:
+        metadata["bread-crumbs"] = False
+    metadata |= {"toc": False, "body-classes": "gd-tags-index"}
+    front_matter = format_yaml(metadata)
     lines = [
         "---",
         front_matter.rstrip(),

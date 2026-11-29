@@ -121,7 +121,8 @@ Sections appear in the order they're listed in the config.
 Place `.qmd` or `.md` files in the section directory. Great Docs will:
 
 - **Strip numeric prefixes** from filenames for clean URLs (`01-basic.qmd` → `basic.qmd`)
-- **Add `bread-crumbs: false`** to frontmatter automatically
+- **Add `bread-crumbs: false`** to frontmatter automatically, unless the page sets `bread-crumbs`
+  or the site sets `breadcrumbs: true` (see [Breadcrumbs](configuration.qmd#breadcrumbs))
 - **Copy all files** to the build directory
 
 ### Frontmatter

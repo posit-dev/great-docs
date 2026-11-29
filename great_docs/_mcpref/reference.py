@@ -501,6 +501,8 @@ def generate_mcp_reference_pages(
     categories: dict[str, list[str]] | None = None,
     display_name: str | None = None,
     language: str = "en",
+    *,
+    show_breadcrumbs: bool = False,
 ) -> list[str | dict[str, Any]]:
     """
     Generate Quarto .qmd pages for an MCP server's tools
@@ -515,6 +517,10 @@ def generate_mcp_reference_pages(
         Optional manual tool categories.
     display_name
         Display name override for the server.
+    language
+        The site language.
+    show_breadcrumbs
+        Whether the pages show their breadcrumbs.
 
     Returns
     -------
@@ -534,14 +540,18 @@ def generate_mcp_reference_pages(
     sidebar_items: list[str | dict[str, Any]] = []
 
     # Generate index page
-    index_content = _generate_mcp_index_page(server_name, server_info, sections, language)
+    index_content = _generate_mcp_index_page(
+        server_name, server_info, sections, language, show_breadcrumbs=show_breadcrumbs
+    )
     index_path = output_dir / "index.qmd"
     index_path.write_text(index_content, encoding="utf-8")
     generated_paths.append("reference/mcp/index.qmd")
 
     # Generate individual tool pages
     for tool in tools:
-        page_content = _generate_tool_page(tool, server_name, language)
+        page_content = _generate_tool_page(
+            tool, server_name, language, show_breadcrumbs=show_breadcrumbs
+        )
         safe_name = tool["name"].replace("-", "_")
         page_path = output_dir / f"{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
@@ -549,7 +559,9 @@ def generate_mcp_reference_pages(
 
     # Generate resource pages (if any)
     for resource in resources:
-        page_content = _generate_resource_page(resource, server_name, language)
+        page_content = _generate_resource_page(
+            resource, server_name, language, show_breadcrumbs=show_breadcrumbs
+        )
         safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", resource["name"])
         page_path = output_dir / f"resource_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
@@ -557,7 +569,9 @@ def generate_mcp_reference_pages(
 
     # Generate resource template pages (if any)
     for template in resource_templates:
-        page_content = _generate_resource_template_page(template, server_name, language)
+        page_content = _generate_resource_template_page(
+            template, server_name, language, show_breadcrumbs=show_breadcrumbs
+        )
         safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", template["name"])
         page_path = output_dir / f"template_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
@@ -565,7 +579,9 @@ def generate_mcp_reference_pages(
 
     # Generate prompt pages (if any)
     for prompt in prompts:
-        page_content = _generate_prompt_page(prompt, server_name, language)
+        page_content = _generate_prompt_page(
+            prompt, server_name, language, show_breadcrumbs=show_breadcrumbs
+        )
         safe_name = prompt["name"].replace("-", "_")
         page_path = output_dir / f"prompt_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
@@ -632,6 +648,8 @@ def _generate_mcp_index_page(
     server_info: dict[str, Any],
     sections: list[dict[str, Any]],
     language: str = "en",
+    *,
+    show_breadcrumbs: bool = False,
 ) -> str:
     """Generate the MCP reference index page."""
     lines: list[str] = []
@@ -645,7 +663,8 @@ def _generate_mcp_index_page(
     lines.append("html-table-processing: none")
     # Disabling breadcrumbs lets Quarto use the page title in the narrow-screen
     # navigation bar; CSS adds the prefix for the reference type.
-    lines.append("bread-crumbs: false")
+    if not show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("---")
     lines.append("")
 
@@ -782,7 +801,9 @@ def _generate_mcp_index_page(
     return "\n".join(lines) + "\n"
 
 
-def _generate_tool_page(tool: dict[str, Any], server_name: str, language: str = "en") -> str:
+def _generate_tool_page(
+    tool: dict[str, Any], server_name: str, language: str = "en", *, show_breadcrumbs: bool = False
+) -> str:
     """Generate a reference page for a single MCP tool."""
     lines: list[str] = []
     name = tool["name"]
@@ -793,7 +814,8 @@ def _generate_tool_page(tool: dict[str, Any], server_name: str, language: str = 
     lines.append("---")
     lines.append(f'title: "{name}"')
     lines.append("title-block-style: none")
-    lines.append("bread-crumbs: false")
+    if not show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("body-classes: doc-api-page doc-mcp-api-page")
     lines.append("sidebar: mcp-reference")
     lines.append("page-navigation: false")
@@ -896,7 +918,11 @@ def _generate_tool_page(tool: dict[str, Any], server_name: str, language: str = 
 
 
 def _generate_resource_page(
-    resource: dict[str, Any], server_name: str, language: str = "en"
+    resource: dict[str, Any],
+    server_name: str,
+    language: str = "en",
+    *,
+    show_breadcrumbs: bool = False,
 ) -> str:
     """Generate a reference page for an MCP resource."""
     lines: list[str] = []
@@ -908,7 +934,8 @@ def _generate_resource_page(
     lines.append("---")
     lines.append(f'title: "{name}"')
     lines.append("title-block-style: none")
-    lines.append("bread-crumbs: false")
+    if not show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("body-classes: doc-api-page doc-mcp-api-page")
     lines.append("sidebar: mcp-reference")
     lines.append("page-navigation: false")
@@ -936,7 +963,11 @@ def _generate_resource_page(
 
 
 def _generate_resource_template_page(
-    template: dict[str, Any], server_name: str, language: str = "en"
+    template: dict[str, Any],
+    server_name: str,
+    language: str = "en",
+    *,
+    show_breadcrumbs: bool = False,
 ) -> str:
     """Generate a reference page for an MCP resource template."""
     lines: list[str] = []
@@ -948,7 +979,8 @@ def _generate_resource_template_page(
     lines.append("---")
     lines.append(f'title: "{name}"')
     lines.append("title-block-style: none")
-    lines.append("bread-crumbs: false")
+    if not show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("body-classes: doc-api-page doc-mcp-api-page")
     lines.append("sidebar: mcp-reference")
     lines.append("page-navigation: false")
@@ -998,7 +1030,13 @@ def _generate_resource_template_page(
     return "\n".join(lines) + "\n"
 
 
-def _generate_prompt_page(prompt: dict[str, Any], server_name: str, language: str = "en") -> str:
+def _generate_prompt_page(
+    prompt: dict[str, Any],
+    server_name: str,
+    language: str = "en",
+    *,
+    show_breadcrumbs: bool = False,
+) -> str:
     """Generate a reference page for an MCP prompt."""
     lines: list[str] = []
     name = prompt["name"]
@@ -1009,7 +1047,8 @@ def _generate_prompt_page(prompt: dict[str, Any], server_name: str, language: st
     lines.append("---")
     lines.append(f'title: "{name}"')
     lines.append("title-block-style: none")
-    lines.append("bread-crumbs: false")
+    if not show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("body-classes: doc-api-page doc-mcp-api-page")
     lines.append("sidebar: mcp-reference")
     lines.append("page-navigation: false")
