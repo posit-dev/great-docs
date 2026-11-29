@@ -32,7 +32,9 @@ def build_project_index(
 
     Read the project's `objects.inv` when available, merge it with the
     sources declared in `config.interlinks_sources`, and write the result to
-    `project_path/_inv/index.lua` for the interlinks filter.
+    `project_path/_inv/index.lua` for the interlinks filter. An alias in
+    `config.interlinks_aliases` names this project, even when a source declares
+    it too.
 
     Parameters
     ----------
@@ -51,7 +53,8 @@ def build_project_index(
     Returns
     -------
     :
-        The merged index and notes for sources that could not be read.
+        The merged index, and notes for sources that could not be read or
+        whose aliases this project's own aliases replace.
     """
     inventory_path = project_path / INVENTORY_FILENAME
     if inventory_path.exists():
@@ -60,15 +63,25 @@ def build_project_index(
         local = Inventory(project=package_name, version="", entries=())
 
     sources = load_sources(config)
+    aliases = config.interlinks_aliases
     index = build_index(
         local,
         claims,
         sources.read,
+        aliases=aliases,
         add_function_parentheses=config.interlinks_add_function_parentheses,
     )
     write_index(index, project_path / "_inv" / "index.lua")
 
-    return index, list(sources.notes)
+    notes = list(sources.notes)
+    for source, _ in sources.read:
+        notes.extend(
+            f"{source.name}: alias '{alias}' also names this project's package, "
+            "so it links to this project"
+            for alias in source.aliases
+            if alias in aliases
+        )
+    return index, notes
 
 
 def _quote_lua(value: str) -> str:

@@ -50,13 +50,17 @@ parser: numpy
 # aliases your prose uses for it. The inventory is read from
 # `<url>/objects.inv`, where every project publishes it, and links are written
 # against `<url>`. A url may name a directory on disk, which works when that
-# path is also the path the project is served from.
+# path is also the path the project is served from. `aliases` lists the names
+# your prose uses for this package: with `aliases: [mp]`, `mp.add` links as
+# `my_package.add` does.
 # interlinks:
+#   aliases: [mp]
 #   sources:
 #     numpy:
 #       url: https://numpy.org/doc/stable/
 #       aliases: [np]
 interlinks:
+  aliases: [] # Names your prose uses for this package; none by default
   sources: {} # Projects to link to; none by default
   # A link to a function or method shows a trailing "()", as `decode()` rather
   # than `decode`. Links to classes never show one.

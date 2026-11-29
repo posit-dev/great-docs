@@ -259,9 +259,21 @@ class APIReference:
     @cached_property
     def manifest(self) -> Manifest:
         """The pages to write and the objects to index, computed once per instance"""
-        from .collect import build_manifest
+        from .collect import Manifest, build_manifest
+        from .reexports import reexport_items
 
-        return build_manifest(self.resolved, dir=self.settings.dir)
+        manifest = build_manifest(self.resolved, dir=self.settings.dir)
+        # Without a package name, sections give full paths and nothing is re-exported
+        if not self.package:
+            return manifest
+        try:
+            package = self.get_object(self.package)
+        except ObjectNotFoundError:
+            # Sections may name objects outside an unimportable package, which then
+            # re-exports nothing.
+            return manifest
+        items = manifest.items
+        return Manifest(pages=manifest.pages, items=[*items, *reexport_items(package, items)])
 
     @property
     def items(self) -> list[InventoryItem]:

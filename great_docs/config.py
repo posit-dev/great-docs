@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 from yaml12 import read_yaml
 
 from ._config_compat import normalise_member_placement
+from ._yaml import YamlMapping
 
 if TYPE_CHECKING:
     from typing import Any, TypeAlias
@@ -1624,6 +1625,11 @@ class Config:
     def jupyter(self) -> str:
         """Get the Jupyter kernel for executing code cells."""
         return self["jupyter"]
+
+    @property
+    def interlinks_aliases(self) -> list[str]:
+        """The names prose uses for this project's own package."""
+        return YamlMapping(self["interlinks"]).strings("aliases")
 
     @property
     def interlinks_sources(self) -> ConfigDict:

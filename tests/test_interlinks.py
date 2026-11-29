@@ -630,6 +630,34 @@ def test_an_alias_prefix_maps_to_the_sources_root_modules():
     assert index.prefixes["np"] == ("numpy",)
 
 
+def test_an_alias_of_this_project_maps_to_its_own_modules():
+    index = build_index(LOCAL, AliasClaims(), [], aliases=["d", "demo"])
+
+    assert index.prefixes == {"d": ("demo",)}
+    assert index.resolves("d.Thing") is True
+
+
+def test_a_source_declaring_this_projects_alias_loses_it_with_a_note(tmp_path):
+    sibling_dir = tmp_path / "sibling"
+    sibling_dir.mkdir()
+    (sibling_dir / "objects.inv").write_bytes(encode(DEMO))
+    project_dir = tmp_path / "demo"
+    project_dir.mkdir()
+    (project_dir / "objects.inv").write_bytes(encode(LOCAL))
+    (project_dir / "great-docs.yml").write_text(
+        "interlinks:\n"
+        "  aliases: [d]\n"
+        f"  sources:\n    sibling:\n      url: {sibling_dir}\n      aliases: [d]\n"
+    )
+
+    index, notes = build_project_index(project_dir, Config(project_dir), "demo", AliasClaims())
+
+    assert index.prefixes["d"] == ("demo",)
+    assert notes == [
+        "sibling: alias 'd' also names this project's package, so it links to this project"
+    ]
+
+
 def test_a_local_entry_outranks_an_external_one_for_the_same_name():
     src = Source(name="other", url="https://other.example/")
     clash = Inventory(

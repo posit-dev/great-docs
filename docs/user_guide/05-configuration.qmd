@@ -314,6 +314,18 @@ Do not add `aliases` here. The standard library has no single root. An alias rew
 to a project's root module, which works when a project puts every name under one package, as
 numpy and pandas do.
 
+Prose that writes your own package by a short name, as in `import my_package as mp`, needs one
+more key beside `sources`:
+
+```yaml
+interlinks:
+  aliases: [mp]
+```
+
+With it, `` `mp.add()` `` and `` [](`mp.add`) `` link to your own reference as `my_package.add`.
+If a source declares the same alias, your package keeps it and the build log says so. See
+[Cross-Referencing](12-cross-referencing.qmd) for details.
+
 Inventories are downloaded during the build and cached, so repeated builds do no network work,
 and a build that cannot reach a project falls back to the copy it already has. A project it has
 never reached is reported and skipped, leaving those references unlinked rather than failing
