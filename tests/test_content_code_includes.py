@@ -151,3 +151,29 @@ def test_malformed_lines_becomes_a_comment_naming_the_include(
     result = code_includes.expand(f'{{{{< include code.py lines="{lines}" >}}}}', tmp_path, layout)
 
     assert result == f'<!-- include error: lines="{lines}" is not N or N-M: code.py -->'
+
+
+def test_rewrites_only_the_includes_that_quarto_expands():
+    content = (
+        "{{< include a.md >}}\n"
+        "```markdown\n  {{< include 'b c.md' >}}\n```\n"
+        "Inline {{< include d.md >}} text\n"
+        "{{</* include e.md */>}}\n"
+        "{{{< include f.md >}}}\n"
+    )
+
+    result = code_includes.rewrite_paths(content, lambda path: f"../{path}")
+
+    assert result == (
+        "{{< include ../a.md >}}\n"
+        "```markdown\n  {{< include '../b c.md' >}}\n```\n"
+        "Inline {{< include d.md >}} text\n"
+        "{{</* include e.md */>}}\n"
+        "{{{< include f.md >}}}\n"
+    )
+
+
+def test_a_rewritten_path_with_spaces_is_quoted():
+    result = code_includes.rewrite_paths("{{< include a.md >}}", lambda path: "my notes/a.md")
+
+    assert result == '{{< include "my notes/a.md" >}}'

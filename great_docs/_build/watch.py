@@ -282,6 +282,23 @@ class Staging(Layout):
         """
         return [*super().generated_dirs(), *self.served.generated_dirs()]
 
+    def rendered_path(self, path: Path) -> Path:
+        """
+        Locate the copy of a staged file that `quarto preview` renders
+
+        Parameters
+        ----------
+        path
+            A file in the staging build directory.
+
+        Returns
+        -------
+        :
+            The resolved path at the same place in the previewed build directory.
+        """
+        staged = path.resolve().relative_to(self.build_dir.resolve())
+        return self.served.rendered_path(self.served.build_dir / staged)
+
 
 def serve(
     layout: Layout,

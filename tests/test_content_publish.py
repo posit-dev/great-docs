@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from great_docs._build import watch
 from great_docs._content import publish, user_guide
 from great_docs._content.pages import PageMap
 from great_docs._project.layout import Layout
@@ -103,6 +104,78 @@ def test_a_link_to_a_page_points_at_its_published_path(tmp_path: Path, layout: L
     )
 
     assert result == "[Next](next.qmd#more)"
+
+
+def test_an_include_names_its_file_from_the_published_path(tmp_path: Path, layout: Layout):
+    (tmp_path / "CHANGELOG.md").write_text("# Changes")
+    source = tmp_path / "user_guide/whatsnew.qmd"
+    source.parent.mkdir()
+    source.write_text("{{< include ../CHANGELOG.md >}}\n")
+
+    result = publish.rebase_references(
+        source.read_text(),
+        source,
+        layout.build_dir / "user-guide/whatsnew.qmd",
+        layout=layout,
+        pages=page_map(tmp_path, layout),
+    )
+
+    assert result == "{{< include ../../CHANGELOG.md >}}\n"
+
+
+def test_an_include_of_a_page_names_its_published_copy(tmp_path: Path, layout: Layout):
+    guide = tmp_path / "user_guide"
+    guide.mkdir()
+    (guide / "01-start.qmd").write_text("{{< include 02-next.qmd >}}\n")
+    (guide / "02-next.qmd").write_text("# Next")
+
+    result = publish.rebase_references(
+        "{{< include 02-next.qmd >}}\n",
+        guide / "01-start.qmd",
+        layout.build_dir / "user-guide/start.qmd",
+        layout=layout,
+        pages=page_map(tmp_path, layout),
+    )
+
+    assert result == "{{< include next.qmd >}}\n"
+
+
+@pytest.mark.parametrize("path", ["/notes.md", "missing.md"])
+def test_project_relative_and_missing_includes_are_left_alone(
+    tmp_path: Path, layout: Layout, path: str
+):
+    (tmp_path / "notes.md").write_text("Notes")
+    markup = f"{{{{< include {path} >}}}}\n"
+
+    result = publish.rebase_references(
+        markup,
+        tmp_path / "user_guide/page.qmd",
+        layout.build_dir / "user-guide/page.qmd",
+        layout=layout,
+        pages=page_map(tmp_path, layout),
+    )
+
+    assert result == markup
+
+
+def test_a_staged_include_names_its_file_from_the_previewed_page(tmp_path: Path, layout: Layout):
+    # The staging build directory sits one level deeper than the previewed one, so a path
+    # from the staged page would miss the file once the page is copied into the preview
+    (tmp_path / "CHANGELOG.md").write_text("# Changes")
+    source = tmp_path / "user_guide/whatsnew.qmd"
+    source.parent.mkdir()
+    source.write_text("{{< include ../CHANGELOG.md >}}\n")
+    staging = watch.stage(layout)
+
+    result = publish.rebase_references(
+        source.read_text(),
+        source,
+        staging.build_dir / "user-guide/whatsnew.qmd",
+        layout=staging,
+        pages=page_map(tmp_path, staging),
+    )
+
+    assert result == "{{< include ../../CHANGELOG.md >}}\n"
 
 
 def test_a_bibliography_is_shared_and_keeps_the_front_matter_valid(tmp_path: Path, layout: Layout):

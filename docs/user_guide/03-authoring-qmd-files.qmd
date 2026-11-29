@@ -1022,6 +1022,13 @@ Includes are useful for:
 Includes promote the "write once, use everywhere" principle. When a paragraph or setup block appears
 in multiple pages, extracting it into an include file means you only need to update it in one place.
 
+Write the path relative to the page's source file. A user guide page at
+`docs/user_guide/changes.qmd` can show the project's changelog with:
+
+````markdown
+{{{< include ../../CHANGELOG.md >}}}
+````
+
 ### Code Includes
 
 When the `include` shortcode references a code file (anything other than `.qmd` or `.md`), Great

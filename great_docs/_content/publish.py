@@ -237,6 +237,10 @@ def rebase_references(
     paths and references to missing files are left as written; queries and fragments are
     kept.
 
+    In a Markdown page, an include that names a file relative to the source page points
+    at that file from the published path, or at the published copy of an authored page.
+    Includes are not copied, so a file outside the build directory stays where it is.
+
     Parameters
     ----------
     content
@@ -283,9 +287,25 @@ def rebase_references(
         copied = copy_asset(layout, target, copy)
         return _relative_url(copied, destination, url.query, url.fragment)
 
-    spans = source_reference_spans(content, html=source.suffix.lower() in {".html", ".htm"})
+    def rebase_include(path: str) -> str:
+        # Quarto resolves an include that starts with `/` from the project root
+        if path.startswith("/"):
+            return path
+        target = (source.parent / path).resolve()
+        if not target.is_file():
+            return path
+        page = pages.destination(target)
+        if page is not None:
+            return Path(os.path.relpath(page.resolve(), destination.resolve().parent)).as_posix()
+        rendered = layout.rendered_path(destination)
+        return Path(os.path.relpath(target, rendered.parent)).as_posix()
+
+    html = source.suffix.lower() in {".html", ".htm"}
+    spans = source_reference_spans(content, html=html)
     for start, end in reversed(spans):
         content = content[:start] + rebase(content[start:end]) + content[end:]
+    if not html:
+        content = code_includes.rewrite_paths(content, rebase_include)
     return _rebase_bibliography(content, source, destination, layout)
 
 
