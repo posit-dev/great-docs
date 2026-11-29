@@ -9154,7 +9154,7 @@ def test_build_skill_md_error_handled(tmp_path, capsys):
 
 def test_build_log_numbers_every_step(tmp_path, capsys):
     """
-    Check that the log numbers all twenty-two steps in order and reports all of them as run
+    Check that the log numbers all twenty-four steps in order and reports all of them as run
     """
     docs = _buildable_docs(tmp_path)
 
@@ -9163,7 +9163,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
 
     out = capsys.readouterr().out
     headings = re.findall(r"Step\s+(\d+)/(\d+) \S (.+?) [━-]", out)
-    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 22) for n in range(1, 23)]
+    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 24) for n in range(1, 25)]
     assert [title for *_, title in headings] == [
         "Prepare build directory",
         "Configure API reference",
@@ -9176,6 +9176,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Process User Guide",
         "Process custom sections",
         "Process custom pages",
+        "Publish pages beside the configuration",
         "Process page tags",
         "Process page status badges",
         "Prepare WebMCP pages",
@@ -9184,11 +9185,12 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Generate llms.txt / llms-full.txt",
         "Build interlinks index",
         "Prepare freeze cache",
+        "Publish files beside the configuration",
         "Build site with Quarto",
         "Write the WebMCP manifest",
         "Generate SEO files",
     ]
-    assert "Build complete — 22/22 steps" in out
+    assert "Build complete — 24/24 steps" in out
 
 
 def test_discover_with_explicit_cli_module(tmp_path):
@@ -21099,7 +21101,7 @@ def test_sitemap_write_no_base_url(capsys):
 
 def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
     """
-    Leave noindex pages, redirect stubs and older versions out of the sitemap
+    Leave noindex pages, redirect stubs, the 404 page and older versions out of the sitemap
     """
     (tmp_path / "great-docs.yml").write_text(
         "seo:\n  canonical:\n    base_url: https://example.com/\nversions:\n  - '0.2'\n  - '0.1'\n"
@@ -21110,6 +21112,7 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
         "index.html": "<html><head></head></html>",
         "skills.html": '<html><head><meta name="robots" content="noindex, nofollow"></head></html>',
         "old-intro.html": '<html><head><meta http-equiv="refresh" content="0;URL=\'intro.html\'">',
+        "404.html": "<html><head></head></html>",
         "v/latest/index.html": '<html><head><meta http-equiv="refresh" content="0; url=/">',
         "v/0.1/index.html": "<html><head></head></html>",
     }

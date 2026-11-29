@@ -63,6 +63,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "changelog": {"enabled": True, "max_releases": 50},
     "sections": [],
     "custom_pages": None,
+    # Added after the snapshot: pages and files published at the site root.
+    "site_root": {"pages": None, "files": []},
     "homepage": "index",
     "user_guide": None,
     "bibliography": [],

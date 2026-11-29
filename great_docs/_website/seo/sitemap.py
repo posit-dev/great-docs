@@ -66,8 +66,8 @@ def write(
     """
     Write `sitemap.xml` for HTML pages in the rendered site
 
-    Exclude site-relative paths that start with `_` or `.`, pages with a `noindex` robots
-    directive, and redirect stubs. In a site with versions, also exclude everything under
+    Exclude site-relative paths that start with `_` or `.`, `404.html`, pages with a
+    `noindex` robots directive, and redirect stubs. In a site with versions, also exclude everything under
     `v/`: the older versions and the version aliases. Sort entries by descending
     priority, then by URL. Use each file's modification time for its page's last modification
     date. Write nothing when the sitemap is disabled, the site directory does not exist, or
@@ -110,8 +110,9 @@ def write(
     for html_file in site_dir.rglob("*.html"):
         rel_path = html_file.relative_to(site_dir).as_posix()
 
-        # Keep internal site files out of search-engine discovery.
-        if rel_path.startswith("_") or rel_path.startswith("."):
+        # Keep internal site files and the page for missing addresses out of search-engine
+        # discovery.
+        if rel_path.startswith("_") or rel_path.startswith(".") or rel_path == "404.html":
             continue
 
         # Older versions canonicalise to the latest version, which is the site root.

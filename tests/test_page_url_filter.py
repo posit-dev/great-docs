@@ -18,7 +18,7 @@ def _render_site(
     tmp_path: Path, base: str | None, *, canonical: bool = True, og_url: bool = False
 ) -> Path:
     """
-    Render a three-page site and return its output directory
+    Render a four-page site, including a 404 page, and return its output directory
     """
     project = tmp_path / "proj"
     (project / "_extensions").mkdir(parents=True)
@@ -33,7 +33,7 @@ def _render_site(
         f"project:\n  type: website\n{base_line}filters:\n  - page-url\nwebsite:\n  title: t\n",
         encoding="utf-8",
     )
-    for page in ("index.qmd", "guide/index.qmd", "guide/page.qmd"):
+    for page in ("index.qmd", "404.qmd", "guide/index.qmd", "guide/page.qmd"):
         (project / page).write_text("---\ntitle: T\n---\n\nText\n", encoding="utf-8")
 
     subprocess.run(["quarto", "render"], cwd=project, check=True, capture_output=True)
@@ -58,6 +58,14 @@ def test_canonical_links_use_page_and_directory_urls(tmp_path):
     assert _canonicals(site / "guide" / "page.html") == [
         "https://docs.example.com/pkg/guide/page.html"
     ]
+
+
+def test_the_404_page_has_no_canonical_link(tmp_path):
+    # A host serves the 404 page at every missing address, so no single URL is its own
+    site = _render_site(tmp_path, "https://docs.example.com/pkg/", og_url=True)
+
+    assert _canonicals(site / "404.html") == []
+    assert _og_urls(site / "404.html") == []
 
 
 def test_omits_canonical_links_without_a_base_url(tmp_path):

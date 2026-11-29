@@ -496,6 +496,11 @@ def preparation_steps(
             ),
             fails_on=(ValueError,),
         ),
+        Step(
+            "Publish pages beside the configuration",
+            lambda: content.site_root_pages(run, config, layout, page_authors=run.page_authors),
+            fails_on=(ValueError,),
+        ),
         Step("Process page tags", lambda: generated.tags(run, config, layout)),
         Step(
             "Process page status badges",
@@ -554,6 +559,11 @@ def preparation_steps(
             quiet=False,
             listed=False,
         ),
+        Step(
+            "Publish files beside the configuration",
+            lambda: content.site_root_files(run, config, layout),
+            fails_on=(ValueError,),
+        ),
     ]
     if write_quarto_config:
         steps.append(
@@ -605,6 +615,12 @@ def _finishing_steps(
             )
         )
     steps += [
+        Step(
+            "Check files beside the configuration",
+            lambda: finish.site_root_files(config, layout),
+            quiet=False,
+            listed=False,
+        ),
         Step(
             "Write the WebMCP manifest",
             lambda: finish.webmcp_manifest(run, config, layout, log),

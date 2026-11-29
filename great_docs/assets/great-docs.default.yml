@@ -319,6 +319,29 @@ sections: []
 #     output: demos
 custom_pages: null
 
+# Site Root
+# ---------
+# Pages and files beside this configuration that publish at the site root.
+# A page asks for a navbar link in its front matter, as a custom page does:
+# `navbar: true`, `navbar: "What's new"` or `navbar: {text: ..., after: ...}`.
+# Quarto's `{{< var >}}` shortcodes read `_variables.yml` beside this
+# configuration.
+#
+# pages:
+# : null - (default) every .qmd and .md page beside this configuration, or only
+#   .qmd pages when the configuration is at the package root. Homepage sources
+#   and names starting with `_` are skipped.
+# : false - no pages
+# : type(list) - only these names or globs, e.g. [overview.qmd, "guide-*.qmd"]
+#
+# files:
+# : [] - (default) no files
+# : type(list) - files published unchanged at the same path, e.g. [CNAME, api.json].
+#   A name that matches no file is still published if a pre_render script writes it.
+site_root:
+  pages: null
+  files: []
+
 # Homepage
 # --------
 # : index - (default) separate homepage from the README / index source

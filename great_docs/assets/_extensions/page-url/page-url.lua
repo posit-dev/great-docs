@@ -7,7 +7,8 @@
 -- `og:url` when `gd-og-url` is true. Both hold the same address.
 --
 -- Use directory URLs for index pages: `guide/index.html` becomes `<base>guide/`,
--- and `index.html` becomes `<base>`.
+-- and `index.html` becomes `<base>`. Skip `404.html`, which a host serves at
+-- every missing address.
 
 --- Return the page path relative to the project output directory.
 ---@param output_file string  Absolute path of the rendered page.
@@ -37,7 +38,7 @@ function Meta(meta)
     if base == nil or quarto.doc.output_file == nil then return nil end
 
     local path = page_path(quarto.doc.output_file, quarto.project.output_directory)
-    if path == nil then return nil end
+    if path == nil or path == "404.html" then return nil end
 
     local url = page_url(pandoc.utils.stringify(base), path)
     if meta["gd-canonical"] == true then

@@ -29,7 +29,7 @@ import copy
 import io
 import re
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
@@ -187,6 +187,7 @@ class Config:
             )
         config["parser"] = self._validate_parser(config["parser"], self.config_path)
         config["webmcp"] = self._validate_webmcp(config["webmcp"], self.config_path)
+        config["site_root"] = self._validate_site_root(config["site_root"], self.config_path)
         return config
 
     def _validate_repository(self, config: ConfigDict) -> None:
@@ -321,6 +322,66 @@ class Config:
                 "origin-trial tokens (non-empty strings)."
             )
         return webmcp
+
+    @staticmethod
+    def _validate_site_root(value: object, config_path: Path) -> ConfigDict:
+        """
+        Check that `site_root` names pages and files beside the configuration
+
+        An empty `files:` reads as an empty list.
+
+        Parameters
+        ----------
+        value
+            The merged `site_root` value.
+        config_path
+            The configuration file, named in the errors.
+
+        Returns
+        -------
+        :
+            The `site_root` mapping.
+
+        Raises
+        ------
+        ConfigError
+            If `site_root` is not a mapping, `pages` is not null, false or a list of file
+            names, or `files` is not a list of relative paths that stay beside or below the
+            configuration.
+        """
+        if not isinstance(value, dict):
+            raise ConfigError(f"{config_path}: site_root: {value!r} must be a mapping.")
+        site_root = cast("ConfigDict", value)
+
+        pages = site_root.get("pages")
+        if pages is not None and pages is not False:
+            if not isinstance(pages, list) or not all(
+                isinstance(name, str) and name and "/" not in name and "\\" not in name
+                for name in cast("list[object]", pages)
+            ):
+                raise ConfigError(
+                    f"{config_path}: site_root.pages: {pages!r} must be null, false or a list "
+                    "of page names or globs beside the configuration, such as [overview.qmd]."
+                )
+
+        files = site_root.get("files")
+        if files is None:
+            files = site_root["files"] = []
+        if not isinstance(files, list) or not all(
+            isinstance(name, str) and name for name in cast("list[object]", files)
+        ):
+            raise ConfigError(
+                f"{config_path}: site_root.files: {files!r} must be a list of file names or "
+                "globs, such as [CNAME, api.json]."
+            )
+        for name in cast("list[str]", files):
+            path = PurePosixPath(name.replace("\\", "/"))
+            if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+                raise ConfigError(
+                    f"{config_path}: site_root.files: {name!r} must be a path relative to "
+                    "the configuration, without `..`."
+                )
+        return site_root
 
     @staticmethod
     def _normalize_legacy_keys(user_config: ConfigDict) -> ConfigDict:
@@ -964,6 +1025,21 @@ class Config:
                 normalized.append({"dir": source_dir, "output": output})
 
         return normalized
+
+    @property
+    def site_root_pages(self) -> list[str] | bool | None:
+        """
+        The pages beside the configuration to publish at the site root
+
+        `None` publishes the pages found automatically, `False` publishes none, and a list
+        publishes the pages matching its names or globs.
+        """
+        return self["site_root.pages"]
+
+    @property
+    def site_root_files(self) -> list[str]:
+        """The files and globs beside the configuration to publish unchanged"""
+        return self["site_root.files"]
 
     @property
     def dark_mode_toggle(self) -> bool:

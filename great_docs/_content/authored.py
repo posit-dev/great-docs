@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from . import custom_pages, user_guide
+from . import custom_pages, site_root, user_guide
 from . import homepage as homepage_source
 
 if TYPE_CHECKING:
@@ -40,8 +40,9 @@ def find_pages(config: Config, layout: Layout, *, report: Callable[[str], None])
     Returns
     -------
     :
-        The Markdown homepage source, followed by pages in the user guide, sections and
-        custom page directories, in that order. Pages are sorted within each directory.
+        The Markdown homepage source and the pages beside the configuration, followed by
+        pages in the user guide, sections and custom page directories, in that order. Pages
+        are sorted within each directory.
     """
     directories: list[Path] = []
     guide_dir = user_guide.find_dir(config, layout, report=report)
@@ -57,6 +58,7 @@ def find_pages(config: Config, layout: Layout, *, report: Callable[[str], None])
     )
 
     pages = [path for path in homepage_source.find(layout)[:1] if path.suffix in _PAGE_SUFFIXES]
+    pages.extend(site_root.find_pages(config, layout))
     for directory in directories:
         pages.extend(find_pages_in(directory))
     return pages

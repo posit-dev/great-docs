@@ -10,7 +10,7 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
-from .._content import sections
+from .._content import sections, site_root
 from .ownership import recognised_build_dirs, validate_build_dir, validate_layout_outputs
 
 if TYPE_CHECKING:
@@ -40,7 +40,9 @@ def validate(config: Config, layout: Layout) -> None:
     ValueError
         If a build, site or historical version directory exists but Great Docs did not
         generate it; if a version tag has an unsafe or shared directory or URL; or if
-        `user_guide` or `custom_pages` names a directory that a `sections` entry publishes.
+        `user_guide` or `custom_pages` names a directory that a `sections` entry publishes;
+        or if a page or file beside the configuration would replace what Great Docs writes
+        at the site root.
     """
     validate_layout_outputs(layout)
     if config.versions:
@@ -54,6 +56,7 @@ def validate(config: Config, layout: Layout) -> None:
         for entry in versions:
             validate_build_dir(layout.build_dir_for(entry.tag, latest_tag))
     _validate_section_claims(config, layout)
+    site_root.validate(config, layout)
 
 
 def _validate_section_claims(config: Config, layout: Layout) -> None:

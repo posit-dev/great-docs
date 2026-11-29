@@ -59,6 +59,10 @@ The original Markdown content is preserved, so any formatting, images, or links 
 files carry through to the documentation site. The generated `.qmd` files are recreated on every
 build, so changes to the source files are always picked up.
 
+To write the page yourself, put a page with the generated name beside `great-docs.yml`, such as
+`docs/contributing.qmd`. It publishes in place of the generated page, so a homepage link to that
+page opens yours. See [Pages Beside the Configuration](custom-sections.qmd#root-pages).
+
 ## Example
 
 To see how everything comes together, consider a project with these files:

@@ -837,6 +837,22 @@ descriptions.
 
 See [Custom Sections](custom-sections.qmd) and [Blog](blog.qmd) for full details.
 
+## Site Root
+
+Pages beside `great-docs.yml`, such as `docs/overview.qmd`, publish at the site root under their
+own names, and their front matter can ask for a navbar link. Other files publish only when
+`site_root.files` lists them:
+
+```{.yaml filename="docs/great-docs.yml"}
+site_root:
+  pages: null              # default: every .qmd and .md page; false for none; or a list
+  files: [CNAME, api.json] # published unchanged, including files a pre_render script writes
+```
+
+`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration. See
+[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page and
+replacing generated pages.
+
 ## Navbar Order
 
 By default, navbar items appear in the order they are added during the build (Reference, Changelog,

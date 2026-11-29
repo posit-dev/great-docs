@@ -1,9 +1,10 @@
 """
 Build steps for publishing authored pages and assets
 
-Publish the homepage, user guide, configured sections, custom pages and project assets into
-the build directory, with their sidebars, navbar links and Quarto resources. In blended homepage
-mode, the first user guide page becomes the homepage. Map source paths to published paths so
+Publish the homepage, user guide, configured sections, custom pages, the pages and files
+beside the configuration and project assets into the build directory, with their sidebars,
+navbar links and Quarto resources. In blended homepage mode, the first user guide page
+becomes the homepage. Map source paths to published paths so
 links between pages point to their published destinations.
 Plan homepage links to the API reference and the text export from configuration, so
 publishing authored pages never runs the API reference extension's `setup`.
@@ -17,12 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 from .._content import custom_pages as authored_pages
 from .._content import homepage as homepage_source
-from .._content import publish
+from .._content import publish, site_root
 from .._content import sections as authored_sections
 from .._content import user_guide as authored_guide
+from .._content.naming import title_from_name
 from .._content.pages import PageMap
 from .._contribution import Contribution, NavbarLink, Sidebar
-from .._website import page_dates, social_cards
+from .._website import page_dates, quarto_yml, social_cards
 from .._website.ai_agents import llms_txt as llms_files
 from .._website.homepage import page as homepage_page
 from .._website.navigation import navbar as nav_navbar
@@ -42,7 +44,16 @@ if TYPE_CHECKING:
     from ..config import Config
     from .pipeline import Run
 
-__all__ = ["assets", "custom_pages", "homepage", "page_map", "sections", "user_guide"]
+__all__ = [
+    "assets",
+    "custom_pages",
+    "homepage",
+    "page_map",
+    "sections",
+    "site_root_files",
+    "site_root_pages",
+    "user_guide",
+]
 
 
 def page_map(config: Config, layout: Layout, guide: UserGuide | None) -> PageMap:
@@ -539,6 +550,146 @@ def custom_pages(
     if not published.pages:
         return Skipped("no custom pages")
     return f"{published.pages} custom page(s)"
+
+
+def site_root_pages(
+    run: Run,
+    config: Config,
+    layout: Layout,
+    *,
+    page_authors: list[dict[str, Any]],
+) -> Outcome:
+    """
+    Publish the pages beside the configuration at the site root and record their navbar links
+
+    A page replaces the project page with the same stem, such as the one generated from
+    `CONTRIBUTING.md`, so links to the project page open the author's page. A page gains
+    a navbar link when its front matter asks for one, except `404.qmd`. Warn when
+    `404.qmd` publishes without a `site_url`, because Quarto then writes links on it
+    that break at any address below the site root.
+
+    Parameters
+    ----------
+    run
+        The current build, which holds the discovered user guide for rewriting links and
+        the site's address, and records the navbar links.
+    config
+        The project's configuration.
+    layout
+        The project's directories.
+    page_authors
+        The site's authors, added to published pages.
+
+    Returns
+    -------
+    :
+        The result line or skip reason.
+    """
+    config_name = layout.config_path.name
+    for pattern in site_root.unmatched_page_patterns(config, layout):
+        print_warning(f"site_root.pages: {pattern} matches no page beside {config_name}")
+    found = site_root.find_pages(config, layout)
+    if not found:
+        return Skipped("no pages beside the configuration")
+
+    pages = page_map(config, layout, run.user_guide)
+    add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
+    navbar: list[NavbarLink] = []
+    for source in found:
+        replaced = site_root.remove_generated_page(layout, source)
+        if replaced is not None:
+            message = (
+                f"Using {source.name} beside {config_name} in place of the generated "
+                f"{replaced.name}"
+            )
+            switch = site_root.generator_off_switch(source)
+            if switch is None:
+                print(f"   {message}")
+            else:
+                print_warning(f"{message}; set `{switch}` in {config_name} to stop generating it")
+        destination = layout.build_dir / source.name
+        front_matter = publish.page(
+            source,
+            destination,
+            layout=layout,
+            pages=pages,
+            add_dates=add_dates,
+            strip_prefix=False,
+            breadcrumbs=False,
+        )
+        content = destination.read_text(encoding="utf-8")
+        stripped = site_root.strip_navbar_options(content)
+        if stripped != content:
+            _ = destination.write_text(stripped, encoding="utf-8")
+
+        if source.stem == site_root.NOT_FOUND_PAGE:
+            if not run.identity.url:
+                print_warning(
+                    f"{source.name} publishes without site_url, so its links break when a "
+                    f"host serves it below the site root; set site_url in {config_name}"
+                )
+            continue
+        title = front_matter.string("title") or title_from_name(source.stem)
+        link = authored_pages.navbar_link(front_matter, title, source.name)
+        if link is not None:
+            text_link, after = link
+            navbar.append(NavbarLink(text_link.text, text_link.href, kind="authored", after=after))
+
+    run.contributions.append(Contribution(navbar=tuple(navbar)))
+    print(f"   📄 Published {len(found)} page(s) beside {config_name}")
+    return f"{len(found)} page(s) beside the configuration"
+
+
+def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
+    """
+    Copy `_variables.yml` and the files `site_root.files` lists into the build
+
+    List each file in `project.resources`, where Quarto publishes it unchanged. An entry
+    that matches no file is listed as written, so a `pre_render` script can write it.
+
+    Parameters
+    ----------
+    run
+        The current build, whose Quarto configuration is changed in place.
+    config
+        The project's configuration.
+    layout
+        The project's directories.
+
+    Returns
+    -------
+    :
+        The result line or skip reason.
+
+    Raises
+    ------
+    ValueError
+        If a listed file would replace a different file the build already wrote, or an
+        entry names a directory.
+    """
+    variables = layout.source_dir / site_root.VARIABLES_FILE
+    if variables.is_file():
+        _ = shutil.copy2(variables, layout.build_dir / site_root.VARIABLES_FILE)
+
+    files = site_root.select_files(config, layout)
+    for path in files.copies:
+        try:
+            _ = publish.copy_asset(layout, layout.source_dir / path, layout.build_dir / path)
+        except ValueError as error:
+            raise ValueError(
+                f"Cannot publish {path} from site_root.files: the build already wrote a "
+                "different file there. Remove it from the list or rename the file"
+            ) from error
+    if not files.resources:
+        return f"Copied {site_root.VARIABLES_FILE}" if variables.is_file() else Skipped("no files")
+    quarto_yml.apply(
+        run.quarto_config,
+        Contribution(
+            resources=tuple(files.resources), render_excludes=tuple(files.render_excludes)
+        ),
+        config,
+    )
+    return f"{len(files.resources)} file(s) published at the site root"
 
 
 def assets(run: Run, config: Config, layout: Layout, *, remote: Remote) -> Outcome:

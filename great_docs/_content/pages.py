@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from . import site_root
 from .naming import published_path, section_slug
 
 if TYPE_CHECKING:
@@ -110,12 +111,18 @@ class PageMap:
     roots: tuple[PageRoot, ...]
     """The page directories, in the order a source is matched against them"""
 
+    site_root: Mapping[Path, Path]
+    """The destination of each page beside the configuration, by its resolved source"""
+
     @classmethod
     def make(
         cls, config: Config, layout: Layout, guide: UserGuide | None, homepage: Iterable[Path]
     ) -> PageMap:
         """
-        Map a project's user guide, sections and custom pages to their published paths
+        Map a project's pages to their published paths
+
+        The map covers the user guide, sections, custom pages and the pages beside the
+        configuration that publish at the site root.
 
         Parameters
         ----------
@@ -168,6 +175,10 @@ class PageMap:
             layout.build_dir / "index.qmd",
             frozenset(source.resolve() for source in homepage),
             tuple(roots),
+            {
+                page.resolve(): layout.build_dir / page.name
+                for page in site_root.find_pages(config, layout)
+            },
         )
 
     def destination(self, source: Path) -> Path | None:
@@ -182,10 +193,12 @@ class PageMap:
         Returns
         -------
         :
-            The page's destination in the build tree, or `None` if no root contains the page.
+            The page's destination in the build tree, or `None` if the page does not publish.
         """
         if source in self.homepage_sources:
             return self.homepage
+        if source in self.site_root:
+            return self.site_root[source]
         for root in self.roots:
             if source.is_relative_to(root.source):
                 relative = source.relative_to(root.source)
