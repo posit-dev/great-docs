@@ -345,6 +345,14 @@ A **line** is a two-item array, `[backgroundSpans, textSpans]`:
   attributes. `classes` is a space-separated list drawn from `gd-tp-bold`, `gd-tp-italic`,
   `gd-tp-underline`, `gd-tp-strikethrough`, and `gd-tp-dim`.
 
+Text spans cover a row cell by cell, spaces included, up to its last non-blank cell. The exception
+is a wide character, such as `日` or `✅`, which fills two cells. It ends its span, and the next span
+starts two columns later. A cell can hold more than one code point, so a span's text can be longer
+than the cells it covers. An accent written as a combining mark shares the cell of the letter before
+it, and so does a variation selector. An emoji joined with U+200D (zero width joiner) is one wide
+cell. A player that finds a column from a span's text, as the reference player does to place `match`
+highlights, counts cells the same way.
+
 Colors are resolved hex values. Themes and palette indexes have already been applied, so a player
 doesn't need to know about either.
 

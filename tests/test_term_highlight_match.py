@@ -64,14 +64,20 @@ HIGHLIGHTS = {
     "invalid": HighlightTarget(match="(unclosed"),
     "absent": HighlightTarget(match="nowhere"),
 }
-NAMES = list(HIGHLIGHTS)
 
 
-def _locate(tmp_path: Path, queries: list[tuple[str, float]], duration: float = 10.0) -> list:
+def _locate(
+    tmp_path: Path,
+    queries: list[tuple[str, float]],
+    duration: float = 10.0,
+    recording: Recording | None = None,
+    highlights: dict[str, HighlightTarget] = HIGHLIGHTS,
+) -> list:
+    names = list(highlights)
     script = Script(
-        highlights=[Highlight(time=0.0, duration=duration, target=t) for t in HIGHLIGHTS.values()]
+        highlights=[Highlight(time=0.0, duration=duration, target=t) for t in highlights.values()]
     )
-    generate_manifest(_recording(), script, output_dir=tmp_path)
+    generate_manifest(recording or _recording(), script, output_dir=tmp_path)
     result = subprocess.run(
         [
             "node",
@@ -79,7 +85,7 @@ def _locate(tmp_path: Path, queries: list[tuple[str, float]], duration: float = 
             _LOCATE_JS,
             str(_PLAYER_JS),
             str(tmp_path / "manifest.json"),
-            json.dumps([[NAMES.index(name), t] for name, t in queries]),
+            json.dumps([[names.index(name), t] for name, t in queries]),
         ],
         capture_output=True,
         text=True,
@@ -131,3 +137,51 @@ class TestLocateMatch:
 
     def test_no_match_or_invalid_pattern(self, tmp_path: Path):
         assert _locate(tmp_path, [("invalid", 2.5), ("absent", 2.5)]) == [None, None]
+
+
+def _one_line(text: str) -> Recording:
+    return Recording(
+        term=TermInfo(cols=30, rows=2),
+        events=[Event(time=0.0, code="o", data=text), Event(time=1.0, code="o", data="")],
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+class TestColumns:
+    """Matches are placed by cell, not by code point."""
+
+    def _cells(self, tmp_path: Path, text: str, **patterns: str) -> list:
+        targets = {name: HighlightTarget(match=p) for name, p in patterns.items()}
+        return _locate(
+            tmp_path,
+            [(name, 0.5) for name in targets],
+            recording=_one_line(text),
+            highlights=targets,
+        )
+
+    def test_wide_characters_fill_two_cells(self, tmp_path: Path):
+        # Each wide character ends its span, with no space after it
+        assert self._cells(tmp_path, "日本語 ok", cjk="本語", after="ok") == [
+            _cell(0, 2, 4),
+            _cell(0, 7, 2),
+        ]
+
+    def test_wide_character_at_the_end_of_a_row(self, tmp_path: Path):
+        assert self._cells(tmp_path, "done ✅", mark="✅") == [_cell(0, 5, 2)]
+
+    def test_combining_marks_share_their_cell(self, tmp_path: Path):
+        # "é" here is "e" and U+0301, one cell
+        assert self._cells(tmp_path, "cafe\u0301 ERROR", word="cafe\u0301", error="ERROR") == [
+            _cell(0, 0, 4),
+            _cell(0, 5, 5),
+        ]
+
+    def test_zwj_sequence_is_one_wide_cell(self, tmp_path: Path):
+        family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+        assert self._cells(tmp_path, family + " x", family=family, x="x") == [
+            _cell(0, 0, 2),
+            _cell(0, 3, 1),
+        ]
+
+    def test_part_of_a_cell_covers_the_cell(self, tmp_path: Path):
+        assert self._cells(tmp_path, "cafe\u0301!", e="e") == [_cell(0, 3, 1)]
