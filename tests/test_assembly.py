@@ -13,7 +13,9 @@ from typing import Any
 import pytest
 
 from great_docs._apiref.spec import ReferenceSpec
+from great_docs._build.content import page_map
 from great_docs._build.facts import Facts
+from great_docs._content.user_guide import discover
 from great_docs._cliref import render as cli_render
 from great_docs._mcpref import build as mcp_build
 from great_docs._project.layout import Layout
@@ -79,6 +81,7 @@ def _assemble(
         has_changelog=False,
         has_skills=False,
         contributions=contributions,
+        pages=page_map(config, layout, discover(config, layout, report=lambda _: None)),
         report=lambda _: None,
         warn=lambda _: None,
     )

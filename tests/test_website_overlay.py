@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from great_docs._build.content import page_map
 from great_docs._build.facts import Facts
+from great_docs._content.user_guide import discover
 from great_docs._contribution import Contribution, NavbarLink, Sidebar
 from great_docs._project.layout import Layout
 from great_docs._project.repository import Repository
@@ -175,6 +177,7 @@ def _assemble(
         has_changelog=False,
         has_skills=False,
         contributions=contributions,
+        pages=page_map(config, layout, discover(config, layout, report=lambda _: None)),
         report=messages.append,
         warn=messages.append,
     )
@@ -245,6 +248,40 @@ class TestAssembly:
         assert len(warnings) == 2
         assert "navbar_order has no effect" in warnings[0]
         assert "Changelog (changelog.qmd) is not linked" in warnings[1]
+
+
+class TestSourceLinks:
+    def test_links_to_sources_become_published_paths(self, tmp_path: Path):
+        guide = tmp_path / "user_guide"
+        guide.mkdir(parents=True)
+        for name in ("01-intro.qmd", "02-overview.qmd"):
+            (guide / name).write_text(f"---\ntitle: {name}\n---\n", encoding="utf-8")
+        settings = (
+            "quarto:\n"
+            "  website:\n"
+            "    navbar:\n"
+            "      left:\n"
+            "        - {text: Overview, href: user_guide/02-overview.qmd#install}\n"
+            "        - /user_guide/01-intro.qmd\n"
+            "        - {text: Published, href: user-guide/overview.qmd}\n"
+            "        - {text: Elsewhere, href: 'https://example.org/user_guide/01-intro.qmd'}\n"
+            "    sidebar:\n"
+            "      - id: main\n"
+            "        contents:\n"
+            "          - section: Guide\n"
+            "            contents: [user_guide/01-intro.qmd]\n"
+        )
+
+        quarto_config, _ = _assemble(tmp_path, settings)
+
+        website = quarto_config["website"]
+        assert website["navbar"]["left"] == [
+            {"text": "Overview", "href": "user-guide/overview.qmd#install"},
+            "/user-guide/intro.qmd",
+            {"text": "Published", "href": "user-guide/overview.qmd"},
+            {"text": "Elsewhere", "href": "https://example.org/user_guide/01-intro.qmd"},
+        ]
+        assert website["sidebar"][0]["contents"][0]["contents"] == ["user-guide/intro.qmd"]
 
 
 class TestValidation:

@@ -10,6 +10,8 @@ The merge follows these rules:
   first, so a page listed in one of them shows it.
 - The footer's centre slot ends with the Great Docs credit while `attribution` is on.
 - `null` removes the generated value.
+
+Links may name an authored page by its source path, which becomes the page's published path.
 """
 
 from __future__ import annotations
@@ -22,6 +24,8 @@ from typing import TYPE_CHECKING, Any, cast
 from . import footer, quarto_yml
 
 if TYPE_CHECKING:
+    from .._content.pages import PageMap
+    from .._project.layout import Layout
     from ..config import Config
 
 __all__ = ["CONTENTS", "apply", "merge", "replaces_navbar_links"]
@@ -38,11 +42,19 @@ the first icon-only navbar item otherwise.
 """
 
 
-def apply(quarto_config: dict[str, Any], config: Config, *, report: Callable[[str], None]) -> None:
+def apply(
+    quarto_config: dict[str, Any],
+    config: Config,
+    layout: Layout,
+    pages: PageMap,
+    *,
+    report: Callable[[str], None],
+) -> None:
     """
     Merge the user's `quarto.website` settings over the generated `website` block
 
-    Warn when `navbar_order` no longer applies and when a generated navbar link is linked
+    Replace a link to an authored page's source, such as `user_guide/01-intro.qmd`, with
+    the page's published path. Warn when `navbar_order` no longer applies and when a generated navbar link is linked
     from neither the navbar nor a sidebar after the merge.
 
     Parameters
@@ -51,6 +63,10 @@ def apply(quarto_config: dict[str, Any], config: Config, *, report: Callable[[st
         Contents of `_quarto.yml`, updated in place.
     config
         Project configuration.
+    layout
+        The project's directories, for finding linked source pages.
+    pages
+        The published paths of authored pages.
     report
         Callback for the warnings.
 
@@ -58,9 +74,12 @@ def apply(quarto_config: dict[str, Any], config: Config, *, report: Callable[[st
     -------
     :
     """
-    overlay = config.quarto_website
-    if not overlay:
+    if not config.quarto_website:
         return
+    overlay = cast(
+        "dict[str, Any]",
+        _publish_links(config.quarto_website, lambda href: _published(href, layout, pages)),
+    )
     website = cast("dict[str, Any]", quarto_config.setdefault("website", {}))
     generated_navbar = cast("dict[str, Any]", website.get("navbar") or {})
     generated_left = cast("list[Any]", generated_navbar.get("left") or [])
@@ -149,6 +168,71 @@ def replaces_navbar_links(config: Config) -> bool:
         return False
     left = navbar["left"]
     return not isinstance(left, list) or CONTENTS not in left
+
+
+def _publish_links(value: Any, publish: Callable[[str], str]) -> Any:
+    """
+    Copy user settings with every link passed through `publish`
+
+    Parameters
+    ----------
+    value
+        User settings: a mapping, a list or a scalar.
+    publish
+        Maps a link to the link the site uses.
+
+    Returns
+    -------
+    :
+        A copy of `value`. Each `href` or `file` value and each text item in a list is
+        replaced by its result from `publish`.
+    """
+    if isinstance(value, Mapping):
+        mapping = cast("Mapping[str, Any]", value)
+        return {
+            key: publish(item)
+            if key in ("href", "file") and isinstance(item, str)
+            else _publish_links(item, publish)
+            for key, item in mapping.items()
+        }
+    if isinstance(value, list):
+        return [
+            publish(item) if isinstance(item, str) else _publish_links(item, publish)
+            for item in cast("list[Any]", value)
+        ]
+    return value
+
+
+def _published(href: str, layout: Layout, pages: PageMap) -> str:
+    """
+    Replace a link to an authored page's source with the page's published path
+
+    Parameters
+    ----------
+    href
+        A link from `quarto.website`, relative to the documentation source directory or,
+        with a leading `/`, to the site root.
+    layout
+        The project's directories.
+    pages
+        The published paths of authored pages.
+
+    Returns
+    -------
+    :
+        The published path, keeping a leading `/` and any `#` fragment, or `href` unchanged
+        when it names no existing authored page.
+    """
+    target, hash_mark, fragment = href.partition("#")
+    root = "/" if target.startswith("/") else ""
+    if not target or "://" in target or ":" in target.split("/", 1)[0]:
+        return href
+    source = (layout.source_dir / target.lstrip("/")).resolve()
+    destination = pages.destination(source) if source.is_file() else None
+    if destination is None:
+        return href
+    published = destination.relative_to(layout.build_dir).as_posix()
+    return f"{root}{published}{hash_mark}{fragment}"
 
 
 def _merge_value(generated: Any, value: Any) -> Any:

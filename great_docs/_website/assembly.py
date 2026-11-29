@@ -33,6 +33,7 @@ from .navigation import navbar as nav_navbar
 
 if TYPE_CHECKING:
     from .._build.facts import Facts
+    from .._content.pages import PageMap
     from .._contribution import Contribution
     from .._project.layout import Layout
     from .._project.repository import Repository
@@ -57,6 +58,7 @@ def assemble(
     has_changelog: bool,
     has_skills: bool,
     contributions: Sequence[Contribution],
+    pages: PageMap,
     report: Callable[[str], None],
     warn: Callable[[str], None],
 ) -> None:
@@ -100,6 +102,9 @@ def assemble(
     contributions
         Navigation, resources, render exclusions and script data recorded by build
         steps, in build step order.
+    pages
+        The published paths of authored pages, for links in `quarto.website` that name
+        a page by its source path.
     report
         Callback for messages about the settings, such as the bibliography files
         used, unknown icon names and `quarto.website` settings that drop generated
@@ -196,7 +201,7 @@ def assemble(
     # The user's `quarto.website` settings override every generated navbar item, sidebar
     # and footer above. Later build steps, such as reference sidebar pruning and sidebar
     # sharing, then work on the merged navigation.
-    website_overlay.apply(quarto_config, config, report=report)
+    website_overlay.apply(quarto_config, config, layout, pages, report=report)
 
     if config.has_versions:
         version_selector.register(quarto_config, config)

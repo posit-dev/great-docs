@@ -943,10 +943,12 @@ quarto:
           - "{{ contents }}"
 ```
 
-Links name pages by their published paths in the site, such as `user-guide/overview.qmd` for
-`user_guide/01-overview.qmd`. Of Quarto's `repo-actions`, only `issue` works: the `edit` and
-`source` actions would link to the generated build directory, not your sources. Only the `website`
-block is merged. Put `format.html` settings under `site`.
+A link can name an authored page by its source path, relative to `great-docs.yml`, as
+`user_guide/01-overview.qmd`, or by its published path, as `user-guide/overview.qmd`, with or
+without a `#fragment`. Generated pages, such as the API reference, have only published paths:
+`reference/index.qmd`, for example. Of Quarto's `repo-actions`, only `issue` works: the `edit`
+and `source` actions don't link to your source files. Only the `website` block is merged. Put
+`format.html` settings under `site`.
 
 ## Reference Section Order
 
