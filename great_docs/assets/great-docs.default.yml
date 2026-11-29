@@ -688,6 +688,24 @@ skill:
   #     file: skills/authoring-pages/SKILL.md
   skills: []
 
+# llms.txt
+# --------
+# The `llms.txt` and `llms-full.txt` files at the site root, which the homepage
+# and the generated SKILL.md link to.
+#
+# enabled:
+# : true - (default) publish both files
+# : false - publish neither file
+#
+# index, full:
+# : null - (default) generate the file when the site has an API reference
+# : type(str) - publish the project's own file instead, a path relative to this
+#   configuration, e.g. llms.txt. The build fails if the file is missing.
+llms_txt:
+  enabled: true
+  index: null # The project's own llms.txt
+  full: null # The project's own llms-full.txt
+
 # WebMCP
 # ------
 # Register tools that in-browser AI agents can call on each page

@@ -1067,7 +1067,7 @@ def homepage_margin(docs: GreatDocs, *, api_block: dict[str, Any] | None = None)
         The project.
     api_block
         The API reference configuration, which decides whether the sidebar links to
-        `llms.txt`, or `None` for a site without one.
+        generated `llms.txt` files, or `None` for a site without one.
 
     Returns
     -------
@@ -1084,7 +1084,7 @@ def homepage_margin(docs: GreatDocs, *, api_block: dict[str, Any] | None = None)
         community_pages=community.write_pages(
             docs._config, docs.layout, make_run(docs).page_authors
         ),
-        has_llms_txt=llms_txt.is_planned(reference_spec(api_block)),
+        llms_txt=llms_txt.published(docs._config, reference_spec(api_block)),
     )
 
 

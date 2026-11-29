@@ -93,8 +93,6 @@ _FILES = {
     "index.md": "writes the homepage",
     "index.html": "writes the homepage",
     "search.json": "has Quarto write the search index `search.json`",
-    "llms.txt": "generates `llms.txt`",
-    "llms-full.txt": "generates `llms-full.txt`",
     "objects.inv": "writes the interlinks inventory `objects.inv`",
     "gd-webmcp.json": "writes the WebMCP manifest `gd-webmcp.json`",
     "build-timings.json": "writes `build-timings.json`",
@@ -166,6 +164,7 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
         )
         for stem in _PROJECT_PAGES
     )
+    names.extend(_llms_txt_names(config))
     if config.sitemap_enabled:
         names.append(
             GeneratedName("sitemap.xml", "writes `sitemap.xml` while `seo.sitemap.enabled` is true")
@@ -207,6 +206,38 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
             names.append(
                 GeneratedName(f"{directory}/", f"publishes the custom pages `{page['dir']}` there")
             )
+    return names
+
+
+def _llms_txt_names(config: Config) -> list[GeneratedName]:
+    """
+    Reserve `llms.txt` and `llms-full.txt` for the settings that publish them
+
+    The names stay reserved while the files are off or supplied by the project, so
+    `llms_txt` remains the one place that decides what publishes there.
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+
+    Returns
+    -------
+    :
+        The two names, each with a writer that names its setting.
+    """
+    names: list[GeneratedName] = []
+    for name, setting, source in (
+        ("llms.txt", "llms_txt.index", config.llms_txt_index),
+        ("llms-full.txt", "llms_txt.full", config.llms_txt_full),
+    ):
+        if not config.llms_txt_enabled:
+            writer = f"reserves `{name}` for `{setting}`, which publishes your own"
+        elif source is None:
+            writer = f"generates `{name}`; set `{setting}` to publish your own"
+        else:
+            writer = f"publishes `{name}` from `{setting}`"
+        names.append(GeneratedName(name, writer))
     return names
 
 
@@ -322,6 +353,8 @@ def _candidates(config: Config, layout: Layout) -> list[Path]:
             config.skill_extra_body,
             *(entry.get("file") for entry in config.skill_skills),
             *(entry.get("file") for entry in config.include_in_header),
+            config.llms_txt_index,
+            config.llms_txt_full,
         )
         if isinstance(name, str) and name
     }

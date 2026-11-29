@@ -63,7 +63,7 @@ def render(
     repository: Repository | None,
     package_name: str | None,
     community_pages: Sequence[CommunityPage],
-    has_llms_txt: bool,
+    llms_txt: Sequence[str],
 ) -> str:
     """
     Render the homepage sidebar as Markdown
@@ -86,8 +86,8 @@ def render(
         The package name, for the PyPI link, the curated skill and the citation link.
     community_pages
         The community pages written for the site.
-    has_llms_txt
-        Whether the build writes `llms.txt` and `llms-full.txt`, which the sidebar links to.
+    llms_txt
+        The `llms.txt` files the site publishes, which the sidebar links to.
 
     Returns
     -------
@@ -98,7 +98,7 @@ def render(
     build_dir = layout.build_dir
     sections = [
         *_links(config, metadata, repository, package_name, lang),
-        *_ai_agents(config, layout.package_root, package_name, lang, has_llms_txt=has_llms_txt),
+        *_ai_agents(config, layout.package_root, package_name, lang, llms_txt=llms_txt),
         *_developers(config, metadata, repository, lang),
         *_community(build_dir, metadata, package_name, community_pages, lang),
         *_meta(config, build_dir, metadata, lang),
@@ -176,7 +176,7 @@ def _ai_agents(
     package_name: str | None,
     lang: str,
     *,
-    has_llms_txt: bool,
+    llms_txt: Sequence[str],
 ) -> list[str]:
     """
     Render the AI / Agents section with the Skills page and `llms.txt` files
@@ -194,8 +194,8 @@ def _ai_agents(
         The package name.
     lang
         The site language.
-    has_llms_txt
-        Whether the build writes `llms.txt` and `llms-full.txt`.
+    llms_txt
+        The `llms.txt` files the site publishes.
 
     Returns
     -------
@@ -220,9 +220,7 @@ def _ai_agents(
             f"{_SPARKLE_PATHS}</svg>"
         )
         items.append(f'<a href="skills.html">Skills{sparkle}</a><br>')
-    if has_llms_txt:
-        items.append("[llms.txt](llms.txt)<br>")
-        items.append("[llms-full.txt](llms-full.txt)<br>")
+    items.extend(f"[{name}]({name})<br>" for name in llms_txt)
 
     if not items:
         return []

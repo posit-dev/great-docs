@@ -11,6 +11,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 from .._content import sections, site_root
+from .._website.ai_agents import llms_txt
 from .ownership import recognised_build_dirs, validate_build_dir, validate_layout_outputs
 
 if TYPE_CHECKING:
@@ -25,7 +26,7 @@ __all__ = ["remove", "validate"]
 
 def validate(config: Config, layout: Layout) -> None:
     """
-    Reject version and ownership conflicts before a build changes project files
+    Reject output conflicts and missing inputs before a build changes project files
 
     Parameters
     ----------
@@ -42,7 +43,7 @@ def validate(config: Config, layout: Layout) -> None:
         generate it; if a version tag has an unsafe or shared directory or URL; or if
         `user_guide` or `custom_pages` names a directory that a `sections` entry publishes;
         or if a page or file beside the configuration would replace what Great Docs writes
-        at the site root.
+        at the site root; or if `llms_txt.index` or `llms_txt.full` names a missing file.
     """
     validate_layout_outputs(layout)
     if config.versions:
@@ -57,6 +58,7 @@ def validate(config: Config, layout: Layout) -> None:
             validate_build_dir(layout.build_dir_for(entry.tag, latest_tag))
     _validate_section_claims(config, layout)
     site_root.validate(config, layout)
+    _ = llms_txt.project_files(config, layout)
 
 
 def _validate_section_claims(config: Config, layout: Layout) -> None:

@@ -20,6 +20,9 @@ Both files are placed in the root of your documentation site and are available a
 (e.g., `https://your-docs-site.com/llms.txt`). No configuration is needed so if your project has an
 API reference defined in `great-docs.yml`, the files are generated automatically.
 
+A project that writes its own files can publish them instead, and a project that wants neither can
+turn them off. See [Supplying Your Own Files](#supplying-your-own-files).
+
 ## What Goes Into Each File
 
 Great Docs generates both files from the same source data but at different levels of detail. The
@@ -128,6 +131,58 @@ The build log shows the generation as a single step:
    ✔ Created llms.txt + llms-full.txt                <0.2s
 ```
 
+## Supplying Your Own Files
+
+Some projects already generate their own `llms.txt` in a format they control, with aliases,
+deprecation markers or an example for each function. Point `llms_txt.index` or `llms_txt.full` at
+such a file and Great Docs publishes it unchanged in place of the generated one:
+
+```{.yaml filename="docs/great-docs.yml"}
+llms_txt:
+  enabled: true          # false publishes neither file
+  index: llms.txt        # your own llms.txt, relative to great-docs.yml; null generates it
+  full: llms-full.txt    # your own llms-full.txt; null generates it
+```
+
+The two settings are independent: you can supply `llms.txt` and let Great Docs generate
+`llms-full.txt`. A supplied file needs no API reference, so a site without one can still publish a
+hand-written `llms.txt`.
+
+The homepage's AI / Agents links and the Resources section of the generated `SKILL.md` follow what
+the site publishes. They link to a supplied file, to a generated one, or to neither when
+`enabled` is `false`.
+
+The file must exist when the build starts. If it is missing, the build stops with an error that
+names the setting, rather than publishing the generated file under your file's name. A
+`pre_render` script runs too late to write it, so generate the file before you run
+`great-docs build`. For example, Sciris writes both files with its own `docs/make_api.py`, which
+puts them beside `great-docs.yml`. It sets:
+
+```{.yaml filename="docs/great-docs.yml"}
+llms_txt:
+  index: llms.txt
+  full: llms-full.txt
+```
+
+and runs its script before each build:
+
+```bash
+cd docs
+python make_api.py
+great-docs build --project-path ..
+```
+
+The build log then reports the copies in the llms step:
+
+```
+── Generate llms.txt / llms-full.txt ────────────────────
+   ✔ Copied llms.txt; Copied llms-full.txt          <0.1s
+```
+
+Set `llms_txt.enabled: false` to publish neither file. `llms.txt` and `llms-full.txt` cannot be
+listed in [`site_root.files`](custom-sections.qmd#root-pages); `llms_txt` is the one place that
+decides what the site publishes under those names.
+
 ## Relationship to Agent Skills
 
 The `llms.txt` files and [Agent Skills](38-agent-skills.qmd) serve complementary purposes:
@@ -166,8 +221,9 @@ https://your-docs-site.com/llms.txt
 https://your-docs-site.com/llms-full.txt
 ```
 
-If the files are missing after a build, check that your `great-docs.yml` has an `api-reference` block
-with at least one section and that the package is importable in the build environment.
+If the files are missing after a build, check that `llms_txt.enabled` is not `false`, that your
+`great-docs.yml` has an `api-reference` block with at least one section, and that the package is
+importable in the build environment.
 
 ## Next Steps
 

@@ -4,15 +4,18 @@ Tests for the skill files and Skills page that `skill.skills` publishes
 
 import contextlib
 import io
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from great_docs._build import generated
+from great_docs._project.layout import Layout
+from great_docs._website.ai_agents import skill_md
 from great_docs._website.ai_agents.skills import SkillsWriter
 from great_docs.core import GreatDocs
-from tests.support import make_project
+from tests.support import make_project, reference_spec, write_config
 
 
 @pytest.mark.parametrize("site_url", [None, "https://docs.example.org/pkg/"])
@@ -24,7 +27,6 @@ def test_selected_gitlab_repository_reaches_skill_metadata(
         encoding="utf-8",
     )
     repository_url = "https://code.example.org/gitlab/team/subteam/pkg"
-    from tests.support import write_config
 
     settings = {
         "repo": repository_url,
@@ -98,3 +100,25 @@ def test_the_skills_step_records_whether_it_published_the_index(
         _ = generated.skills(run, docs._config, docs.layout)  # type: ignore[arg-type]
 
     assert run.has_skills is published
+
+
+@pytest.mark.parametrize(
+    ("settings", "has_reference", "links"),
+    [
+        ({}, True, ["llms.txt", "llms-full.txt"]),
+        ({"enabled": False}, True, []),
+        ({"full": "own.txt"}, False, ["llms-full.txt"]),
+    ],
+    ids=["generated", "disabled", "supplied"],
+)
+def test_generated_skill_links_the_published_llms_files(
+    settings: dict[str, object], has_reference: bool, links: list[str], tmp_path: Path
+):
+    _ = (tmp_path / "pyproject.toml").write_text('[project]\nname = "json"\n')
+    config = write_config(tmp_path, {"llms_txt": settings})
+    api_block = {"package": "json", "sections": [{"title": "Core", "contents": ["dumps"]}]}
+    spec = reference_spec(api_block if has_reference else None)
+
+    skill = skill_md.compose(config, Layout.make(tmp_path), "json", {}, spec, repo_url=None)
+
+    assert re.findall(r"^- \[(llms[-\w]*\.txt)\]", skill, flags=re.MULTILINE) == links

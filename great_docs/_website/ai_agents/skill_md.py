@@ -16,6 +16,12 @@ from . import llms_txt
 if TYPE_CHECKING:
     from ..._apiref.spec import ReferenceSpec
 
+_LLMS_TXT_DESCRIPTIONS = {
+    llms_txt.INDEX: "Indexed API reference for LLMs",
+    llms_txt.FULL: "Comprehensive documentation for LLMs",
+}
+"""The description of each `llms.txt` file in the skill's resources"""
+
 
 def compose(
     config: Config,
@@ -175,9 +181,10 @@ def compose(
     lines.append("")
     if site_url:
         lines.append(f"- [Full documentation]({site_url})")
-    if llms_txt.is_planned(spec):
-        lines.append("- [llms.txt](llms.txt) — Indexed API reference for LLMs")
-        lines.append("- [llms-full.txt](llms-full.txt) — Comprehensive documentation for LLMs")
+    lines.extend(
+        f"- [{name}]({name}) — {_LLMS_TXT_DESCRIPTIONS[name]}"
+        for name in llms_txt.published(config, spec)
+    )
     if repo_url:
         lines.append(f"- [Source code]({repo_url})")
     lines.append("")

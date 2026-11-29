@@ -1020,6 +1020,22 @@ For the full guide — including how to write a skill, the resolution order, mul
 the `great-docs skill` CLI, freshness checking, and the Python API — see
 [Agent Skills](38-agent-skills.qmd).
 
+## llms.txt
+
+Great Docs generates `llms.txt` and `llms-full.txt` for a site with an API reference. A path
+publishes the project's own file in place of the generated one, and `enabled: false` publishes
+neither:
+
+```{.yaml filename="docs/great-docs.yml"}
+llms_txt:
+  enabled: true          # false publishes neither file
+  index: null            # your own llms.txt, such as llms.txt; null generates it
+  full: null             # your own llms-full.txt; null generates it
+```
+
+A configured file that does not exist stops the build. See
+[Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files).
+
 ## WebMCP [version-badge new 0.18]
 
 With [WebMCP](https://github.com/webmachinelearning/webmcp) turned on, every page registers

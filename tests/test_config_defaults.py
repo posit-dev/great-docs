@@ -136,6 +136,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
         "extra_body": None,
         "skills": [],
     },
+    # Added after the snapshot: project-supplied llms.txt files.
+    "llms_txt": {"enabled": True, "index": None, "full": None},
     # Added after the snapshot: tools for in-browser AI agents.
     "webmcp": {
         "enabled": False,

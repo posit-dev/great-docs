@@ -5,7 +5,8 @@ Edits to documentation sources, `great-docs.yml` or the documented package trigg
 preparation in a staging directory while `quarto preview` serves the build directory.
 Only changed files are copied into the previewed project, so Quarto re-renders the affected
 pages. An API reference extension adds its directory and helper modules, and the files,
-directories and globs it declares, to the watched inputs. The session keeps the same
+directories and globs it declares, to the watched inputs, as do the project's own
+`llms.txt` files. The session keeps the same
 directories and filter for every rebuild, so an input outside them is watched only after
 the preview restarts.
 """
@@ -78,8 +79,9 @@ class WatchInputs:
             The documented package's source directory, or `None` when no package was
             located.
         dependencies
-            The extension's preview inputs as absolute paths: its directory, its helper
-            modules and the files, directories or globs it declares.
+            Further inputs as absolute paths: the extension's directory, its helper
+            modules and the files, directories or globs it declares, and the project's
+            own `llms.txt` files.
 
         Returns
         -------
@@ -452,8 +454,8 @@ def watched_dirs(
         The documented package's source directory, or `None` when no package was
         located.
     dependencies
-        The extension's preview inputs as absolute paths. A missing input or a glob is
-        watched through its nearest existing ancestor.
+        Further inputs as absolute paths, such as the extension's preview inputs. A
+        missing input or a glob is watched through its nearest existing ancestor.
 
     Returns
     -------

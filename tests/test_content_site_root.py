@@ -144,7 +144,17 @@ def test_files_outside_the_configuration_directory_are_rejected(tmp_path: Path, 
         ("", {"skills.qmd": ""}, r"skill\.enabled"),
         ("", {"notes.qmd": "", "notes.md": ""}, "both publish as notes.html"),
         ("site_root:\n  files: [sitemap.xml]\n", {}, r"seo\.sitemap\.enabled"),
-        ("site_root:\n  files: [llms.txt]\n", {}, "generates `llms.txt`"),
+        ("site_root:\n  files: [llms.txt]\n", {}, "generates `llms.txt`; set `llms_txt.index`"),
+        (
+            "llms_txt:\n  index: own.txt\nsite_root:\n  files: [llms.txt]\n",
+            {"own.txt": ""},
+            "publishes `llms.txt` from `llms_txt.index`",
+        ),
+        (
+            "llms_txt:\n  enabled: false\nsite_root:\n  files: [llms-full.txt]\n",
+            {},
+            "reserves `llms-full.txt` for `llms_txt.full`",
+        ),
         ("site_root:\n  files: [reference/extra.json]\n", {}, "API reference"),
         (
             "sections:\n  - title: Tutorials\n    dir: tutorials\nsite_root:\n  files: [tutorials/a.csv]\n",

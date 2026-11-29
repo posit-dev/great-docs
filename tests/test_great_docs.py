@@ -5237,25 +5237,29 @@ def test_homepage_margin_with_authors():
         assert "Jane Doe" in result
 
 
-def test_homepage_margin_llms_links():
-    """Verify that the sidebar links to `llms.txt` files only when they will be generated"""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        docs = GreatDocs(project_path=tmp_dir)
-        api_block = {"package": "os", "sections": [{"title": "Core", "contents": ["os.getcwd"]}]}
-        result = homepage_margin(docs, api_block=api_block)
-
-        assert "llms.txt" in result
-        assert "llms-full.txt" in result
+OS_API_BLOCK = {"package": "os", "sections": [{"title": "Core", "contents": ["os.getcwd"]}]}
 
 
-def test_homepage_margin_no_llms_links_without_api_reference():
-    """A docs-only site gets no llms.txt links, because no files are generated (#350)."""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        docs = GreatDocs(project_path=tmp_dir)
-        result = homepage_margin(docs, api_block=None)
+@pytest.mark.parametrize(
+    ("settings", "api_block", "links"),
+    [
+        ("", OS_API_BLOCK, ["llms.txt", "llms-full.txt"]),
+        # A docs-only site generates neither file (#350)
+        ("", None, []),
+        ("llms_txt:\n  enabled: false\n", OS_API_BLOCK, []),
+        ("llms_txt:\n  index: own.txt\n", None, ["llms.txt"]),
+    ],
+    ids=["generated", "no API reference", "disabled", "supplied"],
+)
+def test_homepage_margin_links_the_published_llms_files(
+    settings: str, api_block: dict[str, Any] | None, links: list[str], tmp_path: Path
+):
+    (tmp_path / "great-docs.yml").write_text(settings, encoding="utf-8")
+    docs = GreatDocs(project_path=str(tmp_path))
 
-        assert "llms.txt" not in result
-        assert "llms-full.txt" not in result
+    result = homepage_margin(docs, api_block=api_block)
+
+    assert re.findall(r"\[(llms[-\w]*\.txt)\]", result) == links
 
 
 LLMS_TXT_QUARTO_YMLS = [
@@ -5303,7 +5307,7 @@ def test_freeze_writes_the_llms_files_build_would(label: str, tmp_path: Path):
     _write_llms_txt_quarto_yml(docs.layout.build_dir, label)
     log = BuildLog(stream=io.StringIO())
     api_block = _written_api_block(docs)
-    available = llms_txt.is_planned(reference_spec(api_block))
+    available = bool(llms_txt.published(docs._config, reference_spec(api_block)))
 
     with ExitStack() as stack:
 
@@ -5312,7 +5316,7 @@ def test_freeze_writes_the_llms_files_build_would(label: str, tmp_path: Path):
         ) -> tuple[Outcome, APIReference | None]:
             # The real API step gives a reference to every block that plans the text
             # export, or stops the build.
-            if run.api_spec is not None and llms_txt.is_planned(run.api_spec):
+            if run.api_spec is not None and llms_txt.published(docs._config, run.api_spec):
                 run.api_reference = stack.enter_context(
                     prepared_reference(
                         {"package": run.api_spec.package, "sections": run.api_spec.sections}
@@ -9111,7 +9115,7 @@ def test_build_llms_txt_error_handled(tmp_path, capsys):
     """
     Check that a failure writing `llms.txt` warns and the build continues
     """
-    docs = _buildable_docs(tmp_path)
+    docs = _buildable_docs(tmp_path, llms_txt_enabled=True)
 
     with prepared_reference({"package": "json", "sections": [{"contents": ["dumps"]}]}) as active:
 

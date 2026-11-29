@@ -434,7 +434,7 @@ site_root:
 
 A name that matches no file still publishes if a `pre_render` script writes it into the build directory. With `pre_render: build_api_index.py` writing `api.json`, the listing above publishes `/api.json`. After rendering, the build warns about each listed file that the site doesn't contain.
 
-A listed file can't replace something Great Docs writes, such as `sitemap.xml`, `llms.txt` or anything under `reference/`. The build stops and names what writes it. To publish your own `robots.txt` or `sitemap.xml`, turn off `seo.robots.enabled` or `seo.sitemap.enabled` first.
+A listed file can't replace something Great Docs writes, such as `sitemap.xml`, `llms.txt` or anything under `reference/`. The build stops and names what writes it. To publish your own `robots.txt` or `sitemap.xml`, turn off `seo.robots.enabled` or `seo.sitemap.enabled` first. To publish your own `llms.txt` or `llms-full.txt`, set `llms_txt.index` or `llms_txt.full` instead (see [Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files)).
 
 ### Quarto Variables
 

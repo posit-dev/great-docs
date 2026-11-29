@@ -155,7 +155,7 @@ def homepage(
         page_authors=page_authors,
         has_api_reference=run.api_spec is not None,
         has_user_guide=lambda: guide is not None,
-        has_llms_txt=llms_files.is_planned(run.api_spec),
+        llms_txt=llms_files.published(config, run.api_spec),
         report=print,
     )
 
@@ -315,8 +315,8 @@ def _promote_first_page(
     page_authors
         The site's authors, added to the homepage.
     api_spec
-        The API reference configuration used to plan links to `llms.txt` and
-        `llms-full.txt`, or `None` for a site without an API reference.
+        The API reference configuration, which decides whether the homepage links to
+        generated `llms.txt` files, or `None` for a site without an API reference.
 
     Returns
     -------
@@ -343,7 +343,7 @@ def _promote_first_page(
         package_name=project.name,
         pages=page_map(config, layout, guide),
         page_authors=page_authors,
-        has_llms_txt=llms_files.is_planned(api_spec),
+        llms_txt=llms_files.published(config, api_spec),
     )
 
     first_ug_path.unlink()

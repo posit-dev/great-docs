@@ -16,6 +16,7 @@ from .._content.pages import section_destination
 from .._content.walk import find_asset_dirs
 from .._contribution import Contribution
 from . import quarto_yml
+from .ai_agents import llms_txt
 
 if TYPE_CHECKING:
     from .._project.layout import Layout
@@ -37,7 +38,8 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     With skills enabled, include `skill.md`. Also include `.well-known/` when
     `well_known` is enabled. Exclude both from rendering; Quarto would otherwise
     render `skill.md` as a page. Without `.well-known/`, include the MCP discovery
-    manifest `.well-known/mcp.json` on its own.
+    manifest `.well-known/mcp.json` on its own. Include the `llms.txt` files the project
+    supplies, so they publish even when no page links to them.
 
     Asset directories, `notebooks/`, `assets/` and the MCP manifest are listed only
     when they exist in the build directory, so a call after the user guide, sections,
@@ -71,6 +73,7 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
         render_excludes.extend(skill_files)
     if ".well-known/**" not in resources and (build_dir / _MCP_MANIFEST).is_file():
         resources.append(_MCP_MANIFEST)
+    resources.extend(name for name, path in llms_txt.configured(config).items() if path)
     quarto_yml.apply(
         quarto_config,
         Contribution(resources=tuple(resources), render_excludes=tuple(render_excludes)),

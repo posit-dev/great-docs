@@ -188,6 +188,7 @@ class Config:
         config["parser"] = self._validate_parser(config["parser"], self.config_path)
         config["webmcp"] = self._validate_webmcp(config["webmcp"], self.config_path)
         config["site_root"] = self._validate_site_root(config["site_root"], self.config_path)
+        self._validate_llms_txt(config["llms_txt"], self.config_path)
         return config
 
     def _validate_repository(self, config: ConfigDict) -> None:
@@ -382,6 +383,42 @@ class Config:
                     "the configuration, without `..`."
                 )
         return site_root
+
+    @staticmethod
+    def _validate_llms_txt(value: object, config_path: Path) -> None:
+        """
+        Check that `llms_txt` is a switch and two optional file paths
+
+        Parameters
+        ----------
+        value
+            The merged `llms_txt` value.
+        config_path
+            The configuration file, named in the errors.
+
+        Raises
+        ------
+        ConfigError
+            If `llms_txt` is not a mapping, `enabled` is not a boolean, or `index` or
+            `full` is neither null nor a non-empty path.
+        """
+        if not isinstance(value, dict):
+            raise ConfigError(
+                f"{config_path}: llms_txt: {value!r} must be a mapping, such as "
+                "{enabled: false} or {index: llms.txt}."
+            )
+        llms_txt = cast("ConfigDict", value)
+        if not isinstance(llms_txt["enabled"], bool):
+            raise ConfigError(
+                f"{config_path}: llms_txt.enabled: {llms_txt['enabled']!r} must be true or false."
+            )
+        for key in ("index", "full"):
+            path = llms_txt[key]
+            if path is not None and (not isinstance(path, str) or not path.strip()):
+                raise ConfigError(
+                    f"{config_path}: llms_txt.{key}: {path!r} must be null or a path relative "
+                    "to the configuration."
+                )
 
     @staticmethod
     def _normalize_legacy_keys(user_config: ConfigDict) -> ConfigDict:
@@ -1124,6 +1161,24 @@ class Config:
     def markdown_pages_widget(self) -> bool:
         """Whether the copy-page widget is shown (requires markdown_pages)"""
         return bool(self["markdown_pages.widget"]) and self.markdown_pages
+
+    @property
+    def llms_txt_enabled(self) -> bool:
+        """Whether the site publishes `llms.txt` and `llms-full.txt`"""
+        return self["llms_txt.enabled"]
+
+    @property
+    def llms_txt_index(self) -> str | None:
+        """The project's own `llms.txt`, relative to the configuration, or `None` to generate it"""
+        return self["llms_txt.index"]
+
+    @property
+    def llms_txt_full(self) -> str | None:
+        """
+        The project's own `llms-full.txt`, relative to the configuration, or `None` to
+        generate it
+        """
+        return self["llms_txt.full"]
 
     @property
     def webmcp_enabled(self) -> bool:
