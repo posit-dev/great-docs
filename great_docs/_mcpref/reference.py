@@ -503,6 +503,7 @@ def generate_mcp_reference_pages(
     language: str = "en",
     *,
     show_breadcrumbs: bool = False,
+    href_dir: str = "reference/mcp",
 ) -> list[str | dict[str, Any]]:
     """
     Generate Quarto .qmd pages for an MCP server's tools
@@ -518,9 +519,11 @@ def generate_mcp_reference_pages(
     display_name
         Display name override for the server.
     language
-        The site language.
+        The language of the page labels and sidebar sections.
     show_breadcrumbs
         Whether the pages show their breadcrumbs.
+    href_dir
+        `output_dir` relative to the Quarto project, the prefix of every sidebar link.
 
     Returns
     -------
@@ -545,7 +548,7 @@ def generate_mcp_reference_pages(
     )
     index_path = output_dir / "index.qmd"
     index_path.write_text(index_content, encoding="utf-8")
-    generated_paths.append("reference/mcp/index.qmd")
+    generated_paths.append(f"{href_dir}/index.qmd")
 
     # Generate individual tool pages
     for tool in tools:
@@ -555,7 +558,7 @@ def generate_mcp_reference_pages(
         safe_name = tool["name"].replace("-", "_")
         page_path = output_dir / f"{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
-        generated_paths.append(f"reference/mcp/{safe_name}.qmd")
+        generated_paths.append(f"{href_dir}/{safe_name}.qmd")
 
     # Generate resource pages (if any)
     for resource in resources:
@@ -565,7 +568,7 @@ def generate_mcp_reference_pages(
         safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", resource["name"])
         page_path = output_dir / f"resource_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
-        generated_paths.append(f"reference/mcp/resource_{safe_name}.qmd")
+        generated_paths.append(f"{href_dir}/resource_{safe_name}.qmd")
 
     # Generate resource template pages (if any)
     for template in resource_templates:
@@ -575,7 +578,7 @@ def generate_mcp_reference_pages(
         safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", template["name"])
         page_path = output_dir / f"template_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
-        generated_paths.append(f"reference/mcp/template_{safe_name}.qmd")
+        generated_paths.append(f"{href_dir}/template_{safe_name}.qmd")
 
     # Generate prompt pages (if any)
     for prompt in prompts:
@@ -585,20 +588,17 @@ def generate_mcp_reference_pages(
         safe_name = prompt["name"].replace("-", "_")
         page_path = output_dir / f"prompt_{safe_name}.qmd"
         page_path.write_text(page_content, encoding="utf-8")
-        generated_paths.append(f"reference/mcp/prompt_{safe_name}.qmd")
+        generated_paths.append(f"{href_dir}/prompt_{safe_name}.qmd")
 
     # Build sidebar structure by section
     for section in sections:
-        section_paths = [
-            f"reference/mcp/{t['name'].replace('-', '_')}.qmd" for t in section["tools"]
-        ]
+        section_paths = [f"{href_dir}/{t['name'].replace('-', '_')}.qmd" for t in section["tools"]]
         sidebar_items.append({"section": section["title"], "contents": section_paths})
 
     # Add resource section to sidebar
     if resources:
         resource_paths = [
-            f"reference/mcp/resource_{re.sub(r'[^a-zA-Z0-9_]', '_', r['name'])}.qmd"
-            for r in resources
+            f"{href_dir}/resource_{re.sub(r'[^a-zA-Z0-9_]', '_', r['name'])}.qmd" for r in resources
         ]
         sidebar_items.append(
             {"section": translate("mcp_resources", language), "contents": resource_paths}
@@ -607,7 +607,7 @@ def generate_mcp_reference_pages(
     # Add resource template section to sidebar
     if resource_templates:
         template_paths = [
-            f"reference/mcp/template_{re.sub(r'[^a-zA-Z0-9_]', '_', t['name'])}.qmd"
+            f"{href_dir}/template_{re.sub(r'[^a-zA-Z0-9_]', '_', t['name'])}.qmd"
             for t in resource_templates
         ]
         sidebar_items.append(
@@ -619,7 +619,7 @@ def generate_mcp_reference_pages(
 
     # Add prompt section to sidebar
     if prompts:
-        prompt_paths = [f"reference/mcp/prompt_{p['name'].replace('-', '_')}.qmd" for p in prompts]
+        prompt_paths = [f"{href_dir}/prompt_{p['name'].replace('-', '_')}.qmd" for p in prompts]
         sidebar_items.append(
             {"section": translate("mcp_prompts", language), "contents": prompt_paths}
         )
@@ -1149,6 +1149,7 @@ def generate_mcp_manifest(
     repo_url: str | None = None,
     site_url: str | None = None,
     install_command: str | None = None,
+    reference_dir: str = "reference",
 ) -> Path:
     """
     Generate a .well-known/mcp.json discovery manifest
@@ -1171,6 +1172,8 @@ def generate_mcp_manifest(
         Canonical documentation site URL.
     install_command
         Custom install command. Defaults to `pip install {package_name}[mcp]`.
+    reference_dir
+        The site directory that holds the MCP reference in its `mcp/` subdirectory.
 
     Returns
     -------
@@ -1258,7 +1261,7 @@ def generate_mcp_manifest(
     # Documentation link
     if site_url:
         manifest["documentation"] = {
-            "url": site_url.rstrip("/") + "/reference/mcp/",
+            "url": f"{site_url.rstrip('/')}/{reference_dir}/mcp/",
             "site": site_url,
         }
 

@@ -1099,14 +1099,16 @@ reference:
 ```
 
 The class page then has the address `https://example.org/api/MyClass.html`. The navbar, the
-sidebar, `objects.inv`, `llms.txt`, the sitemap and cross-references follow the setting.
+sidebar, `objects.inv`, `llms.txt`, the sitemap and cross-references follow the setting, and so
+do the [CLI](cli-documentation.qmd) and MCP references, which move to `api/cli/` and
+`api/mcp/`.
 
 The value is one directory name made of letters, digits, `-` and `_`. It must start with a letter
 or a digit and cannot be a directory that Great Docs fills with other pages, such as
 `user-guide`. A custom section or custom page directory cannot publish into it.
 
 `reference.output` needs the mapping form of `reference`; put your sections under
-`reference.sections`.
+`reference.sections`. With `reference: false`, a CLI or MCP reference stays under `reference/`.
 
 Changing the directory of a published site changes its addresses. Great Docs does not redirect
 the old addresses, so links from other sites to your reference pages will break. Links that you

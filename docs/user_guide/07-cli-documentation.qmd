@@ -48,8 +48,9 @@ documentation: discover, extract, generate, and integrate. Here's what happens d
 2. **Discovers entry point**: reads `[project.scripts]` from `pyproject.toml`
 3. **Extracts metadata**: introspects each command for its description, options, arguments,
    subcommands, and examples
-4. **Generates structured pages**: creates `.qmd` files in `reference/cli/` with the same layout
-   as API reference pages
+4. **Generates structured pages**: creates `.qmd` files in `reference/cli/` (or `cli/` under
+   [`reference.output`](05-configuration.qmd#reference-output)) with the same layout as API
+   reference pages
 5. **Updates navigation**: adds a CLI section to the sidebar
 
 The pipeline runs as part of `great-docs build`, so CLI pages are always regenerated from the

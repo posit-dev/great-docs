@@ -85,13 +85,15 @@ def build_mcp_reference(
     :
         Sidebar items for the generated reference pages.
     """
+    directory = f"{config.reference_output}/mcp"
     files = reference.generate_mcp_reference_pages(
         server_info=server_info,
-        output_dir=layout.build_dir / "reference" / "mcp",
+        output_dir=layout.build_dir / directory,
         categories=config.mcp_categories or None,
         display_name=config.mcp_name,
         language=config.lang,
         show_breadcrumbs=config.show_breadcrumbs,
+        href_dir=directory,
     )
     if files:
         _ = reference.generate_mcp_manifest(
@@ -100,6 +102,7 @@ def build_mcp_reference(
             package_name=package_name,
             repo_url=repo_url,
             site_url=config.site_url,
+            reference_dir=config.reference_output,
         )
     return files
 
@@ -111,7 +114,7 @@ def contribution(config: Config, items: Sequence[SidebarItem]) -> Contribution:
     Parameters
     ----------
     config
-        The documentation configuration, for `lang`.
+        The documentation configuration, for the reference directory and `lang`.
     items
         The sidebar entries for the generated pages.
 
@@ -125,8 +128,9 @@ def contribution(config: Config, items: Sequence[SidebarItem]) -> Contribution:
     """
     title = translate("mcp_reference", config.lang)
     index_label = "MCP Index" if config.lang == "en" else title
-    index: SidebarItem = {"text": index_label, "href": "reference/mcp/index.qmd"}
+    index_page = f"{config.reference_output}/mcp/index.qmd"
+    index: SidebarItem = {"text": index_label, "href": index_page}
     return Contribution(
-        navbar=(NavbarLink(text=navbar.REFERENCE.label(config), href="reference/mcp/index.qmd"),),
+        navbar=(NavbarLink(text=navbar.REFERENCE.label(config), href=index_page),),
         sidebars=(Sidebar(id="mcp-reference", title=title, contents=(index, *items)),),
     )

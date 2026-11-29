@@ -635,3 +635,65 @@ def test_api_publishes_under_the_configured_reference_output(
     assert "[greet](https://example.org/api/greet.html)" in llms_index
     inventory = decode((build_dir / "objects.inv").read_bytes())
     assert {entry.uri.split("#")[0] for entry in inventory.entries} == {"api/greet.html"}
+
+
+def test_cli_and_mcp_references_publish_under_the_reference_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Nest the CLI and MCP references in `reference.output` behind one Reference link
+    """
+    package = tmp_path / "reference_output_tools"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        '__all__ = ["greet"]\n\n\ndef greet():\n    """Say hello."""\n', encoding="utf-8"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    write_pyproject(tmp_path, "reference_output_tools")
+    write_config(
+        tmp_path,
+        {
+            "dynamic": False,
+            "reference": {"output": "api"},
+            "cli": {"enabled": True},
+            "mcp": {"enabled": True},
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    cli_info = {"name": "tool", "full_path": "tool", "help_text": "Usage: tool\n", "commands": []}
+    server = {
+        "name": "Example",
+        "tools": [{"name": "hello", "description": "Say hello", "input_schema": {}}],
+        "resources": [],
+        "prompts": [],
+    }
+    with (
+        patch("great_docs._cliref.click.discover", return_value=cli_info),
+        patch("great_docs._mcpref.build.discover_server", return_value=server),
+    ):
+        reference.cli(run, docs._config, docs.layout)
+        reference.mcp(run, docs._config, docs.layout)
+    update_quarto_config(docs, run)
+
+    build_dir = docs.layout.build_dir
+    quarto_config = quarto_yml.read(build_dir)
+    sidebars = {s["id"]: s["contents"] for s in quarto_config["website"]["sidebar"]}
+    assert quarto_config["website"]["navbar"]["left"] == [
+        {"text": "Reference", "href": "api/index.qmd"}
+    ]
+    assert sidebars["cli-reference"] == [
+        {"text": "CLI Index", "href": "api/cli/index.qmd"},
+        "api/cli/tool.qmd",
+    ]
+    assert sidebars["mcp-reference"] == [
+        {"text": "MCP Index", "href": "api/mcp/index.qmd"},
+        {"section": "General", "contents": ["api/mcp/hello.qmd"]},
+    ]
+    assert (build_dir / "api/cli/tool.qmd").is_file()
+    assert (build_dir / "api/mcp/hello.qmd").is_file()
+    assert not (build_dir / "reference").exists()
+    headers = quarto_config["format"]["html"]["include-in-header"]
+    assert {"text": '<meta name="gd-reference-dir" content="api">'} in headers

@@ -96,8 +96,11 @@ def _deployed_css(pkg_name: str) -> str:
 
 
 def _ref_dir(pkg_name: str) -> Path:
-    """Return the reference/ subdirectory inside _site/."""
-    return _site_dir(pkg_name) / "reference"
+    """Return the reference directory inside _site/, which `reference.output` sets."""
+    package_dir = _RENDERED_DIR / pkg_name
+    if not package_dir.is_dir():
+        return _site_dir(pkg_name) / "reference"
+    return _site_dir(pkg_name) / Layout.make(package_dir).load_config().reference_output
 
 
 def _load_html(html_path: Path) -> "BeautifulSoup":
@@ -12601,3 +12604,22 @@ def test_DED_wrapped_summary_in_llms_txt():
     for name, summary in _WRAPPED_SUMMARIES.items():
         plain = summary.replace("’", "'").rstrip(".")
         assert f"- [{name}](reference/{name}.html): {plain}\n" in text
+
+
+@pytest.mark.dedicated
+@requires_bs4
+def test_references_publish_under_the_configured_output():
+    """`reference.output: api` moves the API and CLI references and every link to them."""
+    pkg = "gdtest_reference_output"
+    if not _has_rendered_site(pkg):
+        pytest.skip(f"{pkg} not rendered")
+
+    site = _site_dir(pkg)
+    assert not (site / "reference").exists()
+    assert (site / "api" / "Greeter.html").exists()
+    assert (site / "api" / "cli" / "index.html").exists()
+    soup = _load_html(site / "api" / "cli" / "index.html")
+    navbar = [a["href"] for a in soup.select("#navbarCollapse .navbar-nav.me-auto .nav-link")]
+    assert navbar == ["../../api/index.html"]
+    assert soup.select_one('meta[name="gd-reference-dir"]')["content"] == "api"
+    assert "](api/greet.html)" in (site / "llms.txt").read_text(encoding="utf-8")

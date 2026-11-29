@@ -80,6 +80,7 @@ def webmcp_manifest(run: Run, config: Config, layout: Layout, log: BuildLog) -> 
         repo=project.repository.url if project.repository else None,
         license=project.manifest["license"] or None,
         install=(f"pip install {name}", f"uv add {name}") if name and project.module else (),
+        reference_dir=config.reference_output,
     )
     roots = manifest_file.roots(config, layout, run.identity.base_url)
     written = manifest_file.write(roots, site, warn=log.warn)

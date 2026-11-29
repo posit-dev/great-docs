@@ -43,8 +43,11 @@ class OwnItem:
     key: str
     """The translation key of the label"""
 
-    target: str
-    """The item's exact `href`, or a directory prefix ending in `/`"""
+    target: str | None
+    """
+    The item's exact `href`, a directory prefix ending in `/`, or `None` for the reference
+    directory
+    """
 
     def label(self, config: Config) -> str:
         """
@@ -62,7 +65,7 @@ class OwnItem:
         """
         return translate(self.key, config.lang)
 
-    def owns(self, href: object) -> bool:
+    def owns(self, href: object, config: Config) -> bool:
         """
         Check whether a navbar target belongs to this item
 
@@ -70,6 +73,8 @@ class OwnItem:
         ----------
         href
             The `href` of a navbar item.
+        config
+            The Great Docs configuration, which sets the reference directory.
 
         Returns
         -------
@@ -78,14 +83,15 @@ class OwnItem:
         """
         if not isinstance(href, str):
             return False
-        if self.target.endswith("/"):
-            return href.startswith(self.target)
-        return href == self.target
+        target = self.target if self.target is not None else f"{config.reference_output}/"
+        if target.endswith("/"):
+            return href.startswith(target)
+        return href == target
 
 
 USER_GUIDE = OwnItem("User Guide", "user_guide", "user-guide/")
 RECIPES = OwnItem("Recipes", "recipes", "recipes/")
-REFERENCE = OwnItem("Reference", "reference", "reference/")
+REFERENCE = OwnItem("Reference", "reference", None)
 CHANGELOG = OwnItem("Changelog", "changelog", "changelog.qmd")
 TAGS = OwnItem("Tags", "tags", "tags/")
 
@@ -127,13 +133,13 @@ def add_link(
     if anchor is not None:
         position = anchor + 1
     else:
-        reference = _find_reference(items)
+        reference = _find_reference(items, config)
         position = len(items) if reference is None else reference
     items.insert(position, {"text": link.text, "href": link.href})
     return True
 
 
-def add_guide_link(quarto_config: dict[str, Any], link: NavbarLink) -> bool:
+def add_guide_link(quarto_config: dict[str, Any], link: NavbarLink, config: Config) -> bool:
     """
     Add the user guide's link to the navbar's left side unless its `href` is present
 
@@ -146,6 +152,8 @@ def add_guide_link(quarto_config: dict[str, Any], link: NavbarLink) -> bool:
         The Quarto configuration, changed in place.
     link
         The link to the guide's first page.
+    config
+        The Great Docs configuration, which sets the reference directory.
 
     Returns
     -------
@@ -156,12 +164,12 @@ def add_guide_link(quarto_config: dict[str, Any], link: NavbarLink) -> bool:
     items = _left(quarto_config)
     if items is None or any(_field(item, "href") == link.href for item in items):
         return False
-    reference = _find_reference(items)
+    reference = _find_reference(items, config)
     items.insert(0 if reference is None else reference, {"text": link.text, "href": link.href})
     return True
 
 
-def has_item(items: Sequence[object], href: str) -> bool:
+def has_item(items: Sequence[object], href: str, config: Config) -> bool:
     """
     Check whether the navbar's left side already has an item for a target
 
@@ -171,6 +179,8 @@ def has_item(items: Sequence[object], href: str) -> bool:
         Entries on the navbar's left side.
     href
         The target of a link that may be added.
+    config
+        The Great Docs configuration, which sets the reference directory.
 
     Returns
     -------
@@ -182,8 +192,8 @@ def has_item(items: Sequence[object], href: str) -> bool:
     hrefs = [_field(item, "href") for item in items]
     if href in hrefs:
         return True
-    own = next((item for item in _OWN_ITEMS if item.owns(href)), None)
-    return own is not None and any(own.owns(existing) for existing in hrefs)
+    own = next((item for item in _OWN_ITEMS if item.owns(href, config)), None)
+    return own is not None and any(own.owns(existing, config) for existing in hrefs)
 
 
 def reorder(quarto_config: dict[str, Any], config: Config) -> None:
@@ -278,7 +288,7 @@ def _find(items: Sequence[object], name: str, config: Config) -> int | None:
     for own in _OWN_ITEMS:
         if name in (own.english, own.label(config)):
             for index, item in enumerate(items):
-                if own.owns(_field(item, "href")):
+                if own.owns(_field(item, "href"), config):
                     return index
             break
     for index, item in enumerate(items):
@@ -307,7 +317,7 @@ def _left(quarto_config: dict[str, Any]) -> list[Any] | None:
     return cast("list[Any]", navbar["left"])
 
 
-def _find_reference(items: Sequence[object]) -> int | None:
+def _find_reference(items: Sequence[object], config: Config) -> int | None:
     """
     Find the Reference item by its `href`
 
@@ -315,13 +325,18 @@ def _find_reference(items: Sequence[object]) -> int | None:
     ----------
     items
         Entries on the navbar's left side.
+    config
+        The Great Docs configuration, which sets the reference directory.
 
     Returns
     -------
     :
-        The position of the first item that opens a page under `reference/`, or `None`.
+        The position of the first item that opens a page in the reference directory, or
+        `None`.
     """
-    return next((i for i, item in enumerate(items) if REFERENCE.owns(_field(item, "href"))), None)
+    return next(
+        (i for i, item in enumerate(items) if REFERENCE.owns(_field(item, "href"), config)), None
+    )
 
 
 def _field(item: object, key: str) -> Any:

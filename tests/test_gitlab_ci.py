@@ -21,7 +21,7 @@ from great_docs.cli import cli
 def test_gitlab_notice_has_copyable_full_identities_and_prefix() -> None:
     target = Repository("gitlab", "https://code.example/gitlab", "team/subteam", "package")
     source = Repository("gitlab", target.base_url, "contributor", "package")
-    lines = glci.render_notice_lines(target, source, job=42, mr=7)
+    lines = glci.render_notice_lines(target, source, job=42, mr=7, page="api/index.html")
     joined = "\n".join(lines)
     assert "::notice" not in joined
     assert "--repo https://code.example/gitlab/contributor/package" in lines[1]
@@ -29,9 +29,10 @@ def test_gitlab_notice_has_copyable_full_identities_and_prefix() -> None:
     assert "--repo https://code.example/gitlab/team/subteam/package" in lines[2]
     assert "--mr 7" in lines[2]
     assert all("--repo-base-url https://code.example/gitlab" in line for line in lines[1:3])
-    body = glci.render_preview_comment(target, source, mr=7, job=42)
+    body = glci.render_preview_comment(target, source, mr=7, job=42, page="api/index.html")
     assert body.startswith(shared_preview.PREVIEW_COMMENT_MARKER)
     assert lines[1] in body and lines[2] in body
+    assert "--path api/index.html" in lines[-1]
 
 
 def test_gitlab_ci_uses_authoritative_api_prefix_and_actual_mr_variable(

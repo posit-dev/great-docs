@@ -11,7 +11,7 @@ import os
 
 from ..._project.repo_hosts.github import token_from_env
 from ..._project.repository import Repository
-from ..preview import PREVIEW_COMMENT_MARKER
+from ..preview import PREVIEW_COMMENT_MARKER, reference_index_page
 from ..preview_artifacts import PreviewError
 from .github_preview import GITHUB_API, _github_identity, _parse_owner_repo
 
@@ -23,8 +23,11 @@ _TIMEOUT = 15
 # ---------------------------------------------------------------------------
 
 
-def render_preview_comment(run_id: int | str, pr: int | str) -> str:
-    """Render the sticky PR comment body (Markdown), including the hidden marker."""
+def render_preview_comment(run_id: int | str, pr: int | str, *, page: str) -> str:
+    """Render the sticky PR comment body (Markdown), including the hidden marker.
+
+    `page` is the site page that the `--path` tip names.
+    """
     lines = [
         PREVIEW_COMMENT_MARKER,
         "### 📚 Preview this PR's docs locally",
@@ -45,7 +48,7 @@ def render_preview_comment(run_id: int | str, pr: int | str) -> str:
         "- **Requires** `great-docs`: `pip install great-docs` (or run via `pipx`/`uvx`).",
         "- **Auth:** run `gh auth login` then add `--use-gh`, or set `GITHUB_TOKEN` "
         "(needs *Actions: read*).",
-        "- **Jump to a page:** add `--path reference/index.html`.",
+        f"- **Jump to a page:** add `--path {page}`.",
         "- **Latest vs exact:** `--pr <n>` grabs the newest build; `--run <id>` pins this one.",
         "- **Re-download:** `--refresh` ignores the local cache.",
         "",
@@ -54,11 +57,14 @@ def render_preview_comment(run_id: int | str, pr: int | str) -> str:
     return "\n".join(lines)
 
 
-def render_notice_lines(run_id: int | str, pr: int | str | None = None) -> list[str]:
+def render_notice_lines(
+    run_id: int | str, pr: int | str | None = None, *, page: str
+) -> list[str]:
     """Render the workflow-log notice lines.
 
     The first line is a GitHub Actions ``::notice::`` workflow command, so it
     also surfaces in the run's annotations; the rest are plain log output.
+    `page` is the site page that the `--path` tip names.
     """
     lines = [
         f"::notice title=Preview these docs locally::great-docs preview --run {run_id}",
@@ -76,7 +82,7 @@ def render_notice_lines(run_id: int | str, pr: int | str | None = None) -> list[
         "",
         "  Don't have it? pip install great-docs (or: pipx run / uvx great-docs preview ...).",
         "  Auth: 'gh auth login' then add --use-gh, or set GITHUB_TOKEN (Actions:read).",
-        "  Tip: add --path reference/index.html to jump straight to a page.",
+        f"  Tip: add --path {page} to jump straight to a page.",
     ]
     return lines
 
@@ -190,6 +196,6 @@ def post_preview_comment(
     """Render and upsert the preview comment. Returns `(action, "owner/repo")`."""
     owner, repo = resolve_ci_repo(repo_override)
     token = _github_token()
-    body = render_preview_comment(run_id, pr)
+    body = render_preview_comment(run_id, pr, page=reference_index_page())
     action = upsert_pr_comment(owner, repo, pr, body, token)
     return action, f"{owner}/{repo}"

@@ -165,6 +165,7 @@ def assemble(
     reference_switcher.register(
         quarto_config, config, build_dir, has_api_reference=has_api_reference
     )
+    reference_switcher.register_directory(quarto_config, config)
     nav_icons.register(quarto_config, config, report=report)
 
     # The API reference step adds the reference sidebar later, when it finds exports.
