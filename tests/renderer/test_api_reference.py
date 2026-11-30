@@ -93,8 +93,10 @@ def test_settings_defaults():
 
 def test_the_manifest_is_available_without_building(tmp_path, monkeypatch):
     """Reading the claims must not write pages, an index or an inventory."""
-    (tmp_path / "mypkg").mkdir()
-    (tmp_path / "mypkg" / "__init__.py").write_text(
+    # Other tests leave their own `mypkg` in `sys.modules`, so this package needs a name of
+    # its own
+    (tmp_path / "manifestpkg").mkdir()
+    (tmp_path / "manifestpkg" / "__init__.py").write_text(
         '"""A package."""\n\n\nclass Cache:\n    """A cache."""\n\n'
         "    def flush(self):\n"
         '        """Flush buffered writes."""\n',
@@ -104,10 +106,10 @@ def test_the_manifest_is_available_without_building(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     ref = APIReference(
-        write_config(tmp_path), spec.ReferenceSpec("mypkg", [{"contents": ["Cache"]}])
+        write_config(tmp_path), spec.ReferenceSpec("manifestpkg", [{"contents": ["Cache"]}])
     )
     names = [item.name for item in ref.items]
 
-    assert "mypkg.Cache" in names
+    assert "manifestpkg.Cache" in names
     assert list(tmp_path.glob("objects.inv")) == []
     assert not (tmp_path / "reference").exists()
