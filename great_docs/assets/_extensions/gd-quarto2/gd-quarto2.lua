@@ -2,15 +2,13 @@
 ---
 --- Great Docs registers this filter only for a Quarto 2 render, and it reads its settings
 --- from `gd-quarto2` in `_quarto.yml`. Quarto 2 ignores `shift-heading-level-by` for HTML
---- and the `metadata.html` partial, and 0.47.0 and earlier releases write no Open Graph or
---- Twitter card tags, so the filter shifts the headings and adds the partial's page tags and
---- the card tags. Later releases write the card tags but `og:type`, which the filter adds.
+--- and the `metadata.html` partial, and writes the Open Graph and Twitter card tags but
+--- `og:type`, so the filter shifts the headings and adds the partial's page tags and
+--- `og:type`.
 ---
 --- Quarto 2 also dropped Quarto 1's doubled-brace escape, which shows a cell such as
 --- ```` ```{{python}} ```` with single braces, so the filter removes the extra braces as
---- Quarto 1's `engine-escape.lua` does. And Quarto 2 shows the `fig-cap` of a cell with no
---- label as a paragraph after the cell, so the filter makes the cell's plot a figure with
---- that caption, as Quarto 1 does.
+--- Quarto 1's `engine-escape.lua` does.
 
 local pandoc = _G.pandoc --- @diagnostic disable-line:undefined-field
 local quarto = _G.quarto --- @diagnostic disable-line:undefined-field
@@ -118,57 +116,6 @@ function Code(code)
   return code
 end
 
---- The image that is a block's only content, if it has no other
---- @param block table
---- @return table|nil
-local function only_image(block)
-  local para = block.content[1]
-  if #block.content == 1 and (para.t == "Para" or para.t == "Plain") then
-    if #para.content == 1 and para.content[1].t == "Image" then
-      return para.content[1]
-    end
-  end
-  return nil
-end
-
---- Make the plot of a cell with an unlabelled `fig-cap` a figure with that caption
----
---- Quarto 2 puts the cell in a div with no attributes and the caption in a paragraph after
---- it. The cell's one output that is an image becomes a figure, as in Quarto 1. A cell with
---- several images is left as it is.
---- @param div table
---- @return table|nil
-function Div(div)
-  if div.identifier ~= "" or #div.classes > 0 or #div.content ~= 2 then
-    return nil
-  end
-  for _ in pairs(div.attributes) do
-    return nil
-  end
-  local cell, caption = div.content[1], div.content[2]
-  if cell.t ~= "Div" or not cell.classes:includes("cell") or caption.t ~= "Para" then
-    return nil
-  end
-  local output = nil
-  for _, block in ipairs(cell.content) do
-    if block.t == "Div" and block.classes:includes("cell-output-display") and only_image(block) then
-      if output then
-        return nil
-      end
-      output = block
-    end
-  end
-  if output == nil then
-    return nil
-  end
-  local image = only_image(output)
-  image.classes:insert("figure-img")
-  output.content = {
-    pandoc.Figure({ pandoc.Plain({ image }) }, { long = { pandoc.Plain(caption.content) } }),
-  }
-  return cell
-end
-
 --- Shift every heading as Pandoc's `--shift-heading-level-by` does
 ---
 --- A heading shifted below level 1 becomes a paragraph. When the document opens with a
@@ -215,67 +162,6 @@ local function partial_tags(meta)
   return tags
 end
 
---- Read a key of a page's card option, which may be `true`, `false` or a mapping
---- @param option any
---- @param key string
---- @return string|nil
-local function card_value(option, key)
-  if type(option) == "table" and option[key] ~= nil then
-    return text(option[key])
-  end
-  return nil
-end
-
---- The Open Graph and Twitter card tags for the page, as Quarto 1 writes them
---- @param meta table
---- @param cards table
---- @param site_title string|nil
---- @return string[]
-local function card_tags(meta, cards, site_title)
-  if meta["gd-own-social-cards"] or meta["open-graph"] == false then
-    return {}
-  end
-  local tags = { '<meta property="og:type" content="website">' }
-  -- Quarto 2 releases after 0.47.0 write the other tags
-  if cards.native then
-    return tags
-  end
-  local open_graph, twitter = meta["open-graph"], meta["twitter-card"]
-
-  local page_title = text(meta.title)
-  local default_title = site_title
-  if page_title and site_title then
-    default_title = page_title .. " – " .. site_title
-  elseif page_title then
-    default_title = page_title
-  end
-  local title = card_value(open_graph, "title") or default_title
-  local description = card_value(open_graph, "description")
-    or text(meta["description-meta"])
-    or text(meta.description)
-  local image = card_value(open_graph, "image") or text(cards.image)
-
-  local function add(kind, key, value)
-    if value then
-      tags[#tags + 1] = "<meta " .. kind .. '="' .. key .. '" content="' .. attribute(value) .. '">'
-    end
-  end
-  add("property", "og:title", title)
-  add("property", "og:description", description)
-  add("property", "og:image", image)
-  add("property", "og:site_name", site_title)
-
-  if twitter ~= false then
-    local card = text(cards.card) or (image and "summary_large_image" or "summary")
-    add("name", "twitter:card", card)
-    add("name", "twitter:title", card_value(twitter, "title") or title)
-    add("name", "twitter:description", card_value(twitter, "description") or description)
-    add("name", "twitter:image", card_value(twitter, "image") or image)
-    add("name", "twitter:site", text(cards.site))
-  end
-  return tags
-end
-
 function Pandoc(doc)
   local meta = doc.meta
   local settings = meta["gd-quarto2"]
@@ -298,10 +184,10 @@ function Pandoc(doc)
   end
 
   local tags = partial_tags(meta)
-  if type(settings["social-cards"]) == "table" then
-    for _, tag in ipairs(card_tags(meta, settings["social-cards"], site_title)) do
-      tags[#tags + 1] = tag
-    end
+  -- Quarto 2 writes the other card tags
+  local cards = settings["social-cards"] and meta["open-graph"] ~= false
+  if cards and not meta["gd-own-social-cards"] then
+    tags[#tags + 1] = '<meta property="og:type" content="website">'
   end
 
   for _, tag in ipairs(tags) do
