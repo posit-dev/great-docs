@@ -116,7 +116,7 @@ def test_write_page_without_releases_writes_nothing(tmp_path: Path, layout: Layo
 def test_write_page_translates_the_toc_title(
     tmp_path: Path, layout: Layout, lang: str, expected: str
 ):
-    config = write_config(tmp_path, {"site": {"lang": lang}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": lang}}}})
     remote = StubRemote(releases=[_release("v1.0.0")])
 
     _ = changelog.write_page(config, layout, REPO, remote, report=print)
@@ -140,7 +140,7 @@ def test_write_page_quotes_a_translated_toc_title(
 
 
 def test_write_page_labels_the_link_in_the_site_language(tmp_path: Path, layout: Layout):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
     remote = StubRemote(releases=[_release("v1.0.0")])
 
     contribution = changelog.write_page(config, layout, REPO, remote, report=print)

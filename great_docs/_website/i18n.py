@@ -34,7 +34,7 @@ def register(quarto_config: dict[str, Any], config: Config) -> None:
     """
     Default to right-to-left text for RTL languages
 
-    Preserve an explicit `dir` setting in `site`. Leave the configuration
+    Preserve an explicit `dir` setting in `quarto.format.html`. Leave the configuration
     unchanged if it has no HTML mapping.
 
     Parameters
@@ -53,7 +53,7 @@ def register_toc_title(quarto_config: dict[str, Any], config: Config) -> None:
     """
     Set the table-of-contents title in the site's language
 
-    A title configured in `site.toc-title` takes precedence. Otherwise, each
+    A title configured in `quarto.format.html.toc-title` takes precedence. Otherwise, each
     update replaces the title with the translation for the current `lang`.
 
     Parameters
@@ -68,7 +68,7 @@ def register_toc_title(quarto_config: dict[str, Any], config: Config) -> None:
     -------
     :
     """
-    if "toc-title" not in config.site_quarto:
+    if "toc-title" not in config.quarto_html:
         html_config = cast("dict[str, Any]", quarto_config["format"]["html"])
         html_config["toc-title"] = translate("on_this_page", config.lang)
 
@@ -142,13 +142,13 @@ def _direction(config: Config) -> str | None:
     Returns
     -------
     :
-        The non-empty `site.dir` setting, or `"rtl"` for RTL languages when no
+        The non-empty `quarto.format.html.dir` setting, or `"rtl"` for RTL languages when no
         direction is configured. Return `None` for other languages without a
         configured direction.
     """
-    site_direction = config.site.get("dir")
-    if site_direction:
-        return str(site_direction)
+    direction = config.quarto_html.get("dir")
+    if direction:
+        return str(direction)
     return "rtl" if is_rtl(config.lang) else None
 
 

@@ -49,6 +49,12 @@ def test_config_changes_only_path_spans(tmp_path: Path, destination: str) -> Non
     assert result == expected
 
 
+def test_config_rewrites_quarto_html_css_paths(tmp_path: Path) -> None:
+    text = "quarto:\n  format:\n    html:\n      css: [theme.css]\n      toc: true\n"
+    result = rewrite_config(text, (), tmp_path, tmp_path / "docs")
+    assert result == text.replace("theme.css", "../theme.css")
+
+
 def test_config_preserves_guide_ordering_and_url_fields(tmp_path: Path) -> None:
     text = (
         "user_guide:\n  - title: Start\n    contents:\n      - href: intro.qmd\n"

@@ -21,7 +21,7 @@ SPEC = {
         },
     },
     "config": {
-        "site": {"theme": "lumen"},
+        "quarto": {"format": {"html": {"theme": "lumen"}}},
     },
     "files": {
         "gdtest_theme_lumen/__init__.py": '''\

@@ -28,7 +28,7 @@ Quick reference for every toggleable feature and its config key.
 | Page tags              | `tags.enabled`          | Set to `true`                       |
 | Page status badges     | `page_status`           | Set to `true`                       |
 | Sidebar filter         | `sidebar_filter.enabled`| Set to `true`                       |
-| Page timestamps        | `site.show_dates`       | Set to `true`                       |
+| Page timestamps        | `show_dates`            | Set to `true`                       |
 | Back-to-top button     | `back_to_top`           | Set to `true`                       |
 | Keyboard navigation    | `keyboard_nav`          | Set to `true`                       |
 | Navigation icons       | `nav_icons`             | Add navbar/sidebar icon mappings    |

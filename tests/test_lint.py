@@ -1006,27 +1006,34 @@ class TestCheckConfigKeys:
         """
         assert self._issues({"members_on_same_page": True, "max_members_on_same_page": 2}) == []
 
-    def test_site_language_names_site_lang(self):
-        [issue] = self._issues({"site": {"language": "fr"}})
-        assert (issue.check, issue.severity, issue.symbol) == (
-            "config-key",
-            "warning",
-            "site.language",
-        )
-        assert "site.lang" in issue.message
+    def test_site_is_reported_as_deprecated(self):
+        [issue] = self._issues({"site": {"toc-depth": 3}})
+        assert (issue.check, issue.severity, issue.symbol) == ("config-key", "warning", "site")
+        assert issue.message == "`site` is deprecated; move it under `quarto.format.html`."
+
+    def test_empty_site_is_not_reported(self):
+        assert self._issues({"site": {}}) == []
+
+    def test_site_language_names_quarto_lang(self):
+        issues = self._issues({"site": {"language": "fr"}})
+        assert [(i.check, i.severity, i.symbol) for i in issues] == [
+            ("config-key", "warning", "site"),
+            ("config-key", "warning", "site.language"),
+        ]
+        assert "quarto.format.html.lang" in issues[1].message
 
     def test_top_level_language_is_reported_as_ignored(self):
         [issue] = self._issues({"language": "fr"})
         assert (issue.check, issue.severity, issue.symbol) == ("config-key", "warning", "language")
         assert "ignored" in issue.message
-        assert "site.lang" in issue.message
+        assert "quarto.format.html.lang" in issue.message
 
     def test_top_level_language_mapping_is_not_reported(self):
         # A mapping is Quarto's `language` (string overrides), not a language tag.
         assert self._issues({"language": {"fr": {"toc-title-document": "Sommaire"}}}) == []
 
-    def test_site_lang_is_not_reported(self):
-        assert self._issues({"site": {"lang": "fr"}}) == []
+    def test_quarto_lang_is_not_reported(self):
+        assert self._issues({"quarto": {"format": {"html": {"lang": "fr"}}}}) == []
 
 
 class TestRunLint:
@@ -1195,7 +1202,7 @@ class TestRunLint:
         write_pyproject(tmp_path, "mypkg")
         mock_exports.names.return_value = ["func_a"]
         mock_exports.config.__getitem__.return_value = "numpy"
-        mock_exports.config.user_settings = {"site": {"language": "fr"}}
+        mock_exports.config.user_settings = {"language": "fr"}
         mock_exports_cls.make.side_effect = _made_from(mock_exports)
 
         # func_a has no docstring, so the docstrings check would report it.
@@ -1209,7 +1216,7 @@ class TestRunLint:
 
     def test_config_check_needs_no_python_package(self, tmp_path):
         (tmp_path / "go.mod").write_text("module example.com/foo\n\ngo 1.22\n")
-        (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+        (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
 
         result = run_lint(tmp_path, checks={"config"})
 

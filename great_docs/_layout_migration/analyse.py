@@ -1511,9 +1511,13 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                     category="Configuration Paths and URLs to Resolve",
                 )
             )
-    site = config.get("site")
-    if isinstance(site, dict):
-        for name, value in site.items():
+    settings_file = YamlMapping(config)
+    html_settings = [
+        ("site", settings_file.mapping("site")),
+        ("quarto.format.html", settings_file.mapping("quarto").mapping("format").mapping("html")),
+    ]
+    for prefix, settings in html_settings:
+        for name, value in settings.data.items():
             if (
                 name != "css"
                 and isinstance(value, str)
@@ -1522,7 +1526,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             ):
                 follow_up.append(
                     Note(
-                        f"Review unsupported Quarto path option site.{name}: {value}",
+                        f"Review unsupported Quarto path option {prefix}.{name}: {value}",
                         category="Configuration Paths and URLs to Resolve",
                     )
                 )

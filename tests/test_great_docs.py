@@ -5165,7 +5165,7 @@ def test_homepage_margin_security_disabled():
         gd_dir.mkdir()
         # Create great-docs.yml with show_security disabled
         config_file = Path(tmp_dir) / "great-docs.yml"
-        config_file.write_text("site:\n  show_security: false\n", encoding="utf-8")
+        config_file.write_text("show_security: false\n", encoding="utf-8")
         docs = GreatDocs(project_path=tmp_dir)
         result = homepage_margin(docs)
 
@@ -6120,7 +6120,7 @@ def test_reference_sidebar_lists_the_api_sections():
     ("settings", "label"),
     [
         ("", "Reference"),
-        ("site:\n  lang: fr\n", "Référence"),
+        ("quarto:\n  format:\n    html:\n      lang: fr\n", "Référence"),
         ("reference:\n  title: Docs\n", "Docs"),
     ],
 )
@@ -7606,7 +7606,7 @@ def test_bibliography_does_not_set_reference_section_title():
         docs_dir.mkdir()
         (docs_dir / "references.bib").write_text("@book{k, title={T}}\n", encoding="utf-8")
         (root / "great-docs.yml").write_text(
-            "package: mypkg\nbibliography: docs/references.bib\nsite:\n  lang: fr\n",
+            "package: mypkg\nbibliography: docs/references.bib\nquarto:\n  format:\n    html:\n      lang: fr\n",
             encoding="utf-8",
         )
 
@@ -7636,7 +7636,7 @@ def _prepared_quarto_config(lang: str) -> dict:
         (root / "pyproject.toml").write_text('[project]\nname = "mypkg"\n', encoding="utf-8")
         (root / "README.md").write_text("# My Pkg\n", encoding="utf-8")
         (root / "great-docs.yml").write_text(
-            f"package: mypkg\nsite:\n  lang: {lang}\n", encoding="utf-8"
+            f"package: mypkg\nquarto:\n  format:\n    html:\n      lang: {lang}\n", encoding="utf-8"
         )
 
         docs = GreatDocs(project_path=tmp_dir)
@@ -10692,7 +10692,7 @@ def test_update_quarto_config_forwards_math_method_override():
     with tempfile.TemporaryDirectory() as tmp_dir:
         docs, quarto_yml = _make_uqc_docs(
             tmp_dir,
-            gd_yml_content="site:\n  html-math-method: mathjax\n",
+            gd_yml_content="quarto:\n  format:\n    html:\n      html-math-method: mathjax\n",
         )
         update_quarto_config(docs, make_run(docs))
 
@@ -13311,7 +13311,7 @@ def test_cli_changelog_no_releases(tmp_path: Path):
 
 
 def test_cli_changelog_links_the_page_once_on_a_translated_site(tmp_path: Path):
-    (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+    (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
     build_dir = _changelog_project(tmp_path)
     remote = StubRemote(releases=[GITHUB_RELEASE])
 
@@ -21001,7 +21001,7 @@ def test_skills_page_intro_is_a_whole_translated_paragraph(tmp_path: Path, lang:
     """
     Verify that all Skills page intros share a translated definition of a skill
     """
-    (tmp_path / "great-docs.yml").write_text(f"site:\n  lang: {lang}\n")
+    (tmp_path / "great-docs.yml").write_text(f"quarto:\n  format:\n    html:\n      lang: {lang}\n")
     gd = GreatDocs(project_path=str(tmp_path))
     gd.layout.build_dir.mkdir()
     skill_dir = tmp_path / "solo"
@@ -21540,7 +21540,9 @@ def test_prepare_build_dir_pre_render_script_exists(tmp_path):
 def test_prepare_build_dir_css_file_warning(tmp_path):
     """Line 366: warning printed when CSS file under site.css doesn't exist."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - nonexistent.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - nonexistent.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
 
     import io
@@ -21558,7 +21560,9 @@ def test_prepare_build_dir_css_file_exists(tmp_path):
     """Lines 362-364: CSS file is copied when it exists."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
     (tmp_path / "custom.css").write_text("body { color: red; }\n")
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - custom.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - custom.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
 
     with patch("great_docs._build.reference.add_api_block"):
@@ -21620,7 +21624,9 @@ def test_prepare_build_dir_missing_csl_file(tmp_path):
 def test_prepare_build_dir_missing_css_file(tmp_path):
     """Warning when custom CSS file doesn't exist."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - nonexistent.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - nonexistent.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
     import io
     from contextlib import redirect_stdout
@@ -21685,7 +21691,7 @@ def test_command_page_help_summary_translated(tmp_path):
     Translate the collapsed help summary into the site language
     """
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+    (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
     docs = GreatDocs(project_path=str(tmp_path))
 
     cmd_info = {

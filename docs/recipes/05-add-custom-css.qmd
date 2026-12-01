@@ -10,12 +10,14 @@ Great Docs ships a default SCSS theme file (`great-docs.scss`) that works well o
 
 ## Where to Put Custom CSS
 
-Create a CSS file in your project and reference it in the site settings:
+Create a CSS file in your project and reference it under `quarto.format.html`:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  css:
-    - my-custom-styles.css # Add your overrides
+quarto:
+  format:
+    html:
+      css:
+        - my-custom-styles.css # Add your overrides
 ```
 
 Place `my-custom-styles.css` beside `docs/great-docs.yml`, in `docs/`. It will be copied to the build directory during `great-docs build`.

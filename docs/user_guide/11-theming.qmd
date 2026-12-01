@@ -36,13 +36,15 @@ When enabled, the toggle provides instant switching without a page reload. Visit
 reduced motion in their operating system settings will still see the theme change, but without the
 transition animation.
 
-A `site.theme` can give each mode its own Quarto theme:
+A `theme` under `quarto.format.html` can give each mode its own Quarto theme:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  theme:
-    light: [cosmo, assets/styles-light.scss]
-    dark: [cosmo, assets/styles-dark.scss]
+quarto:
+  format:
+    html:
+      theme:
+        light: [cosmo, assets/styles-light.scss]
+        dark: [cosmo, assets/styles-dark.scss]
 ```
 
 The Great Docs toggle then switches between these two themes, and Quarto's own light/dark toggle is

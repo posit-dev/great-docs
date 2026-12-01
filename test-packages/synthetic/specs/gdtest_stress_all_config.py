@@ -41,7 +41,9 @@ SPEC = {
             "roles": ["Sponsor"],
             "homepage": "https://example.com",
         },
-        "site": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Navigation"},
+        "quarto": {
+            "format": {"html": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Navigation"}}
+        },
     },
     "files": {
         "gdtest_stress_all_config/__init__.py": '''\

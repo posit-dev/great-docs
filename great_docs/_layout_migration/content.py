@@ -130,6 +130,8 @@ _PATH_FIELDS = (
     ("csl",),
     ("site", "css"),
     ("site", "css", "*"),
+    ("quarto", "format", "html", "css"),
+    ("quarto", "format", "html", "css", "*"),
     ("pre_render",),
     ("pre_render", "*"),
     ("freeze", "pre_render"),

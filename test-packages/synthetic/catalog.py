@@ -642,7 +642,7 @@ DIMENSIONS: dict[str, dict[str, str]] = {
     "Q5": {"axis": "theme", "label": "TOC depth 3"},
     "Q6": {"axis": "theme", "label": "Custom TOC title"},
     "Q7": {"axis": "theme", "label": "Site combo"},
-    "Q8": {"axis": "theme", "label": "site.css: custom stylesheet"},
+    "Q8": {"axis": "theme", "label": "quarto.format.html.css: custom stylesheet"},
     # Skill axes
     "S1": {"axis": "skill", "label": "Auto-generated skill"},
     "S2": {"axis": "skill", "label": "Curated skill"},
@@ -1757,23 +1757,25 @@ PACKAGE_DESCRIPTIONS: dict[str, str] = {
     ),
     # ── 86–95: Site theming & display ─────────────────────────────────────
     "gdtest_theme_cosmo": (
-        "Tests site.theme: 'cosmo'. The site should render with the Cosmo "
+        "Tests quarto.format.html.theme: 'cosmo'. The site should render with the Cosmo "
         "Bootstrap theme. All pages should apply the theme consistently."
     ),
-    "gdtest_theme_lumen": ("Tests site.theme: 'lumen'. Site renders with the Lumen theme."),
+    "gdtest_theme_lumen": (
+        "Tests quarto.format.html.theme: 'lumen'. Site renders with the Lumen theme."
+    ),
     "gdtest_theme_cerulean": (
-        "Tests site.theme: 'cerulean'. Site renders with the Cerulean theme."
+        "Tests quarto.format.html.theme: 'cerulean'. Site renders with the Cerulean theme."
     ),
     "gdtest_toc_disabled": (
-        "Tests site.toc: false. No table of contents should appear on any "
+        "Tests quarto.format.html.toc: false. No table of contents should appear on any "
         "page. The layout should adjust to fill the space."
     ),
     "gdtest_toc_depth": (
-        "Tests site.toc-depth: 3 (deeper than default 2). The table of "
+        "Tests quarto.format.html.toc-depth: 3 (deeper than default 2). The table of "
         "contents should show h3 headings as well as h2."
     ),
     "gdtest_toc_title": (
-        "Tests site.toc-title: 'Contents' (vs. default 'On this page'). "
+        "Tests quarto.format.html.toc-title: 'Contents' (vs. default 'On this page'). "
         "The TOC heading should show 'Contents'."
     ),
     "gdtest_site_combo": (
@@ -1991,18 +1993,18 @@ PACKAGE_DESCRIPTIONS: dict[str, str] = {
         "that the raw rendering handles complex multi-file skill structures."
     ),
     "gdtest_i18n_french": (
-        "i18n test with French (Latin script). Sets site.lang: fr and enables "
+        "i18n test with French (Latin script). Sets quarto.format.html.lang: fr and enables "
         "announcement banner, GitHub widget, user guide, dark mode, back-to-top, "
         "copy code, page metadata, sidebar filter, and reference switcher. "
         "Verifies all UI strings render in French."
     ),
     "gdtest_i18n_japanese": (
-        "i18n test with Japanese (CJK script). Sets site.lang: ja and enables "
+        "i18n test with Japanese (CJK script). Sets quarto.format.html.lang: ja and enables "
         "every translatable widget. Verifies CJK characters render correctly "
         "across navbar labels, tooltips, timestamps, and accessibility attributes."
     ),
     "gdtest_i18n_arabic": (
-        "i18n test with Arabic (RTL script). Sets site.lang: ar and enables "
+        "i18n test with Arabic (RTL script). Sets quarto.format.html.lang: ar and enables "
         "every translatable widget. Verifies dir=rtl on the HTML element, "
         "right-to-left layout mirroring, flipped sidebar, repositioned buttons, "
         "and all UI strings in Arabic."
@@ -2298,7 +2300,7 @@ PACKAGE_DESCRIPTIONS: dict[str, str] = {
     ),
     "gdtest_custom_css": (
         "A package whose great-docs.yml sets a single project-level "
-        "`site.css: [docs/custom.css]` key. Great Docs should copy "
+        "`quarto.format.html.css: [docs/custom.css]` key. Great Docs should copy "
         "the stylesheet into the build directory and write it into _quarto.yml's "
         "format.html.css. If the wiring is missing, the marker rule in custom.css "
         "never reaches the rendered site."

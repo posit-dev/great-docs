@@ -37,8 +37,12 @@ SPEC = {
         },
     },
     "config": {
-        "site": {
-            "lang": "ar",
+        "quarto": {
+            "format": {
+                "html": {
+                    "lang": "ar",
+                }
+            }
         },
         "announcement": "\u0645\u0631\u062d\u0628\u0627\u064b! \u0627\u0637\u0644\u0639 \u0639\u0644\u0649 \u062f\u0644\u064a\u0644 \u0627\u0644\u0628\u062f\u0621 \u0627\u0644\u0633\u0631\u064a\u0639 \u0627\u0644\u062c\u062f\u064a\u062f.",
         "github_url": "https://github.com/test-org/gdtest-i18n-arabic",

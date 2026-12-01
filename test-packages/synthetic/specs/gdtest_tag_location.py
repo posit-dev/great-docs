@@ -27,9 +27,7 @@ SPEC = {
     },
     "config": {
         "display_name": "Tag Location Demo",
-        "site": {
-            "show_dates": True,
-        },
+        "show_dates": True,
         "tags": {
             "enabled": True,
             "index_page": True,

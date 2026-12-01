@@ -3218,7 +3218,7 @@ def _load_quarto_yml(pkg_name: str) -> dict:
 @pytest.mark.dedicated
 @requires_bs4
 def test_toc_disabled_config():
-    """When site.toc is false, _quarto.yml should have toc: false."""
+    """When quarto.format.html.toc is false, _quarto.yml should have toc: false."""
     pkg = "gdtest_toc_disabled"
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
@@ -3233,7 +3233,7 @@ def test_toc_disabled_config():
 @pytest.mark.dedicated
 @requires_bs4
 def test_toc_depth_config():
-    """When site.toc-depth is set, _quarto.yml should reflect the custom depth."""
+    """When quarto.format.html.toc-depth is set, _quarto.yml should reflect the custom depth."""
     pkg = "gdtest_toc_depth"
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
@@ -3248,7 +3248,7 @@ def test_toc_depth_config():
 @pytest.mark.dedicated
 @requires_bs4
 def test_toc_title_config():
-    """When site.toc-title is customized, _quarto.yml should use the custom title."""
+    """When quarto.format.html.toc-title is customized, _quarto.yml should use the custom title."""
     pkg = "gdtest_toc_title"
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
@@ -11635,7 +11635,7 @@ def test_DED_bibliography_auto_generated_heading():
 def test_DED_i18n_french_references_heading_localized():
     """gdtest_i18n_french: the auto-generated references heading is French.
 
-    With site.lang: fr and a project-level bibliography, Quarto localizes the
+    With quarto.format.html.lang: fr and a project-level bibliography, Quarto localizes the
     heading from the document language and renders 'Références' rather than
     the English 'References'.
     """
