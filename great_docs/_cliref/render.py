@@ -41,6 +41,7 @@ def index_path(config: Config) -> str:
     """
     return f"{config.reference_output}/cli/index.qmd"
 
+
 # A code span: a run of backticks, its content, and a closing run of the same length
 _CODE_SPAN_RE = re.compile(r"(`+).+?(?<!`)\1(?!`)", flags=re.DOTALL)
 
