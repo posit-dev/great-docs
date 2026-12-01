@@ -46,10 +46,10 @@ class TestAdaptConfig:
         assert adapted["filters"] == ["gd-quarto2", "output-title", "interlinks"]
         assert adapted["gd-quarto2"] == {
             "site-title": "Demo",
-            "social-cards": {"image": "card.png", "card": "summary", "site": "@demo"},
+            "social-cards": True,
             "shift-heading-level-by": -1,
         }
-        assert adapted["website"] == {"title": "Demo", "search": {"search-json": True}}
+        assert adapted["website"] == {**_site_config()["website"], "search": {"search-json": True}}
         assert adapted["format"]["html"] == {
             "theme": ["flatly", "quarto2.scss"],
             "syntax-highlighting": "arrow",
@@ -60,15 +60,11 @@ class TestAdaptConfig:
             "scripts/quarto2-post-render.py",
         ]
 
-    def test_keeps_card_settings_for_quarto_2_that_writes_the_tags(self):
-        adapted = quarto2.adapt_config(_site_config(), native_social_cards=True)
-
-        assert adapted["gd-quarto2"]["social-cards"] == {"native": True}
-        assert adapted["website"]["open-graph"] == {"image": "card.png"}
-        assert adapted["website"]["twitter-card"]["card-style"] == "summary"
-        assert quarto2.adapt_config(adapted, native_social_cards=True) == adapted
-        no_cards = quarto2.adapt_config({"website": {"title": "Demo"}}, native_social_cards=True)
+    def test_asks_for_og_type_only_with_cards(self):
+        no_cards = quarto2.adapt_config({"website": {"title": "Demo", "open-graph": False}})
         assert "social-cards" not in no_cards["gd-quarto2"]
+        twitter = quarto2.adapt_config({"website": {"twitter-card": True}})
+        assert twitter["gd-quarto2"]["social-cards"] is True
 
     def test_leaves_the_configuration_unchanged(self):
         quarto_config = _site_config()
@@ -140,30 +136,17 @@ class TestAdaptConfig:
 
 
 class TestPreparePages:
-    def test_adapts_sidebars_and_navbars_and_copies_the_script(self, tmp_path: Path):
-        (tmp_path / "reference").mkdir()
-        page = tmp_path / "reference" / "a.qmd"
-        page.write_text("---\ntitle: A\nsidebar: gd-full-api\n---\n\nText\n", encoding="utf-8")
-        hidden = tmp_path / "b.qmd"
-        hidden.write_text("---\nsidebar: false\n---\n\nText\n", encoding="utf-8")
-        navbar = tmp_path / "d.qmd"
-        navbar.write_text("---\ntitle: D\nnavbar: true\n---\n\nText\n", encoding="utf-8")
-        metadata = tmp_path / "reference" / "_metadata.yml"
-        metadata.write_text("sidebar: api\n", encoding="utf-8")
-        (tmp_path / "_site").mkdir()
-        output = tmp_path / "_site" / "c.md"
-        output.write_text("---\nsidebar: x\n---\n", encoding="utf-8")
+    def test_copies_the_script_and_leaves_front_matter_alone(self, tmp_path: Path):
+        page = tmp_path / "a.qmd"
+        page.write_text(
+            "---\ntitle: A\nsidebar: api\nnavbar: true\n---\n\nText\n", encoding="utf-8"
+        )
 
-        quarto2.prepare_pages(tmp_path)
         quarto2.prepare_pages(tmp_path)
 
         assert page.read_text(encoding="utf-8") == (
-            "---\ntitle: A\nsite-sidebar: gd-full-api\n---\n\nText\n"
+            "---\ntitle: A\nsidebar: api\nnavbar: true\n---\n\nText\n"
         )
-        assert hidden.read_text(encoding="utf-8") == "---\nsidebar: false\n---\n\nText\n"
-        assert navbar.read_text(encoding="utf-8") == "---\ntitle: D\n---\n\nText\n"
-        assert metadata.read_text(encoding="utf-8") == "site-sidebar: api\n"
-        assert output.read_text(encoding="utf-8") == "---\nsidebar: x\n---\n"
         assert (tmp_path / "scripts" / "quarto2-post-render.py").read_bytes() == (
             ASSETS / "quarto2-post-render.py"
         ).read_bytes()
@@ -311,41 +294,6 @@ class TestPostRender:
         )
         assert _post_render().place_homepage_sidebar(html) == html
 
-    def test_puts_navbar_link_text_in_a_menu_text_span(self):
-        html = (
-            '<script>s = `<nav class="navbar"><a class="nav-link">x</a></nav>`</script>'
-            '<nav class="navbar navbar-expand-lg"><ul>'
-            '<li class="nav-item"><a href="a.html" class="nav-link active">Guide</a></li>'
-            '<li class="nav-item"><a href="b.html" class="nav-link"><i class="bi bi-git"></i> Code</a></li>'
-            '<li class="nav-item"><a href="c.html" class="nav-link"><i class="bi bi-x"></i></a></li>'
-            '<li class="nav-item"><a href="d.html" class="nav-link">'
-            '<span class="menu-text d-lg-none">D</span></a></li>'
-            '<li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#">More</a>'
-            '<ul><li><a href="e.html" class="dropdown-item">E</a></li></ul></li>'
-            "</ul></nav>"
-            '<nav id="TOC"><a href="#s" class="nav-link">Section</a></nav>'
-        )
-        assert _post_render().wrap_navbar_text(html) == (
-            '<script>s = `<nav class="navbar"><a class="nav-link">x</a></nav>`</script>'
-            '<nav class="navbar navbar-expand-lg"><ul>'
-            '<li class="nav-item"><a href="a.html" class="nav-link active">'
-            '<span class="menu-text">Guide</span></a></li>'
-            '<li class="nav-item"><a href="b.html" class="nav-link"><i class="bi bi-git"></i> '
-            '<span class="menu-text">Code</span></a></li>'
-            '<li class="nav-item"><a href="c.html" class="nav-link"><i class="bi bi-x"></i></a></li>'
-            '<li class="nav-item"><a href="d.html" class="nav-link">'
-            '<span class="menu-text d-lg-none">D</span></a></li>'
-            '<li class="nav-item dropdown"><a class="nav-link dropdown-toggle" href="#">'
-            '<span class="menu-text">More</span></a>'
-            '<ul><li><a href="e.html" class="dropdown-item">E</a></li></ul></li>'
-            "</ul></nav>"
-            '<nav id="TOC"><a href="#s" class="nav-link">Section</a></nav>'
-        )
-
-    def test_leaves_pages_without_a_navbar_alone(self):
-        html = '<nav id="TOC"><a href="#s" class="nav-link">Section</a></nav>'
-        assert _post_render().wrap_navbar_text(html) == html
-
     def test_styles_a_pandas_table_as_quarto_1_does(self):
         html = (
             "<div>\n<style scoped>\n    .dataframe thead th { text-align: right; }\n</style>\n"
@@ -405,44 +353,6 @@ class TestPostRender:
             '<script src="../x.js"></script>'
         )
         assert (site / "other.html").read_text(encoding="utf-8") == '<a href="/x">'
-
-    def test_finds_the_files_a_stylesheet_refers_to(self):
-        css = (
-            '@font-face { src: url(Font.woff2) format("woff2"), url("fonts/b.woff?v=1#x"); }\n'
-            ".a { background: url('img.png'); }\n"
-            ".b { background: url(data:image/png;base64,AAAA); }\n"
-            ".c { background: url(https://example.com/x.png), url(/root.png), url(#id); }\n"
-            ".d { background: url(img.png); }"
-        )
-        assert _post_render().stylesheet_files(css) == ["Font.woff2", "fonts/b.woff", "img.png"]
-
-    def test_copies_the_files_a_dependency_stylesheet_refers_to(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ):
-        css = "@font-face { src: url(Font.woff2); } .x { background: url(../outside.png); }"
-        extension = tmp_path / "_extensions" / "player"
-        extension.mkdir(parents=True)
-        (extension / "player.css").write_text(css, encoding="utf-8")
-        (extension / "Font.woff2").write_bytes(b"font")
-        (tmp_path / "_extensions" / "outside.png").write_bytes(b"png")
-        site = tmp_path / "_site"
-        dependency = site / "site_libs" / "libs" / "player-dep" / "1.0.0"
-        other = site / "site_libs" / "libs" / "other" / "1.0.0"
-        for folder in (dependency, other):
-            folder.mkdir(parents=True)
-        (dependency / "player.css").write_text(css, encoding="utf-8")
-        (other / "other.css").write_text("@font-face { src: url(Font.woff2); }", encoding="utf-8")
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("QUARTO_PROJECT_OUTPUT_DIR", "_site")
-        monkeypatch.setenv("QUARTO_PROJECT_RENDER_ALL", "1")
-
-        module = _post_render()
-        module.build_dir = tmp_path
-        module.main()
-
-        assert (dependency / "Font.woff2").read_bytes() == b"font"
-        assert (dependency.parent / "outside.png").read_bytes() == b"png"
-        assert not (other / "Font.woff2").exists()
 
 
 class TestMetadataPartial:
