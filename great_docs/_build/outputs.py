@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from .._content import sections, site_root
 from .._content.pages import output_destination, section_destination
+from .._website import quarto_extensions
 from .._website.ai_agents import llms_txt
 from .ownership import recognised_build_dirs, validate_build_dir, validate_layout_outputs
 
@@ -46,7 +47,8 @@ def validate(config: Config, layout: Layout) -> None:
         or if a page or file beside the configuration would replace what Great Docs writes
         at the site root; or if `llms_txt.index` or `llms_txt.full` names a missing file;
         or if `reference.output` names a directory that Great Docs writes other pages into,
-        or a section or custom pages directory publishes into the reference directory.
+        or a section or custom pages directory publishes into the reference directory;
+        or if a Quarto extension beside the configuration has the name of a bundled one.
     """
     validate_layout_outputs(layout)
     if config.versions:
@@ -63,6 +65,7 @@ def validate(config: Config, layout: Layout) -> None:
     site_root.validate(config, layout)
     _ = llms_txt.project_files(config, layout)
     _validate_reference_output(config, layout)
+    quarto_extensions.validate(layout)
 
 
 def _validate_reference_output(config: Config, layout: Layout) -> None:

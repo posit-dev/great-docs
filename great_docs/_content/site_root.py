@@ -120,7 +120,10 @@ _DIRECTORIES = {
     "notebooks": "writes marimo notebooks under `notebooks/`",
     "_shared": "writes files that pages share under `_shared/`",
     "_marimo_islands": "writes marimo islands under `_marimo_islands/`",
-    "_extensions": "writes its Quarto extensions under `_extensions/`",
+    "_extensions": (
+        "writes Quarto extensions under `_extensions/`, its own and those in `_extensions/` "
+        "beside the configuration"
+    ),
     "_includes": "writes header includes under `_includes/`",
     "_gd_sidebars": "writes shared sidebars under `_gd_sidebars/`",
     "_freeze": "keeps Quarto's freeze cache under `_freeze/`",

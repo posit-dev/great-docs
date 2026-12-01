@@ -857,9 +857,10 @@ site_root:
   files: [CNAME, api.json] # published unchanged, including files a pre_render script writes
 ```
 
-`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration. See
-[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page and
-replacing generated pages.
+`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration, and Quarto extensions in
+`_extensions/` beside it join Great Docs' own. See
+[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page,
+replacing generated pages and [Quarto extensions](custom-sections.qmd#quarto-extensions).
 
 ## Navbar Order
 
@@ -912,6 +913,7 @@ some of these keys itself and manages others:
 | `theme` | Inserts its stylesheet before your first `.scss` or `.css` entry, or last if there is none |
 | `syntax-definitions` | Appends its grammar for function signatures |
 | `include-in-header`, `include-before-body`, `include-after-body` | Puts your entries after its own |
+| `filters` | Runs its own filters first, then yours (see [Quarto Extensions](custom-sections.qmd#quarto-extensions)) |
 | `tbl-colwidths`, `shift-heading-level-by` | Sets `false` and `-1` unless you set them |
 | `code-copy`, `html-table-processing`, `mermaid` | Always overrides them with its own values |
 
