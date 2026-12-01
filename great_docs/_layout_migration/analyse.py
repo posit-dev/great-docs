@@ -827,8 +827,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         blockers.append(Note(str(error), category="Inputs That Could Not Be Inspected"))
         selected = []
     content_directories = _content_directories(config, root)
-    # ("index",), ("config",) and ("site_root",) are sentinel tags, not real YAML config
-    # paths: none names a field in `content._PATH_FIELDS`, so `exact_match`'s two-entry
+    # ("index",), ("config",), ("extensions",) and ("site_root",) are sentinel tags, not real
+    # YAML config paths: none names a field in `content._PATH_FIELDS`, so `exact_match`'s two-entry
     # allowlist below isn't the only thing keeping them out of `pinned_values`/`pinned_fields`.
     # `rewrite_config` never even considers rewriting a path under these tags. The same
     # is not true of ("custom_pages",), which does name a rewritable field and is kept
@@ -838,6 +838,11 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             selected.append((root / name, ("index",)))
             break
     selected.append((config_path, ("config",)))
+    # The build merges the user's Quarto extensions from `_extensions/` beside the
+    # configuration, so the whole directory moves with it.
+    extensions = root / "_extensions"
+    if extensions.is_dir():
+        selected.append((extensions, ("extensions",)))
     # Pages and `site_root.files` matches beside the configuration publish at the site
     # root. The build's own selection decides which those are. Pages move with the
     # configuration to keep their addresses. Listed files are often repository files
@@ -1161,7 +1166,9 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             )
 
     for source in [move.source for move in moves] + list(in_place_sources):
-        if not retained(source):
+        # Quarto reads extension files relative to their own directory, which moves whole,
+        # so they are not documentation whose references the move would break.
+        if not retained(source) or source == extensions:
             continue
         _categorize_move_contents(source, config_path, documents, blockers, follow_up)
     for name in (*homepage_source.README_NAMES, *homepage_source.INDEX_NAMES):

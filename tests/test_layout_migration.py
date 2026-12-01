@@ -2199,6 +2199,43 @@ def test_site_root_file_inside_the_destination_blocks_the_migration(project: Pat
     assert note.path == project / "docs/CNAME"
 
 
+def test_user_extensions_move_with_the_configuration(project: Path) -> None:
+    extension = "_extensions/myorg/thing"
+    put(project, f"{extension}/_extension.yml", "contributes: {shortcodes: [thing.lua]}\n")
+    put(project, f"{extension}/thing.lua", "return {}\n")
+    # The extension moves whole, so a reference in its own files is no documentation
+    # reference to review.
+    put(project, f"{extension}/README.md", "[Example](example.qmd)\n")
+    command = ["migrate-layout", "--project-path", str(project)]
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert "_extensions -> docs/_extensions" in preview.output
+    assert "example.qmd" not in preview.output
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+
+    assert not (project / "_extensions").exists()
+    moved = project / "docs" / extension
+    assert sorted(path.name for path in moved.iterdir()) == [
+        "README.md",
+        "_extension.yml",
+        "thing.lua",
+    ]
+
+
+def test_user_extensions_clashing_with_the_destination_block_the_migration(
+    project: Path,
+) -> None:
+    put(project, "_extensions/thing/_extension.yml")
+    put(project, "docs/_extensions/other/_extension.yml")
+    result = analyse(Layout.make(project), Path("docs"))
+    assert any(
+        note.startswith(f"Destination already exists: {project / 'docs/_extensions'}")
+        and f"Proposed source: {project / '_extensions'}" in note
+        for note in result.blockers
+    )
+
+
 def test_missing_configured_input_is_categorized(project: Path) -> None:
     put(project, "great-docs.yml", "bibliography: missing.bib\n")
     result = analyse(Layout.make(project), Path("docs"))
