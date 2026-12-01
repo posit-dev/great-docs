@@ -18,7 +18,7 @@ def test_reference_reads_the_documentation_config(tmp_path: Path) -> None:
             "members_on_same_page": False,
             "max_members_on_same_page": 4,
             "reference": {"title": "My API", "desc": "Tools", "show_bases": True},
-            "site": {"lang": "fr", "toc-depth": 5},
+            "quarto": {"format": {"html": {"lang": "fr", "toc-depth": 5}}},
         },
     )
     reference = APIReference(config, spec.ReferenceSpec("pkg", []))
@@ -53,9 +53,10 @@ def test_sections_and_contents_are_coerced(tmp_path: Path) -> None:
     assert all(isinstance(c, spec.SpecObject) for c in section.contents)
 
 
-@pytest.mark.parametrize("site", [{}, {"toc-depth": "invalid"}])
-def test_toc_depth_defaults_to_two(tmp_path: Path, site: dict[str, object]) -> None:
-    ref = APIReference(write_config(tmp_path, {"site": site}), spec.ReferenceSpec("pkg", []))
+@pytest.mark.parametrize("html", [{}, {"toc-depth": "invalid"}])
+def test_toc_depth_defaults_to_two(tmp_path: Path, html: dict[str, object]) -> None:
+    config = write_config(tmp_path, {"quarto": {"format": {"html": html}}})
+    ref = APIReference(config, spec.ReferenceSpec("pkg", []))
     assert ref.site_toc_depth == 2
     assert ref.settings.lang == "en"
 
@@ -76,7 +77,7 @@ def test_resolution_sees_the_reference_lang(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     ref = APIReference(
-        write_config(tmp_path, {"site": {"lang": "fr"}}),
+        write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}}),
         spec.ReferenceSpec("langpkg", [{"contents": ["grow"]}]),
     )
     (page,) = ref.resolved[0].contents

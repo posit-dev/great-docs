@@ -1,12 +1,13 @@
 """
-Quarto project defaults and settings from `site`
+Quarto project defaults and settings from `quarto.format.html`
 
 Project defaults set the output directory, pre-render scripts and freeze mode.
-HTML defaults merge the user's `site` mapping into `format.html` and add Great
-Docs' theme, signature grammar, stylesheets and header includes. Extension
-settings register Great Docs' Lua filters and publish the interlinks inventory.
+HTML defaults merge the user's `quarto.format.html` mapping into `format.html`
+and add Great Docs' theme, signature grammar, stylesheets and header includes.
+Extension settings register Great Docs' Lua filters and publish the interlinks
+inventory.
 
-Include entries from `site` follow the build's entries. User scripts can read
+The user's include entries follow the build's entries. User scripts can read
 Great Docs' globals, and user styles can override Great Docs' styles.
 """
 
@@ -29,7 +30,7 @@ _FILTERS = ("output-title", "details", "gd-lightbox", "interlinks")
 """Great Docs' Lua filters, in the order Quarto runs them"""
 
 _INCLUDES = ("include-in-header", "include-before-body", "include-after-body")
-"""`format.html` keys whose `site` entries join the build's entries"""
+"""`format.html` keys whose user entries join the build's entries"""
 
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
@@ -80,15 +81,15 @@ def register_site(
     report: Callable[[str], None],
 ) -> None:
     """
-    Merge the `site` settings into `format.html` and add Great Docs' HTML defaults
+    Merge `quarto.format.html` into `format.html` and add Great Docs' HTML defaults
 
-    The `site` mapping overrides `format.html` key by key, except that its
+    The user's mapping overrides `format.html` key by key, except that its
     include entries are appended to the existing include lists.
 
     Great Docs disables Quarto's code-copy button and lightbox in favour of
     its own scripts, and HTML table processing to preserve styled tables.
     It adds its theme, signature grammar and stylesheets, and appends the
-    user's `include_in_header` entries. The user's `site.tbl-colwidths` and
+    user's `include_in_header` entries. The user's `tbl-colwidths` and
     any existing heading shift take precedence over the corresponding defaults.
 
     The Great Docs theme is inserted before the first user stylesheet, or
@@ -118,12 +119,12 @@ def register_site(
     FileNotFoundError
         If a header include file does not exist.
     """
-    site = config.site_quarto
-    settings = {key: value for key, value in site.items() if key not in _INCLUDES}
+    user_html = config.quarto_html
+    settings = {key: value for key, value in user_html.items() if key not in _INCLUDES}
     formats = cast("dict[str, Any]", quarto_config["format"])
     html = Config._merge(formats["html"], settings)  # pyright: ignore[reportPrivateUsage]
     formats["html"] = html
-    for key, user_entries in _site_includes(config).items():
+    for key, user_entries in _user_includes(config).items():
         entries = quarto_yml.entries(html, key)
         for entry in user_entries:
             if entry not in entries:
@@ -151,7 +152,7 @@ def register_site(
     html["html-table-processing"] = "none"
     # Pandoc can derive column widths from the separator line of long pipe
     # tables. The browser and responsive table script size columns by content.
-    if "tbl-colwidths" not in site:
+    if "tbl-colwidths" not in user_html:
         html["tbl-colwidths"] = False
     # Dark mode puts diagrams on a light background, so one theme serves both.
     html["mermaid"] = {"theme": "default"}
@@ -212,10 +213,10 @@ def register_extensions(quarto_config: dict[str, Any]) -> None:
 
 def register_site_includes(quarto_config: dict[str, Any], config: Config) -> None:
     """
-    Place the `site` include entries after the build's entries
+    Place the user's include entries after the build's entries
 
     Call this after all other include-list updates. The user's entries retain
-    their order in `site`.
+    their order in `quarto.format.html`.
 
     Parameters
     ----------
@@ -230,14 +231,14 @@ def register_site_includes(quarto_config: dict[str, Any], config: Config) -> Non
     :
     """
     html = cast("dict[str, Any]", quarto_config["format"]["html"])
-    for key, user_entries in _site_includes(config).items():
+    for key, user_entries in _user_includes(config).items():
         entries = quarto_yml.entries(html, key)
         entries[:] = [entry for entry in entries if entry not in user_entries] + user_entries
 
 
-def _site_includes(config: Config) -> dict[str, list[Any]]:
+def _user_includes(config: Config) -> dict[str, list[Any]]:
     """
-    Return the non-null include settings from `site` as lists
+    Return the non-null include settings from `quarto.format.html` as lists
 
     Parameters
     ----------
@@ -247,12 +248,12 @@ def _site_includes(config: Config) -> dict[str, list[Any]]:
     Returns
     -------
     :
-        Each include key with a non-null value in `site`, mapped to a list of
+        Each include key with a non-null value in `quarto.format.html`, mapped to a list of
         its entries.
     """
     includes: dict[str, list[Any]] = {}
     for key in _INCLUDES:
-        value: Any = config.site_quarto.get(key)
+        value: Any = config.quarto_html.get(key)
         if value is not None:
             includes[key] = list(cast("list[Any]", value)) if isinstance(value, list) else [value]
     return includes

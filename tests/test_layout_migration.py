@@ -2012,6 +2012,19 @@ def test_missing_documentation_source_is_categorized(project: Path) -> None:
     assert note.category == "Documentation Sources to Resolve"
 
 
+@pytest.mark.parametrize(
+    ("settings", "option"),
+    [
+        ("site: {theme: styles/custom.scss}\n", "site.theme"),
+        ("quarto: {format: {html: {theme: styles/custom.scss}}}\n", "quarto.format.html.theme"),
+    ],
+)
+def test_quarto_html_path_options_need_review(project: Path, settings: str, option: str) -> None:
+    put(project, "great-docs.yml", settings)
+    result = analyse(Layout.make(project), Path("docs"))
+    assert f"Review unsupported Quarto path option {option}: styles/custom.scss" in result.follow_up
+
+
 def test_missing_configured_input_is_categorized(project: Path) -> None:
     put(project, "great-docs.yml", "bibliography: missing.bib\n")
     result = analyse(Layout.make(project), Path("docs"))

@@ -39,7 +39,7 @@ def test_add_link_goes_before_reference(tmp_path: Path):
 
 
 def test_add_link_finds_reference_by_href(tmp_path: Path):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
     quarto_config = _quarto_config(GUIDE_FR, REFERENCE_FR, CHANGELOG_FR)
 
     navbar.add_link(quarto_config, DEMOS, config)
@@ -62,7 +62,7 @@ def test_add_link_follows_the_named_item(tmp_path: Path):
 
 @pytest.mark.parametrize("after", ["Reference", "Référence"])
 def test_add_link_follows_a_translated_item_named_in_either_language(tmp_path: Path, after: str):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
     quarto_config = _quarto_config(GUIDE_FR, REFERENCE_FR, CHANGELOG_FR)
 
     navbar.add_link(quarto_config, DEMOS, config, after=after)
@@ -142,7 +142,9 @@ def test_reorder_puts_listed_labels_first(tmp_path: Path):
     ],
 )
 def test_reorder_finds_translated_items_by_either_label(tmp_path: Path, order: list[str]):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}, "navbar_order": order})
+    config = write_config(
+        tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}, "navbar_order": order}
+    )
     quarto_config = _quarto_config(GUIDE_FR, REFERENCE_FR, DEMOS_ITEM)
 
     navbar.reorder(quarto_config, config)
@@ -187,7 +189,7 @@ def test_reorder_leaves_an_empty_left_side(tmp_path: Path):
 
 
 def test_icon_labels_add_the_translated_label_of_an_english_key(tmp_path: Path):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
 
     icons = navbar.icon_labels({"Reference": "<svg/>", "Blog": "<svg b/>"}, config)
 
@@ -196,7 +198,7 @@ def test_icon_labels_add_the_translated_label_of_an_english_key(tmp_path: Path):
 
 def test_icon_labels_keep_an_english_key_for_an_item_shown_in_english(tmp_path: Path):
     """A user's section titled `Changelog` keeps its English text and its icon on a French site"""
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
 
     icons = navbar.icon_labels({"Changelog": "<svg/>"}, config)
 
@@ -204,7 +206,7 @@ def test_icon_labels_keep_an_english_key_for_an_item_shown_in_english(tmp_path: 
 
 
 def test_icon_labels_prefer_a_translated_key_the_user_wrote(tmp_path: Path):
-    config = write_config(tmp_path, {"site": {"lang": "fr"}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": "fr"}}}})
 
     icons = navbar.icon_labels({"Référence": "<svg fr/>", "Reference": "<svg en/>"}, config)
 
@@ -219,7 +221,7 @@ def test_icon_labels_leave_an_english_site_unchanged(tmp_path: Path):
 
 def _french_site(tmp_path: Path, settings: str, *left: dict[str, str]) -> GreatDocs:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    write_config(tmp_path, f"site:\n  lang: fr\n{settings}")
+    write_config(tmp_path, f"quarto:\n  format:\n    html:\n      lang: fr\n{settings}")
     docs = GreatDocs(project_path=str(tmp_path))
     docs.layout.build_dir.mkdir(parents=True)
     website: dict[str, Any] = {"navbar": {"left": [dict(item) for item in left]}, "sidebar": []}

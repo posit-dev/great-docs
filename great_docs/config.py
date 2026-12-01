@@ -28,6 +28,7 @@ from __future__ import annotations
 import copy
 import io
 import re
+import warnings
 from importlib import resources
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, cast
@@ -66,8 +67,8 @@ def _load_default_config() -> ConfigDict:
 DEFAULT_CONFIG: ConfigDict = _load_default_config()
 
 # great-docs-owned keys that older configs placed under `site`. They are
-# top-level keys now; any found under `site` at load are lifted out so `site`
-# stays a clean Quarto passthrough.
+# top-level keys now; any found under `site` at load are lifted out so that
+# only Quarto settings reach `quarto.format.html`.
 _LEGACY_SITE_KEYS: tuple[str, ...] = (
     "show_dates",
     "show_author",
@@ -162,7 +163,7 @@ class Config:
             self._user_config,
             default_limit=cast("int", DEFAULT_CONFIG["max_members_on_same_page"]),
         )
-        config = self._merge(config, self._normalize_legacy_keys(normalised))
+        config = self._merge(config, self._normalize_legacy_keys(normalised, self.config_path))
         same_page = config["members_on_same_page"]
         if same_page is not None and not isinstance(same_page, bool):
             raise ConfigError(
@@ -283,7 +284,7 @@ class Config:
     @staticmethod
     def _validate_quarto(value: object, config_path: Path) -> None:
         """
-        Check that `quarto` holds a `website` mapping that Great Docs can merge
+        Check that `quarto` holds only the `_quarto.yml` paths Great Docs can merge
 
         Parameters
         ----------
@@ -299,7 +300,8 @@ class Config:
         Raises
         ------
         ConfigError
-            If `quarto` is not a mapping, has a key other than `website`, or its `navbar`,
+            If `quarto` is not a mapping, has a path other than `format.html` and
+            `website`, or `format.html` is not a mapping, or the website's `navbar`,
             `sidebar` or `page-footer` has the wrong shape, or a sidebar `id` starts with
             the prefix Great Docs reserves for its shared sidebars.
         """
@@ -307,16 +309,21 @@ class Config:
 
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
+        supported = "Only `quarto.format.html` and `quarto.website` are supported."
         for key in cast("ConfigDict", value):
-            if key == "format":
+            if key not in ("format", "website"):
+                raise ConfigError(f"{config_path}: quarto.{key} is not supported. {supported}")
+        formats = cast("ConfigDict", value)["format"]
+        if not isinstance(formats, dict):
+            raise ConfigError(f"{config_path}: quarto.format: {formats!r} must be a mapping.")
+        for key in cast("ConfigDict", formats):
+            if key != "html":
                 raise ConfigError(
-                    f"{config_path}: quarto.format is not supported. "
-                    "Put `format.html` settings under `site`."
+                    f"{config_path}: quarto.format.{key} is not supported. {supported}"
                 )
-            if key != "website":
-                raise ConfigError(
-                    f"{config_path}: quarto.{key} is not supported. Only `quarto.website` is."
-                )
+        html = cast("ConfigDict", formats)["html"]
+        if not isinstance(html, dict):
+            raise ConfigError(f"{config_path}: quarto.format.html: {html!r} must be a mapping.")
         website = cast("ConfigDict", value)["website"]
         if not isinstance(website, dict):
             raise ConfigError(f"{config_path}: quarto.website: {website!r} must be a mapping.")
@@ -543,38 +550,62 @@ class Config:
                 )
 
     @staticmethod
-    def _normalize_legacy_keys(user_config: ConfigDict) -> ConfigDict:
+    def _normalize_legacy_keys(user_config: ConfigDict, config_path: Path) -> ConfigDict:
         """
         Rewrite legacy spellings in a user configuration to their current keys
 
-        `site.language` becomes `site.lang`, the key Quarto uses for the
-        language tag. The great-docs keys that older configs placed under
-        `site` (`_LEGACY_SITE_KEYS`) move to the top level, keeping `site` a
-        clean Quarto passthrough. On conflict, the current spelling wins.
+        `github_style` becomes `repo_style`. `site`, the deprecated spelling of
+        `quarto.format.html`, moves there with a `FutureWarning`: its `language`
+        becomes `lang`, Quarto's key for the language tag; the great-docs keys
+        that older configs placed under it (`_LEGACY_SITE_KEYS`) move to the top
+        level; the rest merges key by key into `quarto.format.html`. On conflict,
+        the current spelling wins.
 
         Parameters
         ----------
         user_config
             The configuration as read from `great-docs.yml`. It is not mutated.
+        config_path
+            The configuration file, named in the warning and the error.
 
         Returns
         -------
         :
             The configuration with legacy keys rewritten.
+
+        Raises
+        ------
+        ConfigError
+            If `site` is neither a mapping nor null.
         """
         config = dict(user_config)
         if "github_style" in config:
             config.setdefault("repo_style", config.pop("github_style"))
-        site = config.get("site")
+        site = config.pop("site", None)
+        if site is None:
+            return config
         if not isinstance(site, dict):
+            raise ConfigError(f"{config_path}: site: {site!r} must be a mapping.")
+        site = dict(cast("ConfigDict", site))
+        if not site:
             return config
 
-        site = config["site"] = dict(cast("ConfigDict", site))
+        # The level names the code that constructed `Config`.
+        warnings.warn(
+            f"{config_path}: `site` is deprecated; move it under `quarto.format.html`.",
+            FutureWarning,
+            stacklevel=4,
+        )
         if "language" in site:
             site.setdefault("lang", site.pop("language"))
         for key in _LEGACY_SITE_KEYS:
             if key in site:
                 config.setdefault(key, site.pop(key))
+        # Validation rejects a `quarto` that is not a mapping, so `site` has nowhere to go.
+        quarto = config.get("quarto")
+        if quarto is None or isinstance(quarto, dict):
+            lifted: ConfigDict = {"format": {"html": site}}
+            config["quarto"] = Config._merge(lifted, cast("ConfigDict", quarto or {}))
         return config
 
     # Options accepting a bool shorthand that collapses their dict subtree.
@@ -761,8 +792,8 @@ class Config:
         leaves the default subtree standing, so an empty or commented-out
         block (`seo:` with nothing under it) reads the same as an absent one;
         `_NULL_DISABLES` names the few keys that opt out of this. `defaults`
-        is not mutated — a new mapping is returned. Also used to overlay the
-        `site` subtree onto `_quarto.yml` `format.html`.
+        is not mutated — a new mapping is returned. Also used to overlay
+        `quarto.format.html` onto `_quarto.yml` `format.html`.
 
         Parameters
         ----------
@@ -1539,27 +1570,21 @@ class Config:
         return self["funding"]
 
     @property
-    def site(self) -> ConfigDict:
-        """Get the site settings — a pure Quarto passthrough into format.html."""
-        return self["site"]
-
-    @property
-    def site_quarto(self) -> ConfigDict:
+    def quarto_html(self) -> ConfigDict:
         """
-        Get the `site` subtree destined for `_quarto.yml` `format.html`
+        Settings merged over the `format.html` block Great Docs generates in `_quarto.yml`
 
-        Legacy great-docs keys are already normalized out of `site` at load;
-        `css` is removed here because great-docs copies the file and references
-        it by basename separately.
+        `css` is left out: Great Docs copies those files into the build and references
+        them by basename.
 
         Returns
         -------
         :
-            The site settings safe to merge blindly into `format.html`.
+            The `quarto.format.html` mapping without `css`.
         """
-        site = dict(self.site)
-        site.pop("css", None)
-        return site
+        html = dict(self["quarto.format.html"])
+        html.pop("css", None)
+        return html
 
     @property
     def quarto_website(self) -> ConfigDict:
@@ -1618,8 +1643,8 @@ class Config:
 
     @property
     def lang(self) -> str:
-        """The site language as a BCP 47 tag, from `site.lang`"""
-        return self["site.lang"]
+        """The site language as a BCP 47 tag, from `quarto.format.html.lang`"""
+        return self["quarto.format.html.lang"]
 
     @property
     def jupyter(self) -> str:
@@ -1871,15 +1896,16 @@ class Config:
         """
         Get the normalized list of custom CSS file paths
 
-        Accepts a single path string or a list of paths under `site.css` in
-        `great-docs.yml`. Paths are relative to the project root.
+        Accepts a single path string or a list of paths under
+        `quarto.format.html.css` in `great-docs.yml`. Paths are relative to the
+        configuration.
 
         Returns
         -------
         :
             List of `.css` file paths, or an empty list if none.
         """
-        raw = self.site.get("css")
+        raw = self["quarto.format.html"].get("css")
         if isinstance(raw, str):
             return [raw]
         if isinstance(raw, list):

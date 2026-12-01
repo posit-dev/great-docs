@@ -253,8 +253,9 @@ def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
     """
     Report deprecated or ignored configuration keys
 
-    `site.language` still works but is spelled `site.lang`, Quarto's key. A
-    top-level `language` string is ignored. A top-level `language` mapping is
+    `site` still works but is the deprecated spelling of `quarto.format.html`,
+    and its `language` is spelled `lang`, Quarto's key. A top-level `language`
+    string is ignored. A top-level `language` mapping is
     left alone, since that is the shape of Quarto's own `language` key.
 
     Parameters
@@ -281,13 +282,22 @@ def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
             )
         )
     site = user_config.get("site")
+    if isinstance(site, dict) and site:
+        result.issues.append(
+            LintIssue(
+                check="config-key",
+                severity="warning",
+                symbol="site",
+                message="`site` is deprecated; move it under `quarto.format.html`.",
+            )
+        )
     if isinstance(site, dict) and "language" in site:
         result.issues.append(
             LintIssue(
                 check="config-key",
                 severity="warning",
                 symbol="site.language",
-                message="Rename `site.language` to `site.lang`.",
+                message="Rename `site.language` to `quarto.format.html.lang`.",
             )
         )
     if isinstance(user_config.get("language"), str):
@@ -296,7 +306,7 @@ def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
                 check="config-key",
                 severity="warning",
                 symbol="language",
-                message="The top-level `language` key is ignored. Set the site language with `site.lang`.",
+                message="The top-level `language` key is ignored. Set the site language with `quarto.format.html.lang`.",
             )
         )
 

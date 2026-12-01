@@ -98,7 +98,7 @@ class APIReference:
             The generated documentation root, or `None` when the reference writes no
             files.
         """
-        depth = config.site.get("toc-depth")
+        depth = config.quarto_html.get("toc-depth")
         self.site_toc_depth = depth if isinstance(depth, int) else _DEFAULT_SITE_TOC_DEPTH
         self.show_breadcrumbs = config.show_breadcrumbs
         self.settings = Settings.make(config, dynamic=dynamic, source_links=source_links)

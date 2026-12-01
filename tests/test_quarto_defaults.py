@@ -61,7 +61,9 @@ class TestRegister:
 
 class TestRegisterSite:
     def test_site_settings_and_great_docs_defaults(self, tmp_path: Path):
-        quarto_config, reports = _register_site(tmp_path, "site:\n  theme: cosmo\n  toc-depth: 3\n")
+        quarto_config, reports = _register_site(
+            tmp_path, "quarto:\n  format:\n    html:\n      theme: cosmo\n      toc-depth: 3\n"
+        )
         html = quarto_config["format"]["html"]
         assert html["theme"] == ["cosmo", "great-docs.scss"]
         assert html["toc-depth"] == 3
@@ -87,7 +89,7 @@ class TestRegisterSite:
     def test_users_style_files_follow_great_docs_theme(
         self, tmp_path: Path, themes: str, expected: list[str]
     ):
-        config = write_config(tmp_path, f"site:\n  theme: {themes}\n")
+        config = write_config(tmp_path, f"quarto:\n  format:\n    html:\n      theme: {themes}\n")
         layout = Layout.make(tmp_path)
         quarto_config = _initial()
         quarto_defaults.register_site(quarto_config, config, layout, report=print)
@@ -95,7 +97,8 @@ class TestRegisterSite:
 
     def test_light_and_dark_themes_each_get_great_docs_theme(self, tmp_path: Path):
         config = write_config(
-            tmp_path, "site:\n  theme:\n    light: [flatly, light.scss]\n    dark: darkly\n"
+            tmp_path,
+            "quarto:\n  format:\n    html:\n      theme:\n        light: [flatly, light.scss]\n        dark: darkly\n",
         )
         layout = Layout.make(tmp_path)
         quarto_config = _initial()
@@ -107,7 +110,9 @@ class TestRegisterSite:
             }
 
     def test_site_table_widths_win(self, tmp_path: Path):
-        quarto_config, _ = _register_site(tmp_path, "site:\n  tbl-colwidths: auto\n")
+        quarto_config, _ = _register_site(
+            tmp_path, "quarto:\n  format:\n    html:\n      tbl-colwidths: auto\n"
+        )
         assert quarto_config["format"]["html"]["tbl-colwidths"] == "auto"
 
     def test_bibliography_and_style_by_basename(self, tmp_path: Path):
@@ -145,13 +150,13 @@ class TestRegisterExtensions:
         assert quarto_config["project"]["resources"] == ["data.csv", "objects.inv"]
 
 
-class TestSiteIncludes:
-    """Site include entries that follow and preserve the build's entries"""
+class TestUserIncludes:
+    """User include entries that follow and preserve the build's entries"""
 
     SETTINGS = (
-        "site:\n"
-        "  include-in-header:\n    - text: <style>mine</style>\n"
-        "  include-after-body: <script>mine()</script>\n"
+        "quarto:\n  format:\n    html:\n"
+        "      include-in-header:\n        - text: <style>mine</style>\n"
+        "      include-after-body: <script>mine()</script>\n"
     )
 
     def test_users_entries_follow_great_docs_entries(self, tmp_path: Path):

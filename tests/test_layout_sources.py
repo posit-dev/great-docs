@@ -337,7 +337,7 @@ def test_documentation_sources(source_project: tuple[Path, Path], explicit: bool
             "custom_pages": [{"dir": "custom", "output": "custom"}],
             "bibliography": "references.bib",
             "csl": "citation.csl",
-            "site": {"css": "style.css"},
+            "quarto": {"format": {"html": {"css": "style.css"}}},
             "pre_render": ["hooks/prepare.py"],
             "logo": "assets/logo.svg",
             "hero": False,
