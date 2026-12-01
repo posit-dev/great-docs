@@ -1018,6 +1018,32 @@ quarto:
     repo-actions: [edit, source, issue]
 ```
 
+The code-tools button beside the page title follows the same rule when
+`quarto.format.html.code-tools` sets `source: repo`. The button opens the file you wrote, or
+on a page with folded code, its menu's "View Source" item does. Generated pages don't offer
+the source.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+  format:
+    html:
+      code-tools:
+        source: repo
+```
+
+A page can turn the button on for itself, or a directory's `_metadata.yml` for its pages,
+and gets the same link as long as the site sets `repo-url`:
+
+```{.yaml filename="docs/user_guide/01-overview.qmd"}
+---
+title: Overview
+code-tools:
+  source: repo
+---
+```
+
 ## Breadcrumbs
 
 By default, user guide, section, custom and reference pages hide Quarto's breadcrumbs, so that

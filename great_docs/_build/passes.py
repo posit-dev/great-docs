@@ -164,7 +164,7 @@ def terminal_recordings(run: Run, config: Config, layout: Layout, log: BuildLog)
 
 def repository_links(run: Run, config: Config, layout: Layout, log: BuildLog) -> Outcome:
     """
-    Point the repository edit and source links of each page at its authored source
+    Point the repository links of each page at its authored source
 
     Parameters
     ----------
