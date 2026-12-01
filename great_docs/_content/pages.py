@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -204,3 +205,35 @@ class PageMap:
                 relative = source.relative_to(root.source)
                 return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
         return None
+
+    def sources(self) -> dict[Path, Path]:
+        """
+        Find the authored source of each published file
+
+        Files and directories whose names start with `_` or `.` are left out, as Quarto
+        renders none of them.
+
+        Returns
+        -------
+        :
+            The resolved source of each file, by its destination in the build tree. When
+            several sources publish to one destination, a homepage source wins, then a page
+            beside the configuration, then the first in path order.
+        """
+        candidates = [*sorted(self.homepage_sources), *self.site_root]
+        for root in self.roots:
+            for directory, subdirectories, files in os.walk(root.source):
+                subdirectories[:] = sorted(
+                    d for d in subdirectories if not d.startswith(("_", "."))
+                )
+                candidates.extend(
+                    Path(directory, name)
+                    for name in sorted(files)
+                    if not name.startswith(("_", "."))
+                )
+        found: dict[Path, Path] = {}
+        for source in candidates:
+            destination = self.destination(source)
+            if destination is not None:
+                _ = found.setdefault(destination, source)
+        return found

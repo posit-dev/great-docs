@@ -124,3 +124,21 @@ def test_custom_pages_with_an_escaping_output_have_no_destination(tmp_path: Path
     pages = PageMap.make(config, layout, None, [])
 
     assert pages.destination(page.resolve()) is None
+
+
+def test_sources_names_the_authored_file_of_each_published_page(tmp_path: Path, layout: Layout):
+    readme = write_page(tmp_path / "README.md")
+    setup = write_page(tmp_path / "user_guide/01-basics/02-setup.qmd")
+    write_page(tmp_path / "user_guide/_draft.qmd")
+    write_page(tmp_path / "user_guide/_parts/intro.qmd")
+    example = write_page(tmp_path / "examples/01-intro.qmd")
+    config = write_config(tmp_path, {"sections": [{"title": "Examples", "dir": "examples"}]})
+    guide = user_guide.discover(config, layout, report=print)
+
+    pages = PageMap.make(config, layout, guide, [readme])
+
+    assert pages.sources() == {
+        layout.build_dir / "index.qmd": readme.resolve(),
+        layout.build_dir / "user-guide/basics/setup.qmd": setup.resolve(),
+        layout.build_dir / "examples/intro.qmd": example.resolve(),
+    }
