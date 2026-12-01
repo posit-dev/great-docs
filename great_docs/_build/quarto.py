@@ -330,6 +330,7 @@ def render(
 
     Report page starts and warnings through callbacks, and discard other output. Keep
     standard error in the result. Callbacks run on two threads, one per output stream.
+    Quarto's standard input is empty.
 
     Quarto 2 names its pages only once it has rendered them all, so `on_page` then runs for
     every page at the end and the result has no page timings. Its warnings reach
@@ -363,9 +364,12 @@ def render(
 
         quarto2.prepare_pages(project)
         command += ["-v", "--color", "never"]
+    # Quarto 2 runs Lua filters in its own process, so a shortcode's helper inherits its
+    # standard input, and the colour swatch helper reads one that isn't a terminal
     process = subprocess.Popen(
         command,
         cwd=project,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
