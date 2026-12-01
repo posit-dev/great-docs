@@ -1,9 +1,9 @@
 import io
+import errno
 import os
 import subprocess
 import sys
 import textwrap
-import warnings
 from pathlib import Path
 
 import click
@@ -2017,6 +2017,7 @@ def test_missing_documentation_source_is_categorized(project: Path) -> None:
 _QUARTO_HTML_FILES = ("custom.scss", "head.html", "foot.html", "title-block.html", "code.theme")
 
 
+@pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
 @pytest.mark.parametrize("section", [("site",), ("quarto", "format", "html")])
 @pytest.mark.parametrize(
     ("highlight_style", "rebased_style"), [("github", "github"), ("code.theme", "../code.theme")]
@@ -2058,10 +2059,7 @@ def test_quarto_html_file_paths_follow_the_configuration(
     # The build must reach each file from its own project directory.
     layout = Layout.make(project)
     quarto_config = {"project": {"type": "website"}, "format": {"html": {}}}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        config = Config(layout.source_dir)
-    quarto_defaults.register_site(quarto_config, config, layout, report=print)
+    quarto_defaults.register_site(quarto_config, layout.load_config(), layout, report=print)
     reached = {
         (layout.build_dir / value).resolve()
         for _, value in quarto_defaults.file_settings(quarto_config["format"]["html"])
@@ -2071,6 +2069,7 @@ def test_quarto_html_file_paths_follow_the_configuration(
     assert reached == {project / name for name in names}
 
 
+@pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
 @pytest.mark.parametrize("prefix", ["site", "quarto.format.html"])
 @pytest.mark.parametrize(
     ("setting", "note"),
@@ -2097,6 +2096,107 @@ def test_quarto_html_paths_the_migration_cannot_rebase_need_review(
     )
     result = analyse(Layout.make(project), Path("docs"))
     assert note.format(prefix=prefix) in result.follow_up
+
+
+def test_root_pages_move_with_the_configuration(project: Path) -> None:
+    from great_docs._content import site_root
+
+    put(project, "index.qmd", "# Home\n")
+    put(project, "about.qmd", "# About\n\n![Chart](chart.png)\n")
+    put(project, "chart.png", b"png")
+    put(project, "_draft.qmd", "# Draft\n")
+    put(project, "NOTES.md", "# Notes\n")
+    command = ["migrate-layout", "--project-path", str(project)]
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert "about.qmd -> docs/about.qmd" in preview.output
+    assert "_draft.qmd ->" not in preview.output
+    assert "NOTES.md ->" not in preview.output
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+
+    assert (project / "_draft.qmd").is_file()
+    assert (project / "docs/about.qmd").read_text() == "# About\n\n![Chart](../chart.png)\n"
+    layout = Layout.make(project)
+    assert site_root.find_pages(layout.load_config(), layout) == [project / "docs/about.qmd"]
+
+
+def test_root_page_clashing_with_the_destination_blocks_the_migration(project: Path) -> None:
+    put(project, "about.qmd", "# About\n")
+    put(project, "docs/about.qmd", "# Other\n")
+    result = analyse(Layout.make(project), Path("docs"))
+    assert any(
+        note.startswith(f"Destination already exists: {project / 'docs/about.qmd'}")
+        for note in result.blockers
+    )
+
+
+def test_site_root_files_stay_and_are_linked_beside_the_configuration(project: Path) -> None:
+    from great_docs._content import site_root
+
+    files = '[CITATION.cff, "*.txt", data/api.json, built.json]'
+    put(project, "great-docs.yml", f"module: sample\nsite_root:\n  files: {files}\n")
+    listed = ("CITATION.cff", "verify.txt", "data/api.json")
+    for name in (*listed, "data/other.json"):
+        put(project, name, name)
+    # A moving page that links into `data/` must not fold the directory in, because the
+    # listed file there stays where it is.
+    put(project, "about.qmd", "[Other](data/other.json)\n")
+    command = ["migrate-layout", "--project-path", str(project)]
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert "Symlinks to Create (3)" in preview.output
+    assert "docs/data/api.json -> ../../data/api.json" in preview.output
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+
+    assert f"files: {files}" in (project / "docs/great-docs.yml").read_text()
+    assert (project / "docs/about.qmd").read_text() == "[Other](../data/other.json)\n"
+    for name in listed:
+        link = project / "docs" / name
+        assert (project / name).read_text() == name
+        assert link.is_symlink() and link.read_text() == name
+    assert os.readlink(project / "docs/CITATION.cff") == "../CITATION.cff"
+    layout = Layout.make(project)
+    assert site_root.select_files(layout.load_config(), layout).copies == list(listed)
+
+
+def test_site_root_files_are_reported_where_symlinks_are_unavailable(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(project, "great-docs.yml", "module: sample\nsite_root: {files: [CITATION.cff]}\n")
+    put(project, "CITATION.cff", "cff")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError(errno.EPERM, "Symbolic links need a privilege")
+
+    monkeypatch.setattr(os, "symlink", refuse)
+    migration = analyse(Layout.make(project), Path("docs"))
+    assert not migration.blockers
+    assert not migration.links
+    assert all(move.source != project / "CITATION.cff" for move in migration.moves)
+    note = next(n for n in migration.follow_up if n.category == "Site Root Files to Link")
+    assert note.path == project / "CITATION.cff"
+
+
+def test_site_root_file_link_onto_an_existing_file_blocks_the_migration(project: Path) -> None:
+    put(project, "great-docs.yml", "module: sample\nsite_root: {files: [CITATION.cff]}\n")
+    put(project, "CITATION.cff", "cff")
+    put(project, "docs/CITATION.cff", "other")
+    result = analyse(Layout.make(project), Path("docs"))
+    assert any(
+        note.startswith(f"Destination already exists: {project / 'docs/CITATION.cff'}")
+        and "Proposed symlink" in note
+        for note in result.blockers
+    )
+
+
+def test_site_root_file_inside_the_destination_blocks_the_migration(project: Path) -> None:
+    put(project, "great-docs.yml", "module: sample\nsite_root: {files: [docs/CNAME]}\n")
+    put(project, "docs/CNAME")
+    result = analyse(Layout.make(project), Path("docs"))
+    note = next(n for n in result.blockers if "inside the destination" in n)
+    assert note.path == project / "docs/CNAME"
 
 
 def test_missing_configured_input_is_categorized(project: Path) -> None:

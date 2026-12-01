@@ -153,7 +153,6 @@ _PATH_FIELDS = (
     ("skill", "skills", "*", "file"),
     ("social_cards", "image"),
     ("authors", "*", "image"),
-    ("site_root", "files", "*"),
 )
 QUARTO_HTML_SETTINGS = (("site",), ("quarto", "format", "html"))
 """Where the configuration holds Quarto HTML settings, the first being deprecated"""

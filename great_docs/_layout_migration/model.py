@@ -53,6 +53,19 @@ class Move:
 
 
 @dataclass(frozen=True)
+class Link:
+    """A relative symlink to create at `path`, naming a file that stays where it is"""
+
+    path: Path
+    target: Path
+
+    @property
+    def text(self) -> str:
+        """The link's contents: `target` relative to the directory that holds `path`"""
+        return Path(os.path.relpath(self.target, self.path.parent)).as_posix()
+
+
+@dataclass(frozen=True)
 class Edit:
     """Proposed file bytes at the original path, before any moves"""
 
@@ -72,6 +85,7 @@ class Migration:
     fingerprints: tuple[tuple[Path, str], ...]
     blockers: tuple[Note, ...]
     follow_up: tuple[Note, ...]
+    links: tuple[Link, ...] = ()
 
 
 def fingerprint(path: Path) -> str:

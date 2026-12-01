@@ -161,7 +161,7 @@ def _count_phrase(count: int, singular: str, plural: str) -> str:
 
 
 def _print_migration(migration: Migration) -> None:
-    """Show every proposed move, file edit, needs-review item, and blocker"""
+    """Show every proposed move, symlink, file edit, needs-review item, and blocker"""
     import difflib
 
     root = migration.package_root
@@ -180,6 +180,17 @@ def _print_migration(migration: Migration) -> None:
             source = move.source.relative_to(root)
             destination = move.destination.relative_to(root)
             click.echo(f"  {source} {click.style('->', dim=True)} {destination}")
+        click.echo()
+    if migration.links:
+        click.echo(
+            click.style(
+                _count_phrase(len(migration.links), "Symlink to Create", "Symlinks to Create"),
+                bold=True,
+            )
+        )
+        for link in migration.links:
+            path = link.path.relative_to(root)
+            click.echo(f"  {path} {click.style('->', dim=True)} {link.text}")
         click.echo()
     if migration.edits:
         click.echo(
@@ -442,7 +453,7 @@ def migrate_layout(
         _print_migration(migration)
         if migration.blockers:
             raise click.ClickException("Migration has blocking conflicts.")
-        if not migration.moves and not migration.edits:
+        if not migration.moves and not migration.edits and not migration.links:
             click.echo("No migration is needed.")
             return
         if dry_run:
