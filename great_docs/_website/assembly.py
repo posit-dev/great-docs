@@ -207,4 +207,4 @@ def assemble(
     if config.has_versions:
         version_selector.register(quarto_config, config)
 
-    quarto_defaults.register_site_includes(quarto_config, config)
+    quarto_defaults.register_site_includes(quarto_config, config, layout)

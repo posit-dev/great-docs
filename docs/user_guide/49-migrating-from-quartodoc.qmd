@@ -271,8 +271,9 @@ the `repo-actions`, only `issue` works. See
 
 ## Themes
 
-Your `format: html:` block copies unchanged into `great-docs.yml`, under `quarto`. Great Docs copies
-each `css` file from its path relative to `great-docs.yml`:
+Your `format: html:` block copies unchanged into `great-docs.yml`, under `quarto`. Its file paths,
+such as theme `.scss` files and `css` files, are relative to `great-docs.yml`, so they keep working
+when it sits where `_quarto.yml` was:
 
 ```{.yaml filename="docs/great-docs.yml"}
 quarto:
