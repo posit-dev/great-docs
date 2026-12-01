@@ -2,6 +2,8 @@ import io
 import os
 import subprocess
 import sys
+import textwrap
+import warnings
 from pathlib import Path
 
 import click
@@ -2012,17 +2014,89 @@ def test_missing_documentation_source_is_categorized(project: Path) -> None:
     assert note.category == "Documentation Sources to Resolve"
 
 
+_QUARTO_HTML_FILES = ("custom.scss", "head.html", "foot.html", "title-block.html", "code.theme")
+
+
+@pytest.mark.parametrize("section", [("site",), ("quarto", "format", "html")])
 @pytest.mark.parametrize(
-    ("settings", "option"),
+    ("highlight_style", "rebased_style"), [("github", "github"), ("code.theme", "../code.theme")]
+)
+def test_quarto_html_file_paths_follow_the_configuration(
+    project: Path, section: tuple[str, ...], highlight_style: str, rebased_style: str
+) -> None:
+    from great_docs._layout_migration import apply
+    from great_docs._website import quarto_defaults
+
+    settings = (
+        "theme:\n  light: [cosmo, custom.scss]\n"
+        "include-in-header:\n  - head.html\n  - file: foot.html\n  - text: head.html\n"
+        "template-partials: [title-block.html]\n"
+        f"highlight-style: {highlight_style}\n"
+    )
+    keys = "".join(f"{'  ' * depth}{key}:\n" for depth, key in enumerate(section))
+    put(
+        project,
+        "great-docs.yml",
+        "module: sample\n" + keys + textwrap.indent(settings, "  " * len(section)),
+    )
+    for name in _QUARTO_HTML_FILES:
+        put(project, name)
+    migration = analyse(Layout.make(project), Path("docs"))
+    assert not migration.blockers
+    assert not any("Quarto path option" in note for note in migration.follow_up)
+    apply(migration)
+
+    html = read_yaml(project / "docs/great-docs.yml")
+    for key in section:
+        html = html[key]
+    assert html == {
+        "theme": {"light": ["cosmo", "../custom.scss"]},
+        "include-in-header": ["../head.html", {"file": "../foot.html"}, {"text": "head.html"}],
+        "template-partials": ["../title-block.html"],
+        "highlight-style": rebased_style,
+    }
+    # The build must reach each file from its own project directory.
+    layout = Layout.make(project)
+    quarto_config = {"project": {"type": "website"}, "format": {"html": {}}}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        config = Config(layout.source_dir)
+    quarto_defaults.register_site(quarto_config, config, layout, report=print)
+    reached = {
+        (layout.build_dir / value).resolve()
+        for _, value in quarto_defaults.file_settings(quarto_config["format"]["html"])
+        if Path(value).name in _QUARTO_HTML_FILES
+    }
+    names = _QUARTO_HTML_FILES if highlight_style == "code.theme" else _QUARTO_HTML_FILES[:-1]
+    assert reached == {project / name for name in names}
+
+
+@pytest.mark.parametrize("prefix", ["site", "quarto.format.html"])
+@pytest.mark.parametrize(
+    ("setting", "note"),
     [
-        ("site: {theme: styles/custom.scss}\n", "site.theme"),
-        ("quarto: {format: {html: {theme: styles/custom.scss}}}\n", "quarto.format.html.theme"),
+        (
+            "theme: [cosmo, styles/missing.scss]",
+            "Review Quarto path option {prefix}.theme.1: styles/missing.scss names no file "
+            "relative to the configuration and is left as written",
+        ),
+        (
+            "csl: styles/apa.csl",
+            "Review unsupported Quarto path option {prefix}.csl: styles/apa.csl",
+        ),
     ],
 )
-def test_quarto_html_path_options_need_review(project: Path, settings: str, option: str) -> None:
-    put(project, "great-docs.yml", settings)
+def test_quarto_html_paths_the_migration_cannot_rebase_need_review(
+    project: Path, prefix: str, setting: str, note: str
+) -> None:
+    keys = prefix.split(".")
+    put(
+        project,
+        "great-docs.yml",
+        "".join(f"{key}: {{" for key in keys) + setting + "}" * len(keys) + "\n",
+    )
     result = analyse(Layout.make(project), Path("docs"))
-    assert f"Review unsupported Quarto path option {option}: styles/custom.scss" in result.follow_up
+    assert note.format(prefix=prefix) in result.follow_up
 
 
 def test_missing_configured_input_is_categorized(project: Path) -> None:

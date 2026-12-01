@@ -16,10 +16,11 @@ from great_docs._project import manifest as _manifest
 from great_docs._project.layout import CONVENTIONAL_DOC_DIRS, Layout
 from great_docs._project.manifest import ManifestError
 from great_docs._project.model import package_name
-from great_docs._website import branding
+from great_docs._website import branding, quarto_defaults
 from great_docs._yaml import YamlMapping, YamlValue
 
 from .content import (
+    QUARTO_HTML_SETTINGS,
     ConfigMapping,
     ConfigPath,
     ContentDirectory,
@@ -1042,7 +1043,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     # place absolutely, or because an executable script path (`pre_render`) references
     # them and a directory-level move wouldn't safely update that reference.
     never_fold_in: set[Path] = set()
-    for option, value in config_paths(amended):
+    for option, value in config_paths(amended, root):
         try:
             source = local_path(value, root)
             if source is None:
@@ -1511,22 +1512,39 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                     category="Configuration Paths and URLs to Resolve",
                 )
             )
-    settings_file = YamlMapping(config)
-    html_settings = [
-        ("site", settings_file.mapping("site")),
-        ("quarto.format.html", settings_file.mapping("quarto").mapping("format").mapping("html")),
-    ]
-    for prefix, settings in html_settings:
+    for prefix in QUARTO_HTML_SETTINGS:
+        settings = YamlMapping(config)
+        for key in prefix:
+            settings = settings.mapping(key)
         for name, value in settings.data.items():
             if (
                 name != "css"
+                and name not in quarto_defaults.PATH_KEYS
                 and isinstance(value, str)
                 and re.search(r"[/\\]|\.(?:html|qmd|css|js|png|svg)$", value)
                 and local_path(value, root) is not None
             ):
                 follow_up.append(
                     Note(
-                        f"Review unsupported Quarto path option {prefix}.{name}: {value}",
+                        f"Review unsupported Quarto path option {'.'.join(prefix)}.{name}: {value}",
+                        category="Configuration Paths and URLs to Resolve",
+                    )
+                )
+        # A value that looks like a path but names no file beside the configuration
+        # is left as written by both the migration and the build, so it may have
+        # been written for the old build directory.
+        for path, value in quarto_defaults.file_settings(settings.data):
+            if (
+                (re.search(r"[/\\]", value) or Path(value).suffix)
+                and local_path(value, root) is not None
+                and not Path(value).is_absolute()
+                and quarto_defaults.named_file(value, root) is None
+            ):
+                option = ".".join(map(str, (*prefix, *path)))
+                follow_up.append(
+                    Note(
+                        f"Review Quarto path option {option}: {value} names no file "
+                        "relative to the configuration and is left as written",
                         category="Configuration Paths and URLs to Resolve",
                     )
                 )

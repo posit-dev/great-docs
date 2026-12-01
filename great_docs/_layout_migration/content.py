@@ -19,6 +19,7 @@ from yaml12 import read_yaml
 
 from great_docs._content.naming import strip_numeric_prefix
 from great_docs._source_refs import fenced_code_spans, inline_code_spans, source_reference_spans
+from great_docs._website import quarto_defaults
 from great_docs._yaml import YamlScalar, YamlValue
 
 from .model import (
@@ -154,6 +155,8 @@ _PATH_FIELDS = (
     ("authors", "*", "image"),
     ("site_root", "files", "*"),
 )
+QUARTO_HTML_SETTINGS = (("site",), ("quarto", "format", "html"))
+"""Where the configuration holds Quarto HTML settings, the first being deprecated"""
 
 
 def read_config(text: str) -> ConfigMapping:
@@ -169,8 +172,26 @@ def read_config(text: str) -> ConfigMapping:
     return value
 
 
-def config_paths(config: ConfigMapping) -> Iterator[tuple[ConfigPath, str]]:
-    """Yield documented source-path scalars without treating ordering entries as paths"""
+def config_paths(config: ConfigMapping, source_dir: Path) -> Iterator[tuple[ConfigPath, str]]:
+    """
+    Yield documented source-path scalars without treating ordering entries as paths
+
+    A Quarto HTML setting that holds either a name or a path counts only when it
+    names a file relative to `source_dir`, by the rule the build uses, so the
+    migration rebases exactly the values that the build reads as paths.
+
+    Parameters
+    ----------
+    config
+        The unmerged configuration.
+    source_dir
+        The directory that holds the configuration.
+
+    Returns
+    -------
+    :
+        Each path scalar's location in `config`, with its value.
+    """
 
     def descend(
         value: YamlValue, pattern: tuple[str, ...], path: ConfigPath
@@ -188,6 +209,15 @@ def config_paths(config: ConfigMapping) -> Iterator[tuple[ConfigPath, str]]:
 
     for pattern in _PATH_FIELDS:
         yield from descend(config, pattern, ())
+    for prefix in QUARTO_HTML_SETTINGS:
+        html: YamlValue = config
+        for key in prefix:
+            html = html.get(key) if isinstance(html, dict) else None
+        if not isinstance(html, dict):
+            continue
+        for path, value in quarto_defaults.file_settings(html):
+            if quarto_defaults.named_file(value, source_dir) is not None:
+                yield (*prefix, *path), value
 
 
 def local_path(value: str, source_dir: Path) -> Path | None:
@@ -310,7 +340,7 @@ def rewrite_config(
     expected = copy.deepcopy(config)
     nodes, unsafe = _nodes(text)
     replacements: list[tuple[int, int, str]] = []
-    for path, value in config_paths(config):
+    for path, value in config_paths(config, source_dir):
         if path in pinned:
             continue
         target = local_path(value, source_dir)
