@@ -7,6 +7,7 @@ from ._rendering._label import get_label
 from ._visitor import NodeTransformer, NodeVisitor, ctx_node
 from .content import Doc, MemberPage, Page, Section
 from .inventory import InventoryItem, class_targets, reference_uri
+from .reexports import is_submodule_reexport
 from .spec import claim_page_path
 
 
@@ -115,6 +116,13 @@ class _ManifestBuilder(NodeVisitor):
         if parent is not None and parent.is_class:
             aliases = (*aliases, f"{parent.name}.{obj.name}")
 
+        # Only the top-level package's re-exports outrank other claims, as with
+        # the package-level names a reference laid out by module publishes, so
+        # both layouts resolve a short name alike.
+        package_reexport = (
+            parent is not None and parent.parent is None and is_submodule_reexport(parent, obj)
+        )
+
         self.items.append(
             InventoryItem(
                 name=name_path,
@@ -122,6 +130,7 @@ class _ManifestBuilder(NodeVisitor):
                 uri=uri,
                 dispname=None,
                 aliases=aliases,
+                package_reexport=package_reexport,
             )
         )
 

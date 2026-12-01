@@ -50,6 +50,16 @@ class AliasClaims:
     claims the same spelling as a short name.
     """
 
+    reexported: tuple[tuple[str, str], ...] = ()
+    """
+    A `(short name, full name)` pair for each name the package re-exports from a submodule
+
+    A package-level name is the one readers import, so this claim outranks
+    every claim in `claimed` on the same short name, such as a method's claim
+    on its bare name. A name the package's `__init__` defines makes no such
+    claim.
+    """
+
     @classmethod
     def make(cls, items: Iterable[InventoryItem]) -> AliasClaims:
         """
@@ -70,6 +80,9 @@ class AliasClaims:
         return cls(
             claimed=tuple((alias, item.name) for item in items for alias in item.aliases),
             published=frozenset(item.name for item in items),
+            reexported=tuple(
+                (item.name.rpartition(".")[2], item.name) for item in items if item.package_reexport
+            ),
         )
 
 
@@ -80,7 +93,9 @@ def resolve_aliases(claims: AliasClaims) -> AliasResolution:
     A name claimed by two objects is ambiguous, so it is dropped rather than
     resolved to whichever object happens to sort first. A name that is already
     a real name the project publishes is skipped without being reported,
-    because the real name resolves it.
+    because the real name resolves it. A name the package re-exports from a
+    submodule outranks the other claims on it, so `findinds` resolves to
+    `mypkg.findinds` even when a method also claims `findinds`.
 
     Only this project's own names arbitrate. An external project publishing the
     same spelling does not take a local short name; the local claim outranks it
@@ -96,8 +111,10 @@ def resolve_aliases(claims: AliasClaims) -> AliasResolution:
     :
         The aliases that resolve, and the ambiguous ones with their claimants.
     """
+    reexported = {alias for alias, _ in claims.reexported}
+    contending = [pair for pair in claims.claimed if pair[0] not in reexported]
     claimants: dict[str, set[str]] = {}
-    for alias, target in claims.claimed:
+    for alias, target in (*claims.reexported, *contending):
         if alias in claims.published:
             continue
         claimants.setdefault(alias, set()).add(target)

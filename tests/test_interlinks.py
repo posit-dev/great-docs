@@ -27,6 +27,7 @@ class _Item:
     def __init__(self, alias: str, name: str) -> None:
         self.name = name
         self.aliases = (alias,)
+        self.package_reexport = False
 
 
 def _item(alias: str, name: str) -> _Item:
