@@ -461,8 +461,8 @@ repo_style: widget
 repo_style: icon
 ```
 
-Keep existing `github_style` settings as a legacy input if needed. An explicit
-`repo_style` wins when both settings appear. GitLab counts are fetched during the build;
+An existing `github_style` setting still works as a deprecated spelling of `repo_style`, which
+wins when both settings appear. `great-docs lint --fix` renames it. GitLab counts are fetched during the build;
 the browser receives only navigation destinations and available counts. Unknown counts
 stay hidden. GitHub retains its anonymous browser fallback for missing public counts.
 
@@ -923,7 +923,9 @@ Great Docs owns the rest of `_quarto.yml`, so `quarto` accepts only `format.html
 
 Earlier versions took these settings under a top-level `site` key. `site` still works as a
 deprecated spelling of `quarto.format.html`: the build warns and `great-docs lint` reports it.
-When both are set, they merge key by key and `quarto.format.html` wins.
+When both are set, they merge key by key and `quarto.format.html` wins. Run
+`great-docs lint --fix` to move `site` under `quarto.format.html` (see
+[Docs Linting](linting.qmd#fixing-issues)).
 
 ## Navigation and Footer
 

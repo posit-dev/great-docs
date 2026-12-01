@@ -81,7 +81,13 @@ Finds keys in `great-docs.yml` that are spelled the old way or no longer read.
 |---------|----------|-------------|
 | `config-key` | Warning | `site` is set; it still works, but the key is `quarto.format.html` |
 | `config-key` | Warning | `site.language` is set; it still works, but the key is `quarto.format.html.lang` |
+| `config-key` | Warning | `site.show_dates`, `site.show_author` or `site.show_security` is set; it still works, but the key is top-level |
+| `config-key` | Warning | `github_style` is set; it still works, but the key is `repo_style` |
+| `config-key` | Warning | `inline_methods` is set; it still works, but the key is `members_on_same_page` or `max_members_on_same_page` |
 | `config-key` | Warning | A top-level `language` is set; it is ignored, so use `quarto.format.html.lang` |
+
+`great-docs lint --fix` rewrites every one of these except the top-level `language` (see
+[Fixing Issues](#fixing-issues)).
 
 ### Missing Docstrings
 
@@ -275,6 +281,58 @@ Available check names:
 | `front-matter` | Great Docs front matter keys set to a value of the wrong type |
 
 When no `--check` flags are given, every category runs.
+
+## Fixing Issues
+
+`--fix` rewrites the findings that have a safe rewrite, then reports the ones that remain:
+
+```{.bash filename="Terminal"}
+great-docs lint --fix
+```
+
+Today these are the deprecated key spellings in `great-docs.yml`. `--fix` edits the file in place
+and lists each change it made. It has no preview, so commit or copy the file first if you want to
+compare. For example, this configuration:
+
+```{.yaml filename="docs/great-docs.yml"}
+github_style: icon
+# Site settings
+site:
+  theme: flatly  # Quarto theme
+  language: fr
+  show_dates: true
+```
+
+becomes:
+
+```{.yaml filename="docs/great-docs.yml"}
+repo_style: icon
+show_dates: true
+# Site settings
+quarto:
+  format:
+    html:
+      theme: flatly  # Quarto theme
+      lang: fr
+```
+
+A rewrite is safe when the new file builds exactly as the old one did. Comments and layout outside
+the moved keys stay as written, and comments inside a moved block move with it. Where the current
+key is already set, it wins when the configuration loads, so `--fix` removes the deprecated one: a
+`site` setting that `quarto.format.html` also sets is removed, and the change says so.
+
+`--fix` leaves a finding reported when it cannot rewrite it safely, for example:
+
+- a top-level `language` string, which the build ignores, because moving it to
+  `quarto.format.html.lang` would change the site's language
+- an `inline_methods` value that is neither `true`, `false` nor a whole number of zero or more
+- `site` when `quarto` is null or written on one line, which cannot take `format.html` without
+  rewriting it
+
+Running `--fix` again changes nothing. `--fix` honours `--check`: it rewrites only findings of the
+selected checks, so `--check docstrings --fix` leaves `great-docs.yml` alone. With `--json`, the
+report has a `fixed` list of the changes, in the same shape as `issues`; it appears only with
+`--fix`.
 
 ## JSON Output
 
