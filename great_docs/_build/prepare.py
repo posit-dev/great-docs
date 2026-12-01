@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .._content import marimo, publish
+from .._content import marimo, publish, shortcodes
 from .._content import user_guide as authored_guide
 from .._reference import sections as reference_sections
 from .._website import page_dates, quarto_yml, scripts
@@ -130,6 +130,11 @@ def build_directory(
             _ = publish.copy_asset(layout, css_src, build_dir / css_src.name)
         else:
             print(f"Warning: CSS file not found: {css_path}")
+
+    # Page descriptions written before rendering read `{{< var >}}` values from this copy.
+    variables = layout.source_dir / shortcodes.VARIABLES_FILE
+    if variables.is_file():
+        _ = shutil.copy2(variables, build_dir / shortcodes.VARIABLES_FILE)
 
     _ = shutil.copy2(_ASSETS / "great-docs.scss", build_dir / "great-docs.scss")
 

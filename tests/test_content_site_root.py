@@ -7,7 +7,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from yaml12 import read_yaml
 
 from great_docs import GreatDocs
 from great_docs._build import content, finish
@@ -326,7 +325,7 @@ def test_replacing_a_switchable_project_page_warns_with_its_switch(tmp_path: Pat
 # ---------------------------------------------------------------------------
 
 
-def test_listed_files_and_variables_are_copied_and_published_as_resources(tmp_path: Path):
+def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
     docs = _docs_project(
         tmp_path,
         "site_root:\n  files: [CNAME, api.json, 'data/*.csv', raw.md]\n",
@@ -335,7 +334,6 @@ def test_listed_files_and_variables_are_copied_and_published_as_resources(tmp_pa
             "data/a.csv": "1\n",
             "data/b.csv": "2\n",
             "raw.md": "# Raw\n",
-            "_variables.yml": "version: 1.2\n",
         },
     )
     run = make_run(docs, quarto_config={"project": {"type": "website"}})
@@ -345,7 +343,6 @@ def test_listed_files_and_variables_are_copied_and_published_as_resources(tmp_pa
     build = docs.layout.build_dir
     assert (build / "CNAME").read_text() == "docs.example.com\n"
     assert (build / "data" / "b.csv").is_file()
-    assert read_yaml(build / "_variables.yml") == {"version": 1.2}
     project = run.quarto_config["project"]
     # `api.json` matches no file, so the name stays for a pre-render script to write
     assert project["resources"] == ["CNAME", "api.json", "data/a.csv", "data/b.csv", "raw.md"]

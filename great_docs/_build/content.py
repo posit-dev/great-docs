@@ -643,7 +643,7 @@ def site_root_pages(
 
 def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
     """
-    Copy `_variables.yml` and the files `site_root.files` lists into the build
+    Copy the files `site_root.files` lists into the build
 
     List each file in `project.resources`, where Quarto publishes it unchanged. An entry
     that matches no file is listed as written, so a `pre_render` script can write it.
@@ -668,10 +668,6 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
         If a listed file would replace a different file the build already wrote, or an
         entry names a directory.
     """
-    variables = layout.source_dir / site_root.VARIABLES_FILE
-    if variables.is_file():
-        _ = shutil.copy2(variables, layout.build_dir / site_root.VARIABLES_FILE)
-
     files = site_root.select_files(config, layout)
     for path in files.copies:
         try:
@@ -682,7 +678,7 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
                 "different file there. Remove it from the list or rename the file"
             ) from error
     if not files.resources:
-        return f"Copied {site_root.VARIABLES_FILE}" if variables.is_file() else Skipped("no files")
+        return Skipped("no files")
     quarto_yml.apply(
         run.quarto_config,
         Contribution(

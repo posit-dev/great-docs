@@ -119,6 +119,23 @@ def test_cards_match_the_title_and_description(tmp_path: Path):
     }
 
 
+def test_descriptions_and_cards_show_shortcode_values(tmp_path: Path):
+    _write(tmp_path, "_variables.yml", "version: 2.0.1\n")
+    page = _write(
+        tmp_path,
+        "page.qmd",
+        "---\ntitle: Intro\n---\n\n{{< meta title >}} covers version {{< var version >}}"
+        " and {{< kbd Ctrl-C >}} keys.\n",
+    )
+
+    write_to_pages(tmp_path, SITE, write_config(tmp_path), "Site default")
+
+    expected = "Intro covers version 2.0.1 and keys."
+    front_matter = _front_matter(page)
+    assert front_matter["description-meta"] == expected
+    assert front_matter["open-graph"]["description"] == expected
+
+
 def test_cards_without_seo(tmp_path: Path):
     """
     Keep Quarto's matching card and page titles when SEO is disabled

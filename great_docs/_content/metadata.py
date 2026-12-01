@@ -7,7 +7,8 @@ or from its `description` when `description-meta` is unset. A site-wide
 each page gets its own. Reference pages and the homepage take theirs from the
 docstring or README they are written from. Every other page gets one before
 rendering: its first paragraph when the page opens with one, otherwise the
-site's default description.
+site's default description. The paragraph shows the values of its `var` and
+`meta` shortcodes, as the rendered page does.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from multimark import Node, NodeType, parse
+
+from .shortcodes import Shortcodes
 
 if TYPE_CHECKING:
     from .._yaml import YamlMapping
@@ -51,7 +54,10 @@ _CITATIONS = re.compile(
     rf"|(?P<bracketed>\s*\[[^\[\]]*(?<![\w\\/]){_CITATION_KEY}[^\[\]]*\](?![(\[{{]))"
     rf"|(?P<in_text>(?<![\w\\/]){_CITATION_KEY})"
 )
-_MARKDOWN_SPECIAL = re.compile(r"([\\`*_\[\]$@~^]|&(?=[#\w]+;))")
+# Quarto runs shortcodes in metadata too, so a literal shortcode is written in its escaped form.
+_MARKDOWN_SPECIAL = re.compile(r"\{\{<(?P<shortcode>.*?)>\}\}|([\\`*_\[\]$@~^]|&(?=[#\w]+;))")
+# Quarto shows an escaped shortcode as written, angle brackets included
+_ANGLE_BRACKETS = re.compile(r"\{\{\{<(?P<shortcode>.*?)>\}\}\}|[<>]")
 
 _HEADING = re.compile(r"#{1,6}(\s|$)")
 _SETEXT_UNDERLINE = re.compile(r"(=+|-+)\s*")
@@ -82,7 +88,9 @@ def plain_text(markdown: str) -> str | None:
     Keep the visible text of links, spans and code, using the short name for
     interlinks marked with `~`. Omit images and bracketed citations. Remove
     literal angle brackets because Quarto emits them directly in the meta
-    tag. Truncate the result to `MAX_LENGTH` characters at a word boundary.
+    tag, except in an escaped shortcode, which becomes the literal
+    `{{< ... >}}` it renders as. Truncate the result to `MAX_LENGTH`
+    characters at a word boundary.
 
     Parameters
     ----------
@@ -119,7 +127,10 @@ def plain_text(markdown: str) -> str | None:
             paragraph.append_child(image)
 
     text = document.render_plaintext()
-    text = " ".join(text.replace("<", "").replace(">", "").split())
+    text = _ANGLE_BRACKETS.sub(
+        lambda m: "" if m["shortcode"] is None else f"{{{{<{m['shortcode']}>}}}}", text
+    )
+    text = " ".join(text.split())
     if len(text) > MAX_LENGTH:
         text = text[: MAX_LENGTH - 3].rsplit(" ", 1)[0] + "..."
     return text or None
@@ -129,8 +140,9 @@ def as_metadata(text: str) -> str:
     """
     Escape plain text for a `description-meta` value
 
-    Quarto parses metadata values as Markdown. Escape characters that could
-    start formatting, math, a citation or an HTML entity inside the tag.
+    Quarto parses metadata values as Markdown and runs their shortcodes.
+    Escape characters that could start formatting, math, a citation or an HTML
+    entity inside the tag, and write a literal shortcode in its escaped form.
 
     Parameters
     ----------
@@ -142,7 +154,10 @@ def as_metadata(text: str) -> str:
     :
         Markdown that Quarto renders back to `text`.
     """
-    return _MARKDOWN_SPECIAL.sub(r"\\\1", text)
+    return _MARKDOWN_SPECIAL.sub(
+        lambda m: f"\\{m[2]}" if m["shortcode"] is None else f"{{{{{{<{m['shortcode']}>}}}}}}",
+        text,
+    )
 
 
 def metadata_value(markdown: str | None) -> str | None:
@@ -163,7 +178,9 @@ def metadata_value(markdown: str | None) -> str | None:
     return as_metadata(text) if text else None
 
 
-def first_paragraph(body: str, *, citations: bool = False) -> FirstParagraph:
+def first_paragraph(
+    body: str, *, citations: bool = False, shortcodes: Shortcodes | None = None
+) -> FirstParagraph:
     """
     Find the paragraph a page opens with
 
@@ -182,12 +199,16 @@ def first_paragraph(body: str, *, citations: bool = False) -> FirstParagraph:
         Whether Quarto resolves `@key` as a citation on the page, as
         `resolves_citations` reports. Without a bibliography, Quarto shows
         `@key` as written.
+    shortcodes
+        The values of `var` and `meta` shortcodes on the page. Without them,
+        the paragraph drops every shortcode that is not escaped.
 
     Returns
     -------
     :
         The paragraph's plain text, or the reason for falling back.
     """
+    shortcodes = shortcodes or Shortcodes()
     lines = body.splitlines()
     i = 0
     while i < len(lines):
@@ -208,9 +229,9 @@ def first_paragraph(body: str, *, citations: bool = False) -> FirstParagraph:
         if len(block) == 2 and _SETEXT_UNDERLINE.fullmatch(block[1].strip()):
             continue
 
-        if reason := _non_paragraph(block[0]):
+        if reason := _non_paragraph(block[0], shortcodes):
             return FirstParagraph(fallback=f"starts with {reason}")
-        paragraph = " ".join(block)
+        paragraph = shortcodes.expand(" ".join(block))
         if citations and any(m.group("in_text") for m in _CITATIONS.finditer(paragraph)):
             return FirstParagraph(
                 fallback="opens with a paragraph that cites a reference in its text"
@@ -223,14 +244,19 @@ def first_paragraph(body: str, *, citations: bool = False) -> FirstParagraph:
     return FirstParagraph(fallback="has no content")
 
 
-def _non_paragraph(line: str) -> str | None:
+def _non_paragraph(line: str, shortcodes: Shortcodes) -> str | None:
     """
     Name the kind of block that `line` opens, unless it opens a paragraph
+
+    A line that holds only a shortcode opens a paragraph when the shortcode
+    has text, as a `var` or `meta` value does.
 
     Parameters
     ----------
     line
         The first line of a block.
+    shortcodes
+        The values of `var` and `meta` shortcodes on the page.
 
     Returns
     -------
@@ -252,7 +278,7 @@ def _non_paragraph(line: str) -> str | None:
         return "a block quote"
     if stripped.startswith("<"):
         return "an HTML block"
-    if _SHORTCODE.fullmatch(stripped):
+    if _SHORTCODE.fullmatch(stripped) and not shortcodes.expand(stripped).strip():
         return "a shortcode"
     if _LIST_ITEM.match(stripped):
         return "a list"
@@ -305,7 +331,12 @@ def resolves_citations(front_matter: YamlMapping, config: Config) -> bool:
 
 
 def page_description(
-    front_matter: YamlMapping, body: str, default: str | None, *, citations: bool = False
+    front_matter: YamlMapping,
+    body: str,
+    default: str | None,
+    *,
+    citations: bool = False,
+    shortcodes: Shortcodes | None = None,
 ) -> str | None:
     """
     Choose the `description-meta` value Python writes for a page
@@ -320,6 +351,8 @@ def page_description(
         The site's default description as plain text.
     citations
         Whether Quarto resolves `@key` as a citation on the page.
+    shortcodes
+        The values of `var` and `meta` shortcodes on the page.
 
     Returns
     -------
@@ -329,5 +362,5 @@ def page_description(
     """
     if any(key in front_matter for key in PAGE_KEYS):
         return None
-    text = first_paragraph(body, citations=citations).text or default
+    text = first_paragraph(body, citations=citations, shortcodes=shortcodes).text or default
     return as_metadata(text) if text else None

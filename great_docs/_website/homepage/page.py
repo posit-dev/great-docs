@@ -17,8 +17,9 @@ from yaml12 import format_yaml
 from ..._content import homepage as source
 from ..._content import metadata as text_metadata
 from ..._content import publish
+from ..._content.shortcodes import Shortcodes
 from ..._project.manifest import Manifest
-from ..._yaml import YamlValue, locate_front_matter, set_front_matter_option
+from ..._yaml import YamlMapping, YamlValue, locate_front_matter, set_front_matter_option
 from ..project_pages import community
 from . import hero, landing, margin, readme
 
@@ -230,7 +231,12 @@ def write_readme(
 
     # Read the README's opening paragraph before the page wrapper adds markup above it.
     if config.seo_enabled and not page_description:
-        opening = text_metadata.first_paragraph(body, citations=bool(config.bibliography)).text
+        shortcodes = Shortcodes.from_config(layout.build_dir, config).for_page(
+            YamlMapping({"title": title, **options})
+        )
+        opening = text_metadata.first_paragraph(
+            body, citations=bool(config.bibliography), shortcodes=shortcodes
+        ).text
         if opening:
             page_description = {"description-meta": text_metadata.as_metadata(opening)}
 
