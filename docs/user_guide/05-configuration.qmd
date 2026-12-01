@@ -915,6 +915,10 @@ some of these keys itself and manages others:
 | `tbl-colwidths`, `shift-heading-level-by` | Sets `false` and `-1` unless you set them |
 | `code-copy`, `html-table-processing`, `mermaid` | Always overrides them with its own values |
 
+File paths under `theme`, the three include keys, `syntax-definitions`, `template`,
+`template-partials` and `highlight-style` are also relative to `great-docs.yml`. Theme and style
+names such as `cosmo` or `github` stay as they are.
+
 Great Docs owns the rest of `_quarto.yml`, so `quarto` accepts only `format.html` and `website`.
 
 Earlier versions took these settings under a top-level `site` key. `site` still works as a

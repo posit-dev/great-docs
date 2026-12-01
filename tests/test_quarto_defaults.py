@@ -137,6 +137,76 @@ class TestRegisterSite:
             _register_site(tmp_path, "include_in_header:\n  - file: missing.html\n")
 
 
+class TestConfigRelativePaths:
+    """File paths in `quarto.format.html` that name files relative to `great-docs.yml`"""
+
+    SETTINGS = """\
+quarto:
+  format:
+    html:
+      theme:
+        light: [cosmo, assets/light.scss]
+        dark: [darkly, assets/missing.scss]
+      include-in-header: assets/head.html
+      include-after-body:
+        - file: assets/foot.html
+        - text: assets/foot.html
+      syntax-definitions: assets/lang.xml
+      template-partials: [assets/title-block.html]
+"""
+
+    @staticmethod
+    def _write_assets(source_dir: Path) -> None:
+        assets = source_dir / "assets"
+        assets.mkdir(parents=True)
+        for name in ("light.scss", "head.html", "foot.html", "lang.xml", "title-block.html"):
+            _ = (assets / name).write_text("", encoding="utf-8")
+
+    def test_existing_files_are_reached_from_the_build_directory(self, tmp_path: Path):
+        self._write_assets(tmp_path)
+        quarto_config, _ = _register_site(tmp_path, self.SETTINGS)
+        html = quarto_config["format"]["html"]
+        assert html["theme"] == {
+            "light": ["cosmo", "great-docs.scss", "../assets/light.scss"],
+            "dark": ["darkly", "great-docs.scss", "assets/missing.scss"],
+        }
+        assert html["include-in-header"] == ["../assets/head.html"]
+        assert html["include-after-body"] == [
+            {"file": "../assets/foot.html"},
+            {"text": "assets/foot.html"},
+        ]
+        assert html["syntax-definitions"] == ["../assets/lang.xml", "pythonsignature.xml"]
+        assert html["template-partials"] == ["../assets/title-block.html"]
+
+    def test_paths_follow_the_build_directory_depth(self, tmp_path: Path):
+        _ = (tmp_path / "pyproject.toml").write_text("", encoding="utf-8")
+        docs = tmp_path / "docs"
+        docs.mkdir()
+        self._write_assets(docs)
+        config = write_config(
+            docs, "quarto:\n  format:\n    html:\n      theme: assets/light.scss\n"
+        )
+        quarto_config = _initial()
+        quarto_defaults.register_site(quarto_config, config, Layout.make(docs), report=print)
+        assert quarto_config["format"]["html"]["theme"] == [
+            "great-docs.scss",
+            "../../assets/light.scss",
+        ]
+
+    def test_rebased_includes_keep_their_place_after_the_builds(self, tmp_path: Path):
+        self._write_assets(tmp_path)
+        config = write_config(tmp_path, self.SETTINGS)
+        layout = Layout.make(tmp_path)
+        quarto_config = _initial()
+        quarto_defaults.register_site(quarto_config, config, layout, report=print)
+        quarto_config["format"]["html"]["include-in-header"].append("great-docs-head.html")
+        quarto_defaults.register_site_includes(quarto_config, config, layout)
+        assert quarto_config["format"]["html"]["include-in-header"] == [
+            "great-docs-head.html",
+            "../assets/head.html",
+        ]
+
+
 class TestRegisterExtensions:
     def test_filters_run_in_order_and_inventory_is_published(self):
         quarto_config: dict[str, Any] = {"project": {"resources": "data.csv"}}
@@ -171,7 +241,7 @@ class TestUserIncludes:
         quarto_config["format"]["html"]["include-in-header"].append(
             {"text": "<style>great-docs</style>"}
         )
-        quarto_defaults.register_site_includes(quarto_config, config)
+        quarto_defaults.register_site_includes(quarto_config, config, layout)
 
         html = quarto_config["format"]["html"]
         assert html["include-after-body"] == [data, reader, "<script>mine()</script>"]

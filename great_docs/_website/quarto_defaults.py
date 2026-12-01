@@ -13,8 +13,10 @@ Great Docs' globals, and user styles can override Great Docs' styles.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlsplit
 
 from .._content import publish
 from .._interlinks.sphinx_inventory import INVENTORY_FILENAME
@@ -31,6 +33,19 @@ _FILTERS = ("output-title", "details", "gd-lightbox", "interlinks")
 
 _INCLUDES = ("include-in-header", "include-before-body", "include-after-body")
 """`format.html` keys whose user entries join the build's entries"""
+
+_PATH_KEYS = (
+    "theme",
+    *_INCLUDES,
+    "syntax-definitions",
+    "template",
+    "template-partials",
+    "highlight-style",
+)
+"""`format.html` keys whose values can name files"""
+
+_PATH_ENTRY_KEYS = ("file", "light", "dark")
+"""Keys of mapping entries, under `_PATH_KEYS`, whose values can name files"""
 
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
@@ -84,7 +99,8 @@ def register_site(
     Merge `quarto.format.html` into `format.html` and add Great Docs' HTML defaults
 
     The user's mapping overrides `format.html` key by key, except that its
-    include entries are appended to the existing include lists.
+    include entries are appended to the existing include lists. Its file paths
+    are relative to `great-docs.yml`.
 
     Great Docs disables Quarto's code-copy button and lightbox in favour of
     its own scripts, and HTML table processing to preserve styled tables.
@@ -119,12 +135,12 @@ def register_site(
     FileNotFoundError
         If a header include file does not exist.
     """
-    user_html = config.quarto_html
+    user_html = _user_settings(config, layout)
     settings = {key: value for key, value in user_html.items() if key not in _INCLUDES}
     formats = cast("dict[str, Any]", quarto_config["format"])
     html = Config._merge(formats["html"], settings)  # pyright: ignore[reportPrivateUsage]
     formats["html"] = html
-    for key, user_entries in _user_includes(config).items():
+    for key, user_entries in _user_includes(user_html).items():
         entries = quarto_yml.entries(html, key)
         for entry in user_entries:
             if entry not in entries:
@@ -211,7 +227,7 @@ def register_extensions(quarto_config: dict[str, Any]) -> None:
     quarto_yml.add_resources(quarto_config, [INVENTORY_FILENAME])
 
 
-def register_site_includes(quarto_config: dict[str, Any], config: Config) -> None:
+def register_site_includes(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
     """
     Place the user's include entries after the build's entries
 
@@ -225,35 +241,109 @@ def register_site_includes(quarto_config: dict[str, Any], config: Config) -> Non
         `format.html` mapping.
     config
         Project configuration.
+    layout
+        The project's directories.
 
     Returns
     -------
     :
     """
     html = cast("dict[str, Any]", quarto_config["format"]["html"])
-    for key, user_entries in _user_includes(config).items():
+    for key, user_entries in _user_includes(_user_settings(config, layout)).items():
         entries = quarto_yml.entries(html, key)
         entries[:] = [entry for entry in entries if entry not in user_entries] + user_entries
 
 
-def _user_includes(config: Config) -> dict[str, list[Any]]:
+def _user_settings(config: Config, layout: Layout) -> dict[str, Any]:
     """
-    Return the non-null include settings from `quarto.format.html` as lists
+    Return `quarto.format.html` with its file paths written for the build directory
+
+    Quarto resolves these paths from the directory that holds `_quarto.yml`, and
+    the user writes them relative to `great-docs.yml`. A relative path that names
+    a file is rewritten to reach that file from the rendered build directory.
+    Theme names, URLs, absolute paths and paths to missing files are left as
+    written, so paths written for the build directory keep working.
 
     Parameters
     ----------
     config
         Project configuration.
+    layout
+        The project's directories.
 
     Returns
     -------
     :
-        Each include key with a non-null value in `quarto.format.html`, mapped to a list of
+        A copy of `quarto.format.html` with the file paths of `theme`, the include
+        keys, `syntax-definitions`, `template`, `template-partials` and
+        `highlight-style` rewritten.
+    """
+    project_dir = layout.rendered_path(layout.build_dir / "_quarto.yml").parent
+
+    def rebase(value: Any) -> Any:
+        if isinstance(value, str):
+            return _rebased_path(value, layout.source_dir, project_dir)
+        if isinstance(value, list):
+            return [rebase(entry) for entry in cast("list[Any]", value)]
+        if isinstance(value, dict):
+            entries = cast("dict[str, Any]", value).items()
+            return {
+                key: rebase(entry) if key in _PATH_ENTRY_KEYS else entry for key, entry in entries
+            }
+        return value
+
+    return {
+        key: rebase(value) if key in _PATH_KEYS else value
+        for key, value in config.quarto_html.items()
+    }
+
+
+def _rebased_path(value: str, source_dir: Path, project_dir: Path) -> str:
+    """
+    Rewrite a path relative to `source_dir` to reach the same file from `project_dir`
+
+    Parameters
+    ----------
+    value
+        A setting that may name a file.
+    source_dir
+        The directory that holds `great-docs.yml`.
+    project_dir
+        The directory that holds the rendered `_quarto.yml`.
+
+    Returns
+    -------
+    :
+        The rewritten path, or `value` unchanged when it is a URL, an absolute
+        path or anything other than a path to an existing file.
+    """
+    url = urlsplit(value)
+    if url.scheme or url.netloc or Path(value).is_absolute():
+        return value
+    source = source_dir / value
+    if not source.is_file():
+        return value
+    return Path(os.path.relpath(source.resolve(), project_dir)).as_posix()
+
+
+def _user_includes(user_html: dict[str, Any]) -> dict[str, list[Any]]:
+    """
+    Return the non-null include settings from `quarto.format.html` as lists
+
+    Parameters
+    ----------
+    user_html
+        The user's `quarto.format.html` settings.
+
+    Returns
+    -------
+    :
+        Each include key with a non-null value in `user_html`, mapped to a list of
         its entries.
     """
     includes: dict[str, list[Any]] = {}
     for key in _INCLUDES:
-        value: Any = config.quarto_html.get(key)
+        value: Any = user_html.get(key)
         if value is not None:
             includes[key] = list(cast("list[Any]", value)) if isinstance(value, list) else [value]
     return includes
