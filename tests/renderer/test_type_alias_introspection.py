@@ -824,3 +824,85 @@ def test_bare_assignment_still_documents_its_value(monkeypatch, tmp_path):
 
     assert obj.canonical_path == "builtins.dict"
     assert obj.kind.value == "class"
+
+
+def test_attribute_of_a_bare_assignment_reexport_resolves_dynamically(monkeypatch, tmp_path):
+    """A class attribute reached through `W = _impl.Widget` loads from where `Widget` lives
+
+    The static model holds `W` as an attribute with no members, so the attribute can
+    only be read on the class's own definition.
+    """
+    from great_docs._apiref.introspect import get_object
+
+    root = _write_package(
+        tmp_path,
+        "gdta_bare_reexport_member",
+        {
+            "__init__.py": '''
+                """Package."""
+
+                from gdta_bare_reexport_member import _impl
+
+                W = _impl.Widget
+            ''',
+            "_impl.py": '''
+                class Widget:
+                    """A widget."""
+
+                    size: int = 1
+                    """The size."""
+            ''',
+        },
+    )
+    _install(monkeypatch, root)
+
+    obj = get_object("gdta_bare_reexport_member:W.size", dynamic=True)
+
+    assert obj.path == "gdta_bare_reexport_member.W.size"
+    assert obj.canonical_path == "gdta_bare_reexport_member._impl.Widget.size"
+    assert obj.docstring is not None
+    assert obj.docstring.value == "The size."
+
+
+def test_module_page_documents_a_reexported_builtin_class(monkeypatch, tmp_path):
+    """A module re-exporting `collections.defaultdict` keeps its whole page dynamic
+
+    `default_factory` is a member descriptor of a C type, with no source for static
+    analysis to read; failing to load it used to switch the whole reference to static
+    analysis.
+    """
+    from great_docs._apiref._settings import Settings
+    from great_docs._apiref.resolve import Resolver
+    from great_docs._apiref.spec import SpecSection
+
+    root = _write_package(
+        tmp_path,
+        "gdta_builtin_reexport",
+        {
+            "__init__.py": '''
+                """Package."""
+
+                import collections as co
+
+                __all__ = ["ddict", "add"]
+
+                ddict = co.defaultdict
+
+
+                def add(a, b):
+                    """Add two numbers."""
+                    return a + b
+            ''',
+        },
+    )
+    _install(monkeypatch, root)
+    resolver = Resolver(Settings(parser="numpy", dynamic=True, members_on_same_page=True))
+
+    [section] = resolver.resolve_sections(
+        [SpecSection(title="Module", contents=["gdta_builtin_reexport"])]
+    )
+
+    [module_doc] = section.contents[0].contents
+    members = {member.name: member for member in module_doc.members}
+    assert set(members) == {"add", "ddict"}
+    assert "default_factory" in {member.name for member in members["ddict"].members}
