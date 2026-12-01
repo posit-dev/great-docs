@@ -22,7 +22,7 @@ SPEC = {
     },
     "config": {
         "display_name": "Combo Site",
-        "site": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Contents"},
+        "quarto": {"format": {"html": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Contents"}}},
     },
     "files": {
         "gdtest_site_combo/__init__.py": '''\

@@ -1,6 +1,8 @@
 # Config variation: Non-default Quarto theme
-site:
-  theme: "cosmo"
-  toc: true
-  toc-depth: 3
-  toc-title: "Contents"
+quarto:
+  format:
+    html:
+      theme: "cosmo"
+      toc: true
+      toc-depth: 3
+      toc-title: "Contents"

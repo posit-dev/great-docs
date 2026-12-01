@@ -21,7 +21,7 @@ SPEC = {
         },
     },
     "config": {
-        "site": {"toc-title": "Contents"},
+        "quarto": {"format": {"html": {"toc-title": "Contents"}}},
     },
     "files": {
         "gdtest_toc_title/__init__.py": '''\

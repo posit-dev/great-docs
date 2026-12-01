@@ -70,8 +70,12 @@ SPEC = {
     },
     # ── great-docs.yml ────────────────────────────────────────────────
     "config": {
-        "site": {
-            "css": ["custom.css"],
+        "quarto": {
+            "format": {
+                "html": {
+                    "css": ["custom.css"],
+                }
+            }
         },
     },
     # ── Expected outcomes ─────────────────────────────────────────────
