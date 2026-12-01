@@ -79,8 +79,9 @@ Finds keys in `great-docs.yml` that are spelled the old way or no longer read.
 
 | Finding | Severity | Description |
 |---------|----------|-------------|
-| `config-key` | Warning | `site.language` is set; it still works, but the key is `site.lang` |
-| `config-key` | Warning | A top-level `language` is set; it is ignored, so use `site.lang` |
+| `config-key` | Warning | `site` is set; it still works, but the key is `quarto.format.html` |
+| `config-key` | Warning | `site.language` is set; it still works, but the key is `quarto.format.html.lang` |
+| `config-key` | Warning | A top-level `language` is set; it is ignored, so use `quarto.format.html.lang` |
 
 ### Missing Docstrings
 

@@ -638,19 +638,15 @@ See [Theming & Appearance](theming.qmd) for full details on all visual customiza
 
 ## HTML Math Renderer
 
-Great Docs forwards `site.html-math-method` to Quarto's HTML configuration. It defaults to
-KaTeX, which renders mathematical notation without a browser-side MathJax dependency:
+Great Docs sets Quarto's `html-math-method` to KaTeX, which renders mathematical notation without
+a browser-side MathJax dependency. To use MathJax instead, set the method under
+`quarto.format.html`:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  html-math-method: katex
-```
-
-To use MathJax instead, set the method explicitly:
-
-```{.yaml filename="docs/great-docs.yml"}
-site:
-  html-math-method: mathjax
+quarto:
+  format:
+    html:
+      html-math-method: mathjax
 ```
 
 Other Quarto-supported HTML math methods can also be selected with this setting. Configure it in
@@ -880,9 +876,50 @@ navbar_order:
 
 Items match their display text. Great Docs' own items (User Guide, Recipes, Reference, Changelog
 and Tags) accept either their English or translated label, so the list above works for any
-`site.lang`. `navbar_after` follows the same matching rule. Items not listed follow the listed
+`quarto.format.html.lang`. `navbar_after` follows the same matching rule. Items not listed follow the listed
 items in their original order. Use `navbar_order` to put a specific item, such as the User Guide,
 first.
+
+## Quarto HTML Settings
+
+Great Docs writes the `format.html` block of the generated `_quarto.yml`. To change it, write
+Quarto's own [HTML options](https://quarto.org/docs/reference/formats/html.html) under
+`quarto.format.html`, the same path as in `_quarto.yml`. A `format: html:` block from an existing
+Quarto project copies over unchanged:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  format:
+    html:
+      theme: cosmo
+      toc-depth: 3
+      toc-title: Contents
+      grid:
+        sidebar-width: 300px
+```
+
+Your settings merge key by key over the defaults Great Docs generates (`theme: flatly`, `toc: true`,
+`toc-depth: 2`, `html-math-method: katex` and `lang: en`), and your value wins. Great Docs reads
+some of these keys itself and manages others:
+
+| Key | What Great Docs does |
+|-----|----------------------|
+| `lang` | Translates its labels and widgets into the [site language](23-internationalization.qmd) |
+| `toc-depth` | Raises it to 3 on API reference pages, so their members appear in the table of contents |
+| `toc-title` | Defaults to "On this page" in the site language |
+| `dir` | Defaults to `rtl` for right-to-left languages |
+| `css` | Copies each file, relative to `great-docs.yml`, into the build and references it by name |
+| `theme` | Inserts its stylesheet before your first `.scss` or `.css` entry, or last if there is none |
+| `syntax-definitions` | Appends its grammar for function signatures |
+| `include-in-header`, `include-before-body`, `include-after-body` | Puts your entries after its own |
+| `tbl-colwidths`, `shift-heading-level-by` | Sets `false` and `-1` unless you set them |
+| `code-copy`, `html-table-processing`, `mermaid` | Always overrides them with its own values |
+
+Great Docs owns the rest of `_quarto.yml`, so `quarto` accepts only `format.html` and `website`.
+
+Earlier versions took these settings under a top-level `site` key. `site` still works as a
+deprecated spelling of `quarto.format.html`: the build warns and `great-docs lint` reports it.
+When both are set, they merge key by key and `quarto.format.html` wins.
 
 ## Navigation and Footer
 
@@ -959,8 +996,8 @@ A link can name an authored page by its source path, relative to `great-docs.yml
 `user_guide/01-overview.qmd`, or by its published path, as `user-guide/overview.qmd`, with or
 without a `#fragment`. Generated pages, such as the API reference, have only published paths:
 `reference/index.qmd`, for example. Of Quarto's `repo-actions`, only `issue` works: the `edit`
-and `source` actions don't link to your source files. Only the `website` block is merged. Put
-`format.html` settings under `site`.
+and `source` actions don't link to your source files. Put `format.html` settings under
+`quarto.format.html` ([Quarto HTML Settings](#quarto-html-settings)).
 
 ## Breadcrumbs
 
@@ -1196,8 +1233,7 @@ sense of content freshness.
 ### Enabling Page Metadata
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  show_dates: true
+show_dates: true
 ```
 
 When enabled, pages display timestamps in a compact horizontal format:
@@ -1302,10 +1338,9 @@ The timestamp records the site's last build.
 ### Configuration Options
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  show_dates: true       # Enable/disable page metadata (default: false)
-  show_author: true      # Show author attribution when enabled (default: true)
-  show_security: true    # Show security policy page from SECURITY.md (default: true)
+show_dates: true       # Enable/disable page metadata (default: false)
+show_author: true      # Show author attribution when enabled (default: true)
+show_security: true    # Show security policy page from SECURITY.md (default: true)
 ```
 
 ### Author Attribution
@@ -1381,10 +1416,9 @@ sidebar_filter:
   enabled: true
   min_items: 15
 
-# Site Settings
-site:
-  show_dates: true       # Show page timestamps
-  show_author: true      # Show author avatars
+# Page Metadata
+show_dates: true         # Show page timestamps
+show_author: true        # Show author avatars
 
 # Markdown Pages
 markdown_pages: true

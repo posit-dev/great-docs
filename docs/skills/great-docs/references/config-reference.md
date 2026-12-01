@@ -89,7 +89,7 @@ Logo auto-detection looks for `assets/logo.svg`, `assets/logo-dark.svg`, etc.
 | `authors`           | `list[dict]`    | `[]`            | Author metadata: `{name, affiliation, github, orcid}`                               |
 | `funding`           | `dict`          | none            | Funding/copyright: `{funder: "...", award: "..."}`                                  |
 | `include_in_header` | `list[str]`     | `[]`            | Custom HTML/CSS/JS includes                                                         |
-| `site`              | `dict`          | Quarto defaults | Quarto theme, TOC, grid settings                                                    |
+| `quarto`            | `dict`          | Quarto defaults | `format.html` (theme, TOC, grid) and `website` settings merged into `_quarto.yml`   |
 | `jupyter`           | `str`           | `"python3"`     | Jupyter kernel for executable code cells                                            |
 
 ## Example: minimal config

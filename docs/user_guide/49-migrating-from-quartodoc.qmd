@@ -56,7 +56,7 @@ Each row names a key in `_quarto.yml` and the `great-docs.yml` key that replaces
 | `interlinks.aliases` for another project | `aliases` on that project's entry in `interlinks.sources` |
 | `interlinks.aliases` for your own package | `interlinks.aliases` |
 | `interlinks.fast`, `interlinks.autolink`, `filters: [interlinks]` | Delete them. Great Docs links references and inline code itself. |
-| `format.html` (`theme`, `css`, `toc`, `highlight-style`, ...) | `site` |
+| `format.html` (`theme`, `css`, `toc`, `highlight-style`, ...) | `quarto.format.html` (see [Themes](#themes)) |
 | `website.title` | `display_name` |
 | `website.site-url` | `site_url` |
 | `website.favicon` | `favicon` |
@@ -271,17 +271,23 @@ the `repo-actions`, only `issue` works. See
 
 ## Themes
 
-`format.html` settings move under `site`, with paths relative to `great-docs.yml`:
+Your `format: html:` block copies unchanged into `great-docs.yml`, under `quarto`. Great Docs copies
+each `css` file from its path relative to `great-docs.yml`:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  theme:
-    light: [cosmo, assets/styles-light.scss]
-    dark: [cosmo, assets/styles-dark.scss]
-  css: assets/styles.css
-  toc-depth: 5
-  highlight-style: github
+quarto:
+  format:
+    html:
+      theme:
+        light: [cosmo, assets/styles-light.scss]
+        dark: [cosmo, assets/styles-dark.scss]
+      css: assets/styles.css
+      toc-depth: 5
+      highlight-style: github
 ```
+
+Great Docs reads or manages some of these keys; see
+[Quarto HTML Settings](05-configuration.qmd#quarto-html-settings).
 
 A theme with `light` and `dark` entries gets one toggle in the navbar, Great Docs' own, which
 switches between the two themes. Quarto's toggle is hidden, unless `dark_mode_toggle: false`
