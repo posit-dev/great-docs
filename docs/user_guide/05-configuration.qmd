@@ -369,10 +369,11 @@ introspecting everything else. The build warns once for each one:
 
 If introspection fails anywhere else, for example for an object listed in your `reference`
 configuration, Great Docs **retries the whole API reference with static analysis**
-(`dynamic: false`) and warns:
+(`dynamic: false`) and warns, naming the object when it knows which one failed:
 
 ```
-⚠ Dynamic introspection failed for a resolved item, retrying with static analysis...
+⚠ Could not import mypackage:typed_helper; documenting the whole API reference from static analysis
+   No attribute named `typed_helper` in the path `mypackage:typed_helper`.
 ```
 
 To skip dynamic introspection and always use static analysis, set it explicitly:

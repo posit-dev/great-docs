@@ -382,6 +382,8 @@ class Resolver:
         )
         self.static_fallbacks: list[StaticFallback] = []
         """The documented members that fell back to static analysis, in resolution order"""
+        self.failed_import: str | None = None
+        """The lookup path of the object whose failed import stopped resolution, if any"""
 
     def prepare(self, obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias | None:
         """
@@ -675,7 +677,13 @@ class Resolver:
 
         # The subject object being documented (the class/module/function itself).
         if static_node is None:
-            obj = self.prepare(self.get_object_or_raise(path, dynamic=dynamic))
+            try:
+                loaded = self.get_object_or_raise(path, dynamic=dynamic)
+            except _MEMBER_IMPORT_ERRORS:
+                if dynamic:
+                    self.failed_import = path
+                raise
+            obj = self.prepare(loaded)
         else:
             obj = self.prepare(static_node)
             dynamic = False

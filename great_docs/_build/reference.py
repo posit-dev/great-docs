@@ -236,9 +236,9 @@ def api(
         if not config.dynamic:
             message = f"API reference build failed: {e}"
             raise StepError(message, detail=str(e)) from e
-        log.warn(
-            "Dynamic introspection failed for a resolved item, retrying with static analysis..."
-        )
+        failed = run.api_reference.failed_import if run.api_reference is not None else None
+        cause = f"Could not import {failed}" if failed else "Dynamic introspection failed"
+        log.warn(f"{cause}; documenting the whole API reference from static analysis")
         log.detail(str(e))
         if "api-reference" in run.quarto_config:
             run.quarto_config["api-reference"]["dynamic"] = False

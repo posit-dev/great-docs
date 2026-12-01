@@ -139,6 +139,15 @@ class APIReference:
         """
         return self._resolver.static_fallbacks
 
+    @property
+    def failed_import(self) -> str | None:
+        """
+        The lookup path of the object whose failed import stopped resolving the sections
+
+        `None` while resolution succeeds, and when it fails for another reason.
+        """
+        return self._resolver.failed_import
+
     def get_object(self, path: str) -> gf.Object | gf.Alias:
         """
         Load a Python object through the reference's shared loader
