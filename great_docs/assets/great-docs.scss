@@ -7252,9 +7252,13 @@ html.quarto-dark .d2-diagram img {
 /* Plain Markdown tables and tables with author-specified column widths fill
    the content width and wrap text. For plain tables, responsive-tables.js
    then sets column widths so short columns stay on one line and prose
-   columns wrap (falling back to horizontal scroll only when needed). */
+   columns wrap (falling back to horizontal scroll only when needed).
+   Member summary tables set their own 40/60 column split, so they also fill
+   the content width; at `max-content` the split would apply to a table as
+   wide as its longest description. */
 .gd-table-auto > .gd-table-scroll > table,
-.gd-table-explicit > .gd-table-scroll > table {
+.gd-table-explicit > .gd-table-scroll > table,
+.gd-table-scroll > table.gd-summary-table {
     width: 100%;
 }
 
