@@ -660,17 +660,16 @@ def test_L3_cli_sidebar_flat_paths(pkg_name: str, tmp_path: Path):
 
     sidebar_items = cli_render.write_pages(docs._config, docs.layout, cli_info, report=print)
     assert len(sidebar_items) >= 1, "No sidebar items generated"
+    cli_dir = f"{docs._config.reference_output}/cli/"
 
     # First item should be the labeled index link
     assert isinstance(sidebar_items[0], dict)
-    assert sidebar_items[0].get("href") == "reference/cli/index.qmd"
+    assert sidebar_items[0].get("href") == f"{cli_dir}index.qmd"
 
     # Remaining items should be plain path strings (flat CLI -> no section dicts)
     for item in sidebar_items[1:]:
         assert isinstance(item, str), f"Expected plain path string, got dict: {item}"
-        assert item.startswith("reference/cli/"), (
-            f"Sidebar path {item!r} does not start with 'reference/cli/'"
-        )
+        assert item.startswith(cli_dir), f"Sidebar path {item!r} does not start with {cli_dir!r}"
         assert item.endswith(".qmd"), f"Sidebar path {item!r} does not end with '.qmd'"
 
 

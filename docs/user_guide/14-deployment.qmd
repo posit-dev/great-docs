@@ -220,10 +220,18 @@ not need to set `site_url`. Quarto's defaults work correctly in that case.
 
 To use a custom domain with GitHub Pages:
 
-1. Add a `CNAME` file to your project root (it will be copied during build):
+1. If you publish from a branch, such as with `quarto publish gh-pages`, add a `CNAME` file
+   beside `great-docs.yml` and list it in `site_root.files` so it reaches the site root.
+   The GitHub Actions workflow that `great-docs setup-github-pages` writes doesn't need one,
+   because GitHub ignores `CNAME` files when an Actions workflow deploys the site.
 
    ```{.default filename="CNAME"}
    docs.example.com
+   ```
+
+   ```{.yaml filename="great-docs.yml"}
+   site_root:
+     files: [CNAME]
    ```
 
 2. Configure DNS with your domain registrar:

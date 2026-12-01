@@ -286,11 +286,10 @@ def test_scale_to_fit_tag_from_directory_metadata(tmp_path: Path) -> None:
     assert other.read_text() == f"---\ntitle: B\n---\n\n{LONG}\n"
 
 
-def _structured_data(tmp_path: Path) -> StructuredData:
+def _structured_data(tmp_path: Path, config_text: str = "") -> StructuredData:
     (tmp_path / "data").mkdir(exist_ok=True)
-    data = StructuredData.make(
-        write_config(tmp_path / "data"), {"description": "Pkg"}, "Pkg", None, repo_url=None
-    )
+    config = write_config(tmp_path / "data", config_text)
+    data = StructuredData.make(config, {"description": "Pkg"}, "Pkg", None, repo_url=None)
     assert data is not None
     return data
 
@@ -316,6 +315,20 @@ def test_json_ld_on_the_homepage_and_reference_pages(
 
     assert len(_json_ld(index)) == len(_json_ld(reference)) == 1
     assert _json_ld(guide) == []
+
+
+def test_json_ld_on_pages_in_the_configured_reference_directory(
+    tmp_path: Path, json_ld_config: Config
+) -> None:
+    api_page = _write(tmp_path, "api/foo.qmd", "Foo\n")
+    old_page = _write(tmp_path, "reference/foo.qmd", "Foo\n")
+    data = _structured_data(tmp_path, "reference:\n  output: api\n")
+
+    write_to_pages(tmp_path, SITE, json_ld_config, None, data)
+
+    [tag] = _json_ld(api_page)
+    assert '"name": "foo - Pkg"' in tag
+    assert _json_ld(old_page) == []
 
 
 def test_json_ld_follows_existing_head_tags(tmp_path: Path, json_ld_config: Config) -> None:

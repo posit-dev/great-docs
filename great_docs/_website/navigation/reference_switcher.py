@@ -4,6 +4,10 @@ The switcher between a site's API, CLI and MCP references
 Sites with a switcher load `reference-switcher.js` on every page. The script reads the
 available sections from the `data-gd-ref-sections` attribute on `<body>`. Sites with only an
 API reference have no switcher and no copy of the script in the build directory.
+
+The switcher, keyboard navigation and sidebar filter find reference pages by their directory.
+A site whose references are not under `reference/` names the directory in a
+`<meta name="gd-reference-dir">` tag.
 """
 
 from __future__ import annotations
@@ -18,16 +22,20 @@ if TYPE_CHECKING:
 
     from ...config import Config
 
-__all__ = ["Section", "register"]
+__all__ = ["Section", "register", "register_directory"]
 
 Section = Literal["api", "cli", "mcp"]
 """A reference section: the API, command-line or MCP server reference"""
 
 _INDEX_PAGES: dict[Section, str] = {
-    "api": "reference/index.qmd",
-    "cli": "reference/cli/index.qmd",
-    "mcp": "reference/mcp/index.qmd",
+    "api": "index.qmd",
+    "cli": "cli/index.qmd",
+    "mcp": "mcp/index.qmd",
 }
+"""Each section's index page within the reference directory"""
+
+_DEFAULT_DIRECTORY = "reference"
+"""The reference directory that the scripts assume without a `gd-reference-dir` tag"""
 
 _OTHER_SECTIONS: tuple[Section, ...] = ("cli", "mcp")
 
@@ -64,18 +72,21 @@ def register(
     -------
     :
     """
+    directory = config.reference_output
     available: list[Section] = []
     if has_api_reference:
         available.append("api")
     available.extend(
-        section for section in _OTHER_SECTIONS if (build_dir / _INDEX_PAGES[section]).is_file()
+        section
+        for section in _OTHER_SECTIONS
+        if (build_dir / directory / _INDEX_PAGES[section]).is_file()
     )
     if all(section == "api" for section in available):
         return
 
     sections = _order(available, config.ref_section_order)
     if sections[0] != "api":
-        _point_reference_link(quarto_config, _INDEX_PAGES[sections[0]])
+        _point_reference_link(quarto_config, config, f"{directory}/{_INDEX_PAGES[sections[0]]}")
 
     attribute_script = {
         "text": (
@@ -101,6 +112,30 @@ def register(
     )
 
 
+def register_directory(quarto_config: dict[str, Any], config: Config) -> None:
+    """
+    Name the reference directory for the scripts when it is not `reference`
+
+    Parameters
+    ----------
+    quarto_config
+        Contents of `_quarto.yml`, updated in place.
+    config
+        Project configuration, which sets the reference directory.
+
+    Returns
+    -------
+    :
+    """
+    directory = config.reference_output
+    if directory == _DEFAULT_DIRECTORY:
+        return
+    headers = quarto_yml.includes(quarto_config, "include-in-header")
+    theme = quarto_yml.find(headers, "theme-init.js")
+    tag = {"text": f'<meta name="gd-reference-dir" content="{directory}">'}
+    headers.insert(len(headers) if theme is None else theme + 1, tag)
+
+
 def _order(available: list[Section], preferred: list[str] | None) -> list[Section]:
     """
     Order the available sections by the configured preference
@@ -122,7 +157,7 @@ def _order(available: list[Section], preferred: list[str] | None) -> list[Sectio
     return sorted(available, key=lambda section: rank.get(section, len(rank)))
 
 
-def _point_reference_link(quarto_config: dict[str, Any], href: str) -> None:
+def _point_reference_link(quarto_config: dict[str, Any], config: Config, href: str) -> None:
     """
     Set the navbar's Reference link to open the given page
 
@@ -130,6 +165,8 @@ def _point_reference_link(quarto_config: dict[str, Any], href: str) -> None:
     ----------
     quarto_config
         Contents of `_quarto.yml`, updated in place.
+    config
+        Project configuration, which sets the reference directory.
     href
         The destination page.
 
@@ -141,6 +178,6 @@ def _point_reference_link(quarto_config: dict[str, Any], href: str) -> None:
     for item in navbar.get("left", []):
         if isinstance(item, dict):
             link = cast("dict[str, Any]", item)
-            if nav_navbar.REFERENCE.owns(link.get("href")):
+            if nav_navbar.REFERENCE.owns(link.get("href"), config):
                 link["href"] = href
                 return

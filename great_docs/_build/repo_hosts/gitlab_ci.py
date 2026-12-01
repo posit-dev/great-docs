@@ -11,7 +11,7 @@ from typing import cast
 import requests
 
 from ..._project.repository import Repository
-from ..preview import PREVIEW_COMMENT_MARKER, resolve_repository
+from ..preview import PREVIEW_COMMENT_MARKER, reference_index_page, resolve_repository
 from ..preview_artifacts import PreviewError
 from .gitlab_preview import GitLabClient
 
@@ -92,14 +92,18 @@ def render_notice_lines(
     pipeline: int | None = None,
     mr: int | None = None,
     artifact: str = "docs-html",
+    page: str,
 ) -> list[str]:
-    """Print ordinary GitLab log instructions without GitHub workflow annotations"""
+    """Print ordinary GitLab log instructions without GitHub workflow annotations
+
+    `page` is the site page that the `--path` tip names.
+    """
     return [
         "Preview these documentation artifacts locally:",
         *preview_commands(target, owner, job=job, pipeline=pipeline, mr=mr, artifact=artifact),
         "Install Great Docs with uv tool install great-docs, or use uvx great-docs preview ...",
         "Use GITLAB_TOKEN for private artifacts and MR/pipeline discovery. CI_JOB_TOKEN supports permitted artifact downloads only.",
-        "Add --path reference/index.html to open a page, or --refresh to download again.",
+        f"Add --path {page} to open a page, or --refresh to download again.",
     ]
 
 
@@ -111,8 +115,12 @@ def render_preview_comment(
     job: int | None = None,
     pipeline: int | None = None,
     artifact: str = "docs-html",
+    page: str,
 ) -> str:
-    """Render a marked MR note with separate artifact and target-project commands"""
+    """Render a marked MR note with separate artifact and target-project commands
+
+    `page` is the site page that the `--path` tip names.
+    """
     commands = preview_commands(target, owner, job=job, pipeline=pipeline, mr=mr, artifact=artifact)
     return "\n".join(
         [
@@ -127,7 +135,7 @@ def render_preview_comment(
             "",
             "Install with `uv tool install great-docs`, or run with `uvx great-docs preview ...`.",
             "Use `GITLAB_TOKEN` for private artifacts and MR/pipeline metadata. A permitted `CI_JOB_TOKEN` can download job artifacts only.",
-            "Add `--path reference/index.html` to open a page or `--refresh` to download again.",
+            f"Add `--path {page}` to open a page or `--refresh` to download again.",
         ]
     )
 
@@ -199,6 +207,12 @@ def post_preview_comment(
         )
     target, owner = resolve_ci_repositories(repo, artifact_repo, base_url)
     body = render_preview_comment(
-        target, owner, mr=mr, job=job, pipeline=pipeline, artifact=artifact
+        target,
+        owner,
+        mr=mr,
+        job=job,
+        pipeline=pipeline,
+        artifact=artifact,
+        page=reference_index_page(),
     )
     return upsert_mr_comment(target, mr, body, token), target.url

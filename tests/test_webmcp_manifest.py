@@ -28,6 +28,7 @@ SITE = SiteInfo(
     repo="https://github.com/acme/example",
     license="MIT",
     install=("pip install example", "uv add example"),
+    reference_dir="reference",
 )
 
 _QUARTO_YML = """\

@@ -127,7 +127,9 @@ def test_copy_pages_strips_numeric_prefixes_from_paths_and_links(tmp_path: Path)
     # Declare the section so its links resolve to the configured published paths
     write_config(project, {"sections": [{"title": "Examples", "dir": "examples"}]})
 
-    copied = sections.copy_pages([intro, widget], source_dir, dest_dir, **_copying(project))
+    copied = sections.copy_pages(
+        [intro, widget], source_dir, dest_dir, show_breadcrumbs=False, **_copying(project)
+    )
 
     assert [page["filename"] for page in copied] == ["topic-a/intro.qmd", "topic-b/widget_demo.qmd"]
     assert (dest_dir / "topic-b" / "widget_demo.qmd").exists()
@@ -145,7 +147,9 @@ def test_copy_pages_reads_titles_descriptions_and_images(tmp_path: Path):
         "---\ntitle: First Recipe\ndescription: A recipe\nimage: first.png\n---\n\n# First\n"
     )
 
-    copied = sections.copy_pages([page], source_dir, tmp_path / "out", **_copying(tmp_path))
+    copied = sections.copy_pages(
+        [page], source_dir, tmp_path / "out", show_breadcrumbs=False, **_copying(tmp_path)
+    )
 
     assert copied == [
         {
@@ -164,7 +168,11 @@ def test_copy_pages_hides_breadcrumbs_of_a_page_without_front_matter(tmp_path: P
     (source_dir / "02-raw.qmd").write_text("Just regular content\n")
 
     copied = sections.copy_pages(
-        [source_dir / "02-raw.qmd"], source_dir, tmp_path / "out", **_copying(tmp_path)
+        [source_dir / "02-raw.qmd"],
+        source_dir,
+        tmp_path / "out",
+        show_breadcrumbs=False,
+        **_copying(tmp_path),
     )
 
     assert copied[0]["title"] == "Raw"
@@ -180,7 +188,11 @@ def test_copy_pages_copies_a_page_with_malformed_front_matter(tmp_path: Path):
     (source_dir / "01-bad.qmd").write_text("---\n: invalid yaml [\n---\nContent here.\n")
 
     copied = sections.copy_pages(
-        [source_dir / "01-bad.qmd"], source_dir, tmp_path / "out", **_copying(tmp_path)
+        [source_dir / "01-bad.qmd"],
+        source_dir,
+        tmp_path / "out",
+        show_breadcrumbs=False,
+        **_copying(tmp_path),
     )
 
     assert copied[0]["title"] == "Bad"
@@ -193,7 +205,9 @@ def test_section_and_blog_fallback_titles_treat_underscores_as_spaces(tmp_path: 
     page = source_dir / "03-my_file.qmd"
     page.write_text("Body\n")
 
-    section = sections.copy_pages([page], source_dir, tmp_path / "section", **_copying(tmp_path))
+    section = sections.copy_pages(
+        [page], source_dir, tmp_path / "section", show_breadcrumbs=False, **_copying(tmp_path)
+    )
     blog = sections.copy_posts([page], source_dir, tmp_path / "blog", **_copying(tmp_path))
 
     assert section[0]["title"] == "My File"

@@ -83,3 +83,26 @@ def test_remove_without_output_reports_nothing(tmp_path: Path):
     outputs.remove(Layout.make(tmp_path), report=lines.append)
 
     assert lines == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "sections:\n  - title: API notes\n    dir: api\n",
+        "custom_pages:\n  dir: extras\n  output: api/extras\n",
+    ],
+    ids=["section", "custom_pages"],
+)
+def test_validate_rejects_pages_published_into_the_reference_output(tmp_path: Path, claim: str):
+    config = write_config(tmp_path, f"reference:\n  output: api\n{claim}")
+
+    with pytest.raises(ValueError, match="publishes into 'api/'"):
+        outputs.validate(config, Layout.make(tmp_path))
+
+
+@pytest.mark.parametrize("output", ["user-guide", "site_libs", "termshow"])
+def test_validate_rejects_a_reference_output_that_great_docs_fills(tmp_path: Path, output: str):
+    config = write_config(tmp_path, f"reference:\n  output: {output}\n")
+
+    with pytest.raises(ValueError, match=rf"`reference\.output` is '{output}', but Great Docs"):
+        outputs.validate(config, Layout.make(tmp_path))

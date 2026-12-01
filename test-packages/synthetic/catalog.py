@@ -434,6 +434,8 @@ ALL_PACKAGES: list[str] = [
     # 215: Docstring summaries that wrap over several lines
     "gdtest_wrapped_summary",  # 215
     "gdtest_pydantic_fields",
+    # 216: API and CLI references under a configured directory
+    "gdtest_reference_output",  # 216
 ]
 
 
@@ -976,6 +978,12 @@ PACKAGE_DESCRIPTIONS: dict[str, str] = {
         "Reference. The CLI reference page should document the Click commands. "
         "The API Reference should show Formatter (class) and format_text "
         "(function)."
+    ),
+    "gdtest_reference_output": (
+        "A package with a Click CLI whose config sets reference.output to api. "
+        "The navbar's Reference link opens api/index.html, the API pages and "
+        "the CLI reference live under api/ and api/cli/, and the reference "
+        "switcher moves between them. The site has no reference/ directory."
     ),
     "gdtest_cli_nested": (
         "Click CLI with nested groups: main command → task group (run, list) "

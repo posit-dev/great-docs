@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .emulator import _ZWJ, char_width
 from .manifest import Manifest, generate_manifest
 from .parser import Recording, parse_asciicast_str, parse_termshow_str
 from .script import Script, _parse_script_data, apply_script
@@ -1032,17 +1033,37 @@ def _frames_between(manifest: Manifest, start: float, stop: float) -> list[int]:
 def _frame_rows(manifest: Manifest, frame: int) -> list[str]:
     """Each row's text, with spans at their columns and gaps filled with spaces.
 
-    Built the way the player's `frameRows()` does, for `target.match`.
+    Built the way the player's `frameRows()` does, for `target.match`. A cell can hold
+    several code points, and a wide character ends its span with the next span two
+    columns on, which isn't a gap.
     """
-    out = []
+    out: list[str] = []
     for line_id in manifest.frames[frame].lines:
-        cells: dict[int, str] = {}
-        for col, text, *_ in manifest.lines[line_id][1]:
-            for k, ch in enumerate(text):
-                cells[col + k] = ch
-        width = max(cells) + 1 if cells else 0
-        out.append("".join(cells.get(c, " ") for c in range(width)))
+        spans = manifest.lines[line_id][1]
+        parts: list[str] = []
+        col = 0
+        for i, (start, text, *_) in enumerate(spans):
+            parts.append(" " * (start - col) + text)
+            col = start + _cell_count(text)
+            if i + 1 < len(spans) and spans[i + 1][0] == col + 1:
+                col += 1
+        out.append("".join(parts))
     return out
+
+
+def _cell_count(text: str) -> int:
+    """The number of cells a span's text fills, a wide character counting once.
+
+    A zero-width character, or anything after a zero-width joiner, joins the cell
+    before it, as in the emulator.
+    """
+    count = 0
+    prev = ""
+    for ch in text:
+        if not prev or (char_width(ch) != 0 and prev != _ZWJ):
+            count += 1
+        prev = ch
+    return count
 
 
 def _frame_text(manifest: Manifest, frame: int) -> str:

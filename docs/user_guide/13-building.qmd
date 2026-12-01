@@ -50,7 +50,8 @@ Releases are fetched and a `changelog.qmd` file is generated.
 `skills/<package-name>/`, it is used directly. Otherwise, a skill file is auto-generated from your
 package metadata. See [Agent Skills](38-agent-skills.qmd) for details.
 
-10. `llms.txt` and `llms-full.txt` files are generated. These provide AI-friendly summaries of your
+10. `llms.txt` and `llms-full.txt` files are generated, or copied from the project when
+`llms_txt.index` or `llms_txt.full` names them. These provide AI-friendly summaries of your
 package documentation. See [llms.txt](39-llms-txt.qmd) for details.
 
 11. Quarto renders all the source files into HTML, writing a companion Markdown (`.md`) file beside

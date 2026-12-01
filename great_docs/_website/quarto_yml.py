@@ -426,7 +426,8 @@ def _add_navbar_links(
     links
         The links, in order.
     config
-        The Great Docs configuration, which supplies the language for `after` matching.
+        The Great Docs configuration, which supplies the language for `after` matching and
+        the reference directory.
 
     Returns
     -------
@@ -441,9 +442,9 @@ def _add_navbar_links(
             _ = nav_navbar.add_link(quarto_config, link, config, after=link.after)
             continue
         if link.kind == "user_guide":
-            _ = nav_navbar.add_guide_link(quarto_config, link)
+            _ = nav_navbar.add_guide_link(quarto_config, link, config)
             continue
-        if nav_navbar.has_item(items, link.href):
+        if nav_navbar.has_item(items, link.href, config):
             continue
         hrefs = [
             cast("dict[str, Any]", item).get("href") if isinstance(item, dict) else None

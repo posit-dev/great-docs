@@ -102,8 +102,11 @@ def _deployed_css(pkg_name: str) -> str:
 
 
 def _ref_dir(pkg_name: str) -> Path:
-    """Return the reference/ subdirectory inside _site/."""
-    return _site_dir(pkg_name) / "reference"
+    """Return the reference directory inside _site/, which `reference.output` sets."""
+    package_dir = _RENDERED_DIR / pkg_name
+    if not package_dir.is_dir():
+        return _site_dir(pkg_name) / "reference"
+    return _site_dir(pkg_name) / Layout.make(package_dir).load_config().reference_output
 
 
 def _load_html(html_path: Path) -> "BeautifulSoup":
@@ -5771,6 +5774,17 @@ def test_R5_no_dismiss_no_navbar_js():
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
     assert not (_site_dir(pkg) / "navbar-style.js").exists()
+
+
+@pytest.mark.dedicated
+def test_R5_no_dismiss_has_sticky_sidebars():
+    """gdtest_gradient_no_dismiss: sticky-sidebars.js loads without a navbar style."""
+    pkg = "gdtest_gradient_no_dismiss"
+    if not _has_rendered_site(pkg):
+        pytest.skip(f"{pkg} not rendered")
+    assert (_site_dir(pkg) / "sticky-sidebars.js").exists()
+    content = (_site_dir(pkg) / "index.html").read_text(encoding="utf-8")
+    assert "sticky-sidebars.js" in content
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -12083,7 +12097,8 @@ def test_DED_heading_anchors_cover_section_h1s_and_copy_links():
     Pages load the script that anchors section h1 headings and copies anchor links
 
     The site's heading shift makes top-level sections h1 headings, which Quarto leaves
-    without anchors. The confirmation keeps the icon visible after a click.
+    without anchors. The confirmation keeps the icon visible after a click, and the click
+    updates the address bar without scrolling to the heading or adding a history entry.
     """
     pkg = "gdtest_index_frontmatter"
     if not _has_rendered_site(pkg):
@@ -12099,6 +12114,8 @@ def test_DED_heading_anchors_cover_section_h1s_and_copy_links():
     script = (site / "heading-anchors.js").read_text(encoding="utf-8")
     assert "main section.level1[id] > h1:not(.no-anchor)" in script
     assert "navigator.clipboard.writeText" in script
+    assert "event.preventDefault()" in script
+    assert "history.replaceState(history.state" in script
 
     css = _deployed_css(pkg)
     assert css, "No CSS files found in _site"
@@ -12224,6 +12241,23 @@ def test_DED_resp_tables_assets_deployed():
     css = re.sub(r"\s+", "", _deployed_css(_RESP_TABLES_PKG))
     assert ".gd-table-auto>.gd-table-scroll>table" in css
     assert ".gd-table-explicit>.gd-table-scroll>table" in css
+
+
+@pytest.mark.dedicated
+def test_DED_resp_tables_summary_tables_fill_width():
+    """gdtest_responsive_tables: wrapped member summary tables fill the content width."""
+    if not _has_rendered_site(_RESP_TABLES_PKG):
+        pytest.skip(f"{_RESP_TABLES_PKG} not rendered")
+    css = re.sub(r"\s+", "", _deployed_css(_RESP_TABLES_PKG))
+    # The script classes a summary table as neither plain nor explicit-width,
+    # so without this rule it keeps the scroll container's `max-content` width
+    # and lays each description out on one line.
+    rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    assert any(
+        ".gd-table-scroll>table.gd-summary-table" in selectors.split(",")
+        and "width:100%" in body.split(";")
+        for selectors, body in rules
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -12593,3 +12627,22 @@ def test_DED_wrapped_summary_in_llms_txt():
     for name, summary in _WRAPPED_SUMMARIES.items():
         plain = summary.replace("’", "'").rstrip(".")
         assert f"- [{name}](reference/{name}.html): {plain}\n" in text
+
+
+@pytest.mark.dedicated
+@requires_bs4
+def test_references_publish_under_the_configured_output():
+    """`reference.output: api` moves the API and CLI references and every link to them."""
+    pkg = "gdtest_reference_output"
+    if not _has_rendered_site(pkg):
+        pytest.skip(f"{pkg} not rendered")
+
+    site = _site_dir(pkg)
+    assert not (site / "reference").exists()
+    assert (site / "api" / "Greeter.html").exists()
+    assert (site / "api" / "cli" / "index.html").exists()
+    soup = _load_html(site / "api" / "cli" / "index.html")
+    navbar = [a["href"] for a in soup.select("#navbarCollapse .navbar-nav.me-auto .nav-link")]
+    assert navbar == ["../../api/index.html"]
+    assert soup.select_one('meta[name="gd-reference-dir"]')["content"] == "api"
+    assert "](api/greet.html)" in (site / "llms.txt").read_text(encoding="utf-8")

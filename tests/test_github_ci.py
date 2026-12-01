@@ -11,19 +11,21 @@ from great_docs._build import preview as shared_preview
 from great_docs._build.preview_artifacts import PreviewError
 from great_docs._build.repo_hosts import github_ci as _ci
 from great_docs.cli import cli
+from tests.support import write_config
 
 
 def test_render_preview_comment_structure():
-    body = _ci.render_preview_comment(123, 302)
+    body = _ci.render_preview_comment(123, 302, page="api/index.html")
     assert body.startswith(shared_preview.PREVIEW_COMMENT_MARKER)
     assert "great-docs preview --run 123" in body
     assert "great-docs preview --pr 302" in body
     assert "<details>" in body and "</details>" in body
     assert "<summary>Auth &amp; tips</summary>" in body
+    assert "`--path api/index.html`" in body
 
 
 def test_render_notice_lines_with_pr():
-    lines = _ci.render_notice_lines(123, 302)
+    lines = _ci.render_notice_lines(123, 302, page="reference/index.html")
     assert lines[0].startswith("::notice title=Preview these docs locally::")
     joined = "\n".join(lines)
     assert "great-docs preview --run 123" in joined
@@ -31,7 +33,7 @@ def test_render_notice_lines_with_pr():
 
 
 def test_render_notice_lines_without_pr():
-    joined = "\n".join(_ci.render_notice_lines(123, None))
+    joined = "\n".join(_ci.render_notice_lines(123, None, page="reference/index.html"))
     assert "great-docs preview --run 123" in joined
     assert "--pr" not in joined
 
@@ -280,3 +282,9 @@ def test_post_preview_comment_full_flow(monkeypatch):
 def test_gitlab_ci_override_reports_unsupported() -> None:
     with pytest.raises(PreviewError, match="Use ci mr-comment"):
         _ci.resolve_ci_repo("https://gitlab.com/group/project")
+
+
+def test_reference_index_page_follows_reference_output(tmp_path):
+    assert shared_preview.reference_index_page(tmp_path) == "reference/index.html"
+    write_config(tmp_path, "reference:\n  output: api\n")
+    assert shared_preview.reference_index_page(tmp_path) == "api/index.html"

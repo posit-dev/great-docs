@@ -150,9 +150,10 @@ def ci_pr_comment(run_id: int, pr: int, repo: str | None) -> None:
 @click.option("--pr", type=int, default=None, help="Pull request number (adds the --pr hint).")
 def ci_notice(run_id: int, pr: int | None) -> None:
     """Print a workflow log notice with the local-preview command."""
+    from .._build.preview import reference_index_page
     from .._build.repo_hosts.github_ci import render_notice_lines
 
-    for line in render_notice_lines(run_id, pr):
+    for line in render_notice_lines(run_id, pr, page=reference_index_page()):
         click.echo(line)
 
 
@@ -247,13 +248,20 @@ def ci_gitlab_notice(
     artifact: str,
 ) -> None:
     """Print GitLab job-log preview commands with complete repository identities"""
+    from .._build.preview import reference_index_page
     from .._build.preview_artifacts import PreviewError
     from .._build.repo_hosts.gitlab_ci import render_notice_lines, resolve_ci_repositories
 
     try:
         target, owner = resolve_ci_repositories(repo, artifact_repo, repo_base_url)
         lines = render_notice_lines(
-            target, owner, mr=mr, job=job, pipeline=pipeline, artifact=artifact
+            target,
+            owner,
+            mr=mr,
+            job=job,
+            pipeline=pipeline,
+            artifact=artifact,
+            page=reference_index_page(),
         )
     except PreviewError as error:
         raise click.ClickException(str(error)) from error

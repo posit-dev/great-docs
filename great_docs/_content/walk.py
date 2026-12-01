@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 # Directories in a root-layout project that hold no documentation pages but
@@ -89,3 +89,33 @@ def is_asset_dir(directory: Path) -> bool:
     if directory.name.startswith("_"):
         return True
     return not any(f.suffix == ".qmd" for f in directory.rglob("*"))
+
+
+def find_asset_dirs(root: Path, *, skip: Callable[[Path], bool] | None = None) -> list[Path]:
+    """
+    Find the asset directories at every depth below `root`
+
+    The search descends into directories of pages and stops at each asset directory,
+    because an asset directory is copied whole.
+
+    Parameters
+    ----------
+    root
+        A directory of pages.
+    skip
+        Whether to exclude a directory with all its contents, such as the build directory.
+
+    Returns
+    -------
+    :
+        The asset directories in sorted path order.
+    """
+    found: list[Path] = []
+    for item in sorted(root.iterdir()):
+        if not item.is_dir() or (skip is not None and skip(item)):
+            continue
+        if is_asset_dir(item):
+            found.append(item)
+        else:
+            found.extend(find_asset_dirs(item, skip=skip))
+    return found

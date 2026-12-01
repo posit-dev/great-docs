@@ -279,7 +279,26 @@ def _add_upcoming_status_data(quarto_config: dict[str, Any], dest_dir: Path) -> 
     page_status.add_upcoming(quarto_config, upcoming)
 
 
-def _prune_cli_pages(dest_dir: Path, snap: object, *, quarto_config: dict[str, Any]) -> None:
+def _reference_dir(config: Config | None) -> str:
+    """
+    Read the reference directory, which a build without a configuration leaves at `reference`
+
+    Parameters
+    ----------
+    config
+        The project configuration, or `None`.
+
+    Returns
+    -------
+    :
+        The directory of the API, CLI and MCP references.
+    """
+    return config.reference_output if config is not None else "reference"
+
+
+def _prune_cli_pages(
+    dest_dir: Path, snap: object, *, quarto_config: dict[str, Any], reference_dir: str
+) -> None:
     """
     Remove CLI reference pages for commands absent from the snapshot
 
@@ -296,12 +315,14 @@ def _prune_cli_pages(dest_dir: Path, snap: object, *, quarto_config: dict[str, A
         Snapshot describing the version's CLI commands.
     quarto_config
         The version's Quarto configuration, changed in place.
+    reference_dir
+        The directory of the API, CLI and MCP references.
 
     Returns
     -------
     :
     """
-    cli_ref_dir = dest_dir / "reference" / "cli"
+    cli_ref_dir = dest_dir / reference_dir / "cli"
     if not cli_ref_dir.is_dir():
         return
 
@@ -332,7 +353,7 @@ def _prune_cli_pages(dest_dir: Path, snap: object, *, quarto_config: dict[str, A
     if index_qmd.exists():
         _rewrite_cli_index(index_qmd, valid_stems)
 
-    _prune_quarto_cli_sidebar(quarto_config, valid_stems)
+    _prune_quarto_cli_sidebar(quarto_config, valid_stems, reference_dir)
 
 
 def _rewrite_cli_index(index_qmd: Path, valid_stems: set[str]) -> None:
@@ -377,7 +398,9 @@ def _rewrite_cli_index(index_qmd: Path, valid_stems: set[str]) -> None:
     index_qmd.write_text("\n".join(new_lines), encoding="utf-8")
 
 
-def _prune_quarto_cli_sidebar(quarto_config: dict[str, Any], valid_stems: set[str]) -> None:
+def _prune_quarto_cli_sidebar(
+    quarto_config: dict[str, Any], valid_stems: set[str], reference_dir: str
+) -> None:
     """
     Remove CLI sidebar entries for commands the version lacks
 
@@ -387,6 +410,8 @@ def _prune_quarto_cli_sidebar(quarto_config: dict[str, Any], valid_stems: set[st
         The version's Quarto configuration, changed in place.
     valid_stems
         File stems of the command pages to keep.
+    reference_dir
+        The directory of the API, CLI and MCP references.
 
     Returns
     -------
@@ -399,7 +424,7 @@ def _prune_quarto_cli_sidebar(quarto_config: dict[str, Any], valid_stems: set[st
         kept = [
             item
             for item in contents
-            if not (isinstance(item, str) and item.startswith("reference/cli/"))
+            if not (isinstance(item, str) and item.startswith(f"{reference_dir}/cli/"))
             or Path(item).stem in valid_stems
         ]
         if kept != contents:
@@ -484,8 +509,9 @@ def _prune_cli_pages_for_version(
     entry
         The version entry with `git_ref` set.
     config
-        Optional project configuration. Selects the snapshot cache location;
-        defaults to `project_root / ".great-docs-cache"` when omitted.
+        Optional project configuration. Selects the snapshot cache location and the
+        reference directory; defaults to `project_root / ".great-docs-cache"` and
+        `reference` when omitted.
     quarto_config
         The version's Quarto configuration, changed in place to remove CLI
         sidebar entries for pruned pages.
@@ -507,7 +533,9 @@ def _prune_cli_pages_for_version(
 
     try:
         snap = ApiSnapshot.load(cache_path)
-        _prune_cli_pages(dest_dir, snap, quarto_config=quarto_config)
+        _prune_cli_pages(
+            dest_dir, snap, quarto_config=quarto_config, reference_dir=_reference_dir(config)
+        )
     except (OSError, ValueError, KeyError):
         pass
 
@@ -852,8 +880,9 @@ def _rebuild_api_from_snapshot(
     entry
         The version being built.
     config
-        Project configuration, for rebuilding the inventory and interlinks
-        index. Skipped when omitted.
+        Project configuration, for the reference directory and for rebuilding the
+        inventory and interlinks index. Without it, the pages are in `reference/` and
+        the inventory and index are left unchanged.
     quarto_config
         The version's Quarto configuration, changed in place to remove
         reference sidebar entries for pruned pages.
@@ -866,7 +895,8 @@ def _rebuild_api_from_snapshot(
     from great_docs._api_evolution.model import ApiSnapshot
 
     snap = ApiSnapshot.load(snapshot_path)
-    ref_dir = dest_dir / "reference"
+    directory = _reference_dir(config)
+    ref_dir = dest_dir / directory
 
     snapshot_symbols = set(snap.symbols.keys())
 
@@ -897,7 +927,7 @@ def _rebuild_api_from_snapshot(
         if qmd_path.exists():
             existing_content = qmd_path.read_text(encoding="utf-8")
             if "{.doc-" in existing_content:
-                generated.append(f"reference/{name}.html")
+                generated.append(f"{directory}/{name}.html")
                 continue
 
         sig = _format_signature(name, sym)
@@ -937,7 +967,7 @@ def _rebuild_api_from_snapshot(
             lines.append("")
 
         qmd_path.write_text("\n".join(lines), encoding="utf-8")
-        generated.append(f"reference/{name}.html")
+        generated.append(f"{directory}/{name}.html")
 
     # --- Update or generate index page ---
     index_path = ref_dir / "index.qmd"
@@ -982,9 +1012,9 @@ def _rebuild_api_from_snapshot(
 
         index_path.write_text("\n".join(index_lines), encoding="utf-8")
 
-    generated.append("reference/index.html")
+    generated.append(f"{directory}/index.html")
 
-    _prune_quarto_sidebar(quarto_config, "reference", snapshot_symbols)
+    _prune_quarto_sidebar(quarto_config, directory, snapshot_symbols)
 
     if config is not None:
         _write_snapshot_inventory(dest_dir, snap, config)
@@ -1034,7 +1064,9 @@ def _published_claims(snap: ApiSnapshot, stems: Iterable[str]) -> AliasClaims:
     return AliasClaims(claimed=tuple(claimed), published=frozenset(published))
 
 
-def _retained_entries(dest_dir: Path, snap: ApiSnapshot) -> tuple[InventoryEntry, ...]:
+def _retained_entries(
+    dest_dir: Path, snap: ApiSnapshot, reference_dir: str
+) -> tuple[InventoryEntry, ...]:
     """
     Return inventory entries for reference pages retained by pruning
 
@@ -1044,11 +1076,10 @@ def _retained_entries(dest_dir: Path, snap: ApiSnapshot) -> tuple[InventoryEntry
     and make its references unlinked. The live build's outgoing inventory
     records the retained page's target.
 
-    Keep an entry only if its target page exists directly in
-    `dest_dir / "reference"`. This also preserves a member published as an
-    anchor on its class page. Snapshot pruning reviews only that directory.
-    Pages in a custom `api-reference:` directory are not reviewed. Existing
-    pages there are not evidence that the historical version retained
+    Keep an entry only if its target page exists directly in the reference
+    directory. This also preserves a member published as an anchor on its
+    class page. Snapshot pruning reviews only that directory, so existing
+    pages elsewhere are not evidence that the historical version retained
     them.
 
     Parameters
@@ -1059,6 +1090,8 @@ def _retained_entries(dest_dir: Path, snap: ApiSnapshot) -> tuple[InventoryEntry
     snap
         The snapshot used to rebuild the version's
         reference pages.
+    reference_dir
+        The directory of the API reference pages.
 
     Returns
     -------
@@ -1083,7 +1116,7 @@ def _retained_entries(dest_dir: Path, snap: ApiSnapshot) -> tuple[InventoryEntry
         if entry.name[len(prefix) :] in snap.symbols:
             continue
         page = dest_dir / Path(entry.uri.split("#", 1)[0])
-        if page.parent != dest_dir / "reference":
+        if page.parent != dest_dir / reference_dir:
             continue
         if page.with_suffix(".qmd").exists() or page.with_suffix(".md").exists():
             retained.append(entry)
@@ -1162,7 +1195,8 @@ def _write_snapshot_inventory(dest_dir: Path, snap: ApiSnapshot, config: Config)
     snap
         The snapshot the version's reference pages were rebuilt from.
     config
-        Project configuration, for the interlinks sources and cache.
+        Project configuration, for the reference directory and the interlinks
+        sources and cache.
     """
     from .._apiref.inventory import reference_uri
     from .._interlinks import build_project_index
@@ -1187,14 +1221,14 @@ def _write_snapshot_inventory(dest_dir: Path, snap: ApiSnapshot, config: Config)
                 is_exception=name in exceptions,
             ),
             priority=1,
-            uri=reference_uri("reference", name),
+            uri=reference_uri(config.reference_output, name),
             dispname=f"{snap.package_name}.{name}",
         )
         for name, sym in snap.symbols.items()
     ]
     # Read the live inventory before replacing it with the historical
     # inventory.
-    entries.extend(_retained_entries(dest_dir, snap))
+    entries.extend(_retained_entries(dest_dir, snap, config.reference_output))
     inv = Inventory(project=snap.package_name, version=snap.version, entries=tuple(entries))
     (dest_dir / INVENTORY_FILENAME).write_bytes(encode(inv))
 
@@ -1277,7 +1311,7 @@ def _is_valid_ref_name(name: str, valid_symbols: set[str]) -> bool:
 
 
 def _prune_reference_index(index_qmd: Path, valid_symbols: set[str]) -> None:
-    """Remove links/rows for symbols not in the snapshot from reference/index.qmd.
+    """Remove links/rows for symbols not in the snapshot from the reference index page.
 
     This handles three levels of cleanup:
     1. Remove link lines referencing symbols not in the snapshot.
@@ -1389,9 +1423,9 @@ def _prune_quarto_sidebar(
     """
     Remove sidebar entries for section pages absent from the version
 
-    Handle flat entries (`reference/Name.qmd`) and nested section groups
+    Handle flat entries (`<section>/Name.qmd`) and nested section groups
     (`section: Title` with `contents: [...]`). Remove empty section groups.
-    Keep entries in subdirectories of the section, such as `reference/cli/`.
+    Keep entries in subdirectories of the section, such as `<section>/cli/`.
 
     Parameters
     ----------
@@ -1431,7 +1465,7 @@ def _prune_quarto_sidebar(
             for item in items:
                 if isinstance(item, str) and item.startswith(f"{section}/"):
                     if "/" in item.replace(f"{section}/", "", 1):
-                        # Keep entries in subdirectories such as `reference/cli/`.
+                        # Keep entries in subdirectories such as `<section>/cli/`.
                         new_items.append(item)
                     else:
                         stem = Path(item).stem

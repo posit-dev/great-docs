@@ -150,6 +150,7 @@ _PATH_FIELDS = (
     ("skill", "skills", "*", "file"),
     ("social_cards", "image"),
     ("authors", "*", "image"),
+    ("site_root", "files", "*"),
 )
 
 

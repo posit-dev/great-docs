@@ -491,6 +491,12 @@ section:has(> h2.doc-notes, > h3.doc-notes) {
    font-weight: normal;
 }
 
+// Hang the chip's padding to the left so that its text lines up with the
+// section heading, as a term that isn't code (a See Also link) already does.
+#{$docstring-sections} dt > code {
+   margin-left: -0.25rem;
+}
+
 .doc-text dt code {
    @extend .p-1;
    font-weight: normal;
@@ -1341,7 +1347,6 @@ html.gd-wide-capable[data-gd-width="wide"] #quarto-document-content {
 dt {
     min-height: 32px;
     overflow-x: visible;
-    margin-left: -4px;
 }
 
 dd {
@@ -2040,6 +2045,13 @@ body.quarto-light .navbar .navbar-toggler-icon {
 }
 
 /* Search button - styled to match dark-mode toggle and GitHub widget */
+
+/* Tools from `navbar.tools` share one row with the widget tray that follows them */
+.navbar .quarto-navbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
 
 /* Navbar widget container — groups search, toggle, and GitHub into a flex row */
 #gd-navbar-widgets {
@@ -3413,6 +3425,12 @@ html.quarto-dark .gd-badge-deprecated,
     font-size: 0.9rem;
 }
 
+/* Sit an inline icon on the baseline as a Bootstrap Icons glyph does */
+.reference-switcher-container .gd-ref-svg-icon svg {
+    display: inline-block;
+    vertical-align: -0.125em;
+}
+
 /* Dark mode support for switcher */
 body.quarto-dark .reference-switcher {
     background: #2a2a2a;
@@ -3917,6 +3935,12 @@ body.quarto-dark .gd-keyboard-btn {
     align-items: center;
     justify-content: center;
     margin-right: 0;
+}
+
+/* A theme with light and dark modes gets a toggle from Quarto as well. Great
+   Docs' toggle also switches Quarto's stylesheets, so it replaces Quarto's. */
+body:has(#dark-mode-toggle) .quarto-color-scheme-toggle {
+    display: none !important;
 }
 
 .dark-mode-toggle {
@@ -7322,9 +7346,13 @@ html.quarto-dark .d2-diagram img {
 /* Plain Markdown tables and tables with author-specified column widths fill
    the content width and wrap text. For plain tables, responsive-tables.js
    then sets column widths so short columns stay on one line and prose
-   columns wrap (falling back to horizontal scroll only when needed). */
+   columns wrap (falling back to horizontal scroll only when needed).
+   Member summary tables set their own 40/60 column split, so they also fill
+   the content width; at `max-content` the split would apply to a table as
+   wide as its longest description. */
 .gd-table-auto > .gd-table-scroll > table,
-.gd-table-explicit > .gd-table-scroll > table {
+.gd-table-explicit > .gd-table-scroll > table,
+.gd-table-scroll > table.gd-summary-table {
     width: 100%;
 }
 

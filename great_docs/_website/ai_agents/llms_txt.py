@@ -4,8 +4,9 @@ The `llms.txt` and `llms-full.txt` files that describe the API reference to lang
 `llms.txt` links to each reference page with the summary (the first paragraph) of each
 object's prepared docstring and, when the site has WebMCP tools, lists them.
 `llms-full.txt` contains the prepared API documentation, followed by command-line help
-and the user guide. Both files come from the build's prepared reference. The homepage
-decides from the configuration whether to link to them, before that reference exists.
+and the user guide. Both files come from the build's prepared reference, unless the project
+supplies its own file through `llms_txt.index` or `llms_txt.full`. The homepage decides from
+the configuration which files to link to, before that reference exists.
 """
 
 from __future__ import annotations
@@ -26,9 +27,28 @@ if TYPE_CHECKING:
     from ..._apiref.api_reference import APIReference
     from ..._apiref.spec import ReferenceSpec
     from ..._project.layout import Layout
+    from ...config import Config
     from .webmcp_tools import WebMCPTool
 
-__all__ = ["docstring_summary", "is_planned", "write_full", "write_index"]
+__all__ = [
+    "FULL",
+    "INDEX",
+    "configured",
+    "docstring_summary",
+    "project_files",
+    "published",
+    "write_full",
+    "write_index",
+]
+
+INDEX = "llms.txt"
+"""The compact index of the API reference"""
+
+FULL = "llms-full.txt"
+"""The API documentation, command-line help and user guide as one text"""
+
+_SETTINGS = {INDEX: "llms_txt.index", FULL: "llms_txt.full"}
+"""The setting that names the project's own copy of each file"""
 
 _SEPARATOR = "-" * 70
 
@@ -41,12 +61,92 @@ _WEBMCP_EXAMPLES = (
 )
 
 
-def is_planned(spec: ReferenceSpec | None) -> bool:
+def published(config: Config, spec: ReferenceSpec | None) -> list[str]:
     """
-    Check whether the homepage should link to `llms.txt` and `llms-full.txt`
+    List the `llms.txt` files that the site publishes, for the pages that link to them
 
-    The homepage checks before either file exists and before the extension's `setup`
-    runs. Both files require an importable package and at least one reference section.
+    The homepage asks before either file exists and before the extension's `setup` runs.
+    A file the project supplies always publishes. A generated file requires an importable
+    package and at least one reference section. With `llms_txt.enabled: false`, neither
+    file publishes.
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+    spec
+        The package and sections, or `None` when the site has no API reference.
+
+    Returns
+    -------
+    :
+        The published file names, `llms.txt` before `llms-full.txt`.
+    """
+    generated = _can_generate(spec)
+    return [name for name, path in configured(config).items() if path is not None or generated]
+
+
+def project_files(config: Config, layout: Layout) -> dict[str, Path]:
+    """
+    Find the files the project supplies in place of generated `llms.txt` files
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+    layout
+        The project's directories; configured paths are relative to its configuration.
+
+    Returns
+    -------
+    :
+        Each supplied file by the name it publishes as. Empty when `llms_txt.enabled` is
+        false.
+
+    Raises
+    ------
+    ValueError
+        If a configured file does not exist.
+    """
+    files: dict[str, Path] = {}
+    for name, path in configured(config).items():
+        if path is None:
+            continue
+        source = layout.source_dir / path
+        if not source.is_file():
+            setting = _SETTINGS[name]
+            raise ValueError(
+                f"{setting}: {source} is not a file. Create it before the build, or set "
+                f"{setting} to null to generate {name}"
+            )
+        files[name] = source
+    return files
+
+
+def configured(config: Config) -> dict[str, str | None]:
+    """
+    Pair each file the site may publish with the project's path for it
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+
+    Returns
+    -------
+    :
+        For `llms.txt` and then `llms-full.txt`, the project's path relative to the
+        configuration, or `None` to generate the file. Empty when `llms_txt.enabled` is
+        false.
+    """
+    if not config.llms_txt_enabled:
+        return {}
+    return {INDEX: config.llms_txt_index, FULL: config.llms_txt_full}
+
+
+def _can_generate(spec: ReferenceSpec | None) -> bool:
+    """
+    Check whether the build can generate the files from the API reference
 
     Parameters
     ----------
@@ -56,7 +156,7 @@ def is_planned(spec: ReferenceSpec | None) -> bool:
     Returns
     -------
     :
-        Whether the site can link to both files.
+        Whether the package is importable and the reference has at least one section.
     """
     if spec is None or not spec.package or not spec.sections:
         return False
@@ -166,7 +266,7 @@ def write_index(
     if webmcp_tools:
         lines += _webmcp_lines(webmcp_tools, site_url, js_api=webmcp_js_api)
 
-    path = layout.build_dir / "llms.txt"
+    path = layout.build_dir / INDEX
     _ = path.write_text("\n".join(lines), encoding="utf-8")
     report(f"Created {path}")
     return path
@@ -335,7 +435,7 @@ def write_full(
             user_guide_text,
         ]
 
-    path = layout.build_dir / "llms-full.txt"
+    path = layout.build_dir / FULL
     _ = path.write_text("\n".join(lines), encoding="utf-8")
     report(f"Created {path}")
     return path

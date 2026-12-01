@@ -137,7 +137,7 @@ class Index:
         Report whether an unqualified reference resolves
 
         Match the filter for a reference with no role or source. It checks the
-        name as written, then forms expanded from a source alias. A locally
+        name as written, then forms expanded from a module alias. A locally
         ambiguous name does not resolve.
 
         Parameters
@@ -222,6 +222,7 @@ def build_index(
     claims: AliasClaims,
     external: Sequence[tuple[Source, Inventory]],
     *,
+    aliases: Sequence[str] = (),
     add_function_parentheses: bool = True,
 ) -> Index:
     """
@@ -232,6 +233,9 @@ def build_index(
     exactly one object is added as a candidate ranked below this project's real
     names and above any other project's; ambiguous ones are reported instead.
 
+    An alias of this project stands for the modules its own inventory
+    documents, and replaces a source's alias of the same name.
+
     Parameters
     ----------
     local :
@@ -240,6 +244,8 @@ def build_index(
         The short names this project's documented objects claim.
     external :
         Each source and the inventory read for it.
+    aliases :
+        The names prose uses for this project's package.
     add_function_parentheses :
         Whether a link to a function or method shows a trailing `()`.
 
@@ -282,6 +288,13 @@ def build_index(
         roots = root_modules(inv)
         for alias in source.aliases:
             prefixes[alias] = roots
+
+    local_roots = root_modules(local)
+    for alias in aliases:
+        # An alias spelt like a documented module adds nothing: the name as
+        # written already resolves.
+        if local_roots and alias not in local_roots:
+            prefixes[alias] = local_roots
 
     ordered = {
         name: tuple(entry for _, entry in sorted(items, key=lambda pair: pair[0]))

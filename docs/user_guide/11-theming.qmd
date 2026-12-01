@@ -36,6 +36,20 @@ When enabled, the toggle provides instant switching without a page reload. Visit
 reduced motion in their operating system settings will still see the theme change, but without the
 transition animation.
 
+A `site.theme` can give each mode its own Quarto theme:
+
+```{.yaml filename="docs/great-docs.yml"}
+site:
+  theme:
+    light: [cosmo, assets/styles-light.scss]
+    dark: [cosmo, assets/styles-dark.scss]
+```
+
+The Great Docs toggle then switches between these two themes, and Quarto's own light/dark toggle is
+hidden so the navbar has one toggle. Great Docs' dark-mode colours for the page background, navbar,
+and sidebar still apply over the `dark` theme. With `dark_mode_toggle: false`, Quarto's toggle stays
+in the navbar.
+
 ## GitHub Link Style
 
 Great Docs automatically adds a GitHub link to the navbar when it detects your repository URL. The

@@ -121,7 +121,8 @@ Sections appear in the order they're listed in the config.
 Place `.qmd` or `.md` files in the section directory. Great Docs will:
 
 - **Strip numeric prefixes** from filenames for clean URLs (`01-basic.qmd` → `basic.qmd`)
-- **Add `bread-crumbs: false`** to frontmatter automatically
+- **Add `bread-crumbs: false`** to frontmatter automatically, unless the page sets `bread-crumbs`
+  or the site sets `breadcrumbs: true` (see [Breadcrumbs](configuration.qmd#breadcrumbs))
 - **Copy all files** to the build directory
 
 ### Frontmatter
@@ -362,6 +363,83 @@ sections:
   - title: Examples
     dir: demos
 ```
+
+## Pages Beside the Configuration {#root-pages}
+
+A page directly beside `great-docs.yml` publishes at the site root under its own name, as a page beside `_quarto.yml` does in a Quarto project. It needs no section and no configuration:
+
+```
+my-package/docs/
+├── great-docs.yml
+├── index.qmd          → /index.html (the homepage)
+├── overview.qmd       → /overview.html
+├── whatsnew.md        → /whatsnew.html
+├── 404.qmd            → /404.html
+└── _draft.qmd         (not published)
+```
+
+Great Docs publishes every `.qmd` and `.md` file there except:
+
+- homepage sources (`index.qmd`, `index.md`, `README.md` and `README.rst`)
+- names starting with `_` or `.`, which Quarto never renders, so a leading `_` keeps a page unpublished
+- files another setting reads, such as `skill.file` or an `include_in_header` file
+- files listed in `site_root.files`, which publish unchanged
+
+When `great-docs.yml` sits at the package root rather than in `docs/`, only `.qmd` files publish, because the `.md` files there (`CHANGELOG.md`, `CONTRIBUTING.md` and the like) are written for the repository.
+
+These pages get no sidebar. Links to them from other pages, and `{{{< include >}}}` paths inside them, work as written relative to the source files.
+
+### Navbar Links
+
+A page beside the configuration asks for a navbar link in its front matter, as a [custom static page](custom-pages.qmd#navbar-integration) does:
+
+```{.yaml filename="docs/whatsnew.qmd"}
+---
+title: Release notes
+navbar:
+  text: What's new
+  after: Tutorials
+---
+```
+
+`navbar: true` uses the page's title and `navbar: "What's new"` sets the text. Without `after`, the link goes before Reference. [`navbar_order`](configuration.qmd#navbar-order) orders these links with the rest of the navbar.
+
+### Choosing the Pages
+
+Use `site_root.pages` to publish only some of the pages, or none:
+
+```{.yaml filename="docs/great-docs.yml"}
+site_root:
+  pages: [overview.qmd, "guide-*.qmd"]   # only these names or globs
+  # pages: false                         # no pages
+```
+
+A name in the list that matches no page produces a warning.
+
+### Replacing a Project Page
+
+A page beside the configuration named like a [project page](community-files.qmd) replaces it: `contributing.qmd` publishes in place of the page Great Docs makes from `CONTRIBUTING.md`, so a homepage link to that page opens yours. The same holds for `code-of-conduct`, `roadmap`, `security`, `license`, `citation`, `package-info` and `changelog`. When you replace the changelog, package information or security page, the build warns and names the setting that stops Great Docs generating it, such as `changelog.enabled: false`, so the build can skip work whose result is never published. Other pages Great Docs generates, such as `skills.qmd` while `skill.enabled` is true, can't be replaced; the build stops with a message naming the setting.
+
+### The 404 Page
+
+`404.qmd` publishes as `404.html`, which GitHub Pages, Netlify and most other hosts serve for a missing address. It never gets a navbar link, stays out of `sitemap.xml` and has no canonical URL. Set [`site_url`](configuration.qmd#site-url) as well. Without it, the page loses its styles when a host serves it below the site root. The build warns when `404.qmd` publishes without `site_url`.
+
+### Files at the Site Root
+
+Other files beside the configuration publish only when `site_root.files` lists them. Each listed file publishes unchanged at the same path, even when no page links to it:
+
+```{.yaml filename="docs/great-docs.yml"}
+site_root:
+  files: [CNAME, api.json, "downloads/*.csv"]
+```
+
+A name that matches no file still publishes if a `pre_render` script writes it into the build directory. With `pre_render: build_api_index.py` writing `api.json`, the listing above publishes `/api.json`. After rendering, the build warns about each listed file that the site doesn't contain.
+
+A listed file can't replace something Great Docs writes, such as `sitemap.xml`, `llms.txt` or anything under `reference/`. The build stops and names what writes it. To publish your own `robots.txt` or `sitemap.xml`, turn off `seo.robots.enabled` or `seo.sitemap.enabled` first. To publish your own `llms.txt` or `llms-full.txt`, set `llms_txt.index` or `llms_txt.full` instead (see [Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files)).
+
+### Quarto Variables
+
+`{{{< var version >}}}` shortcodes read a `_variables.yml` beside the configuration, as they do in a Quarto project. A `pre_render` script can also write `_variables.yml` into the build directory.
 
 ## Next Steps
 

@@ -43,7 +43,8 @@ def register(
     Add the site's address, title, navbar, logo and favicons
 
     Set `website.site-url` to the site address when available. Enable page
-    navigation. Set the site title to the site's name when the name is
+    navigation, and show or hide breadcrumbs site-wide when `breadcrumbs` says
+    so. Set the site title to the site's name when the name is
     non-empty. Create the navbar.
     Include a provider-branded entry on the right when the project has a repository.
 
@@ -90,6 +91,8 @@ def register(
     if identity.url:
         website["site-url"] = identity.url
     website["page-navigation"] = True
+    if config.breadcrumbs is not None:
+        website["bread-crumbs"] = config.breadcrumbs
     if identity.name:
         website["title"] = identity.name
 

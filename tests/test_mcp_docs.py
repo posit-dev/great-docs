@@ -756,6 +756,15 @@ class TestGenerateMcpManifest:
         assert "documentation" in data
         assert data["documentation"]["url"].endswith("/reference/mcp/")
 
+    def test_documentation_url_follows_the_reference_directory(self, tmp_path: Path):
+        import json
+
+        generate_mcp_manifest(
+            self._server_info(), tmp_path, site_url="https://example.com/docs", reference_dir="api"
+        )
+        data = json.loads((tmp_path / ".well-known" / "mcp.json").read_text())
+        assert data["documentation"]["url"] == "https://example.com/docs/api/mcp/"
+
     @pytest.mark.parametrize(
         "repo_url",
         [

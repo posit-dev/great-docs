@@ -141,6 +141,25 @@ class Layout:
             dirs.append(self.build_dir.parent)
         return [d.resolve() for d in dirs]
 
+    def rendered_path(self, path: Path) -> Path:
+        """
+        Locate the copy of a build file that Quarto renders
+
+        A path relative to this location reaches the same files from every build directory
+        at the same depth, such as parallel render workers and historical versions.
+
+        Parameters
+        ----------
+        path
+            A file in the build directory.
+
+        Returns
+        -------
+        :
+            The resolved `path`.
+        """
+        return path.resolve()
+
     def build_dir_for(self, tag: str, latest_tag: str) -> Path:
         """
         Derive the Quarto project directory for a version tag

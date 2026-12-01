@@ -112,7 +112,8 @@ def mock_config(**values: object) -> NonCallableMagicMock:
     """
     Create a `Config` double with empty defaults
 
-    Each property reads as the empty value of its declared type, and each public method returns
+    Each property reads as the empty value of its declared type, except that the reference
+    index title and directory read as they do in a site without settings. Each public method returns
     the empty value of its declared return type. A method returning `Config` returns this
     double so configuration copies retain its settings. The empty value is `None` when the type admits
     `None`, and otherwise the type's falsy value, such as `False`, `""`, `[]` or `{}`. Reading or
@@ -142,6 +143,8 @@ def mock_config(**values: object) -> NonCallableMagicMock:
         config.reference_index_title = config.reference_title or translate(
             "api_reference", config.lang
         )
+    if "reference_output" not in values:
+        config.reference_output = "reference"
     return config
 
 
@@ -238,8 +241,8 @@ def reference_from_options(
     """
     Build a reference for renderer tests with explicit generation settings
 
-    Test cases can supply internal rendering fields, such as an alternative output
-    directory, that are unavailable in the site's configuration.
+    Test cases can supply internal rendering fields, such as an extra import directory,
+    that are unavailable in the site's configuration. `dir` sets the reference directory.
     """
     spec = ReferenceSpec(block["package"], block.get("sections") or [])
     signatures = block.get("callable_signatures", {})
@@ -248,6 +251,7 @@ def reference_from_options(
         reference_index_title=block.get("title", "Function reference"),
         reference_desc=block.get("desc"),
         reference_show_bases=block.get("show_bases", False),
+        reference_output=block.get("dir", "reference"),
         parser=block.get("parser", "numpy"),
         dynamic=block.get("dynamic"),
         members_on_same_page=block.get("members_on_same_page"),
@@ -256,7 +260,7 @@ def reference_from_options(
         callable_signatures_wrap=signatures.get("wrap", "per_parameter"),
     )
     args = {"extension_source": extension_source, "output_root": output_root}
-    fields = ("dir", "source_dir", "sidebar", "rewrite_all_pages", "typing_module_paths")
+    fields = ("source_dir", "sidebar", "rewrite_all_pages", "typing_module_paths")
     if not (overrides := {key: block[key] for key in fields if key in block}):
         return APIReference(config, spec, **args)
     if isinstance(sidebar := overrides.get("sidebar"), str):
@@ -1067,7 +1071,7 @@ def homepage_margin(docs: GreatDocs, *, api_block: dict[str, Any] | None = None)
         The project.
     api_block
         The API reference configuration, which decides whether the sidebar links to
-        `llms.txt`, or `None` for a site without one.
+        generated `llms.txt` files, or `None` for a site without one.
 
     Returns
     -------
@@ -1084,7 +1088,7 @@ def homepage_margin(docs: GreatDocs, *, api_block: dict[str, Any] | None = None)
         community_pages=community.write_pages(
             docs._config, docs.layout, make_run(docs).page_authors
         ),
-        has_llms_txt=llms_txt.is_planned(reference_spec(api_block)),
+        llms_txt=llms_txt.published(docs._config, reference_spec(api_block)),
     )
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .._cliref import click as cli_click
+from .._content import publish
 from .._website import changelog as changelog_page
 from .._website import page_status
 from .._website import tags as page_tags
@@ -76,12 +77,13 @@ def _webmcp_features(run: Run, config: Config) -> set[str]:
 
 def llms_txt(run: Run, config: Config, layout: Layout) -> Outcome:
     """
-    Write `llms.txt` and `llms-full.txt`
+    Publish `llms.txt` and `llms-full.txt`, from the project or generated
 
-    `llms.txt` lists the WebMCP tools when WebMCP is on. `llms-full.txt` includes user guide
-    pages and, when `cli.enabled` is set, Click command-line help. Both take API
-    documentation from the reference the build has prepared, so they include docstring
-    edits from object and docstring hooks.
+    A file named by `llms_txt.index` or `llms_txt.full` is copied unchanged. Otherwise the
+    file is generated: `llms.txt` lists the WebMCP tools when WebMCP is on, and
+    `llms-full.txt` includes user guide pages and, when `cli.enabled` is set, Click
+    command-line help. Both take API documentation from the reference the build has
+    prepared, so they include docstring edits from object and docstring hooks.
 
     Parameters
     ----------
@@ -96,40 +98,84 @@ def llms_txt(run: Run, config: Config, layout: Layout) -> Outcome:
     Returns
     -------
     :
-        The result line, or a skip reason when the build has no API reference.
-    """
-    reference = run.api_reference
-    if reference is None:
-        return Skipped("no API reference")
-    _ = llms_files.write_index(
-        layout,
-        reference,
-        run.project.manifest,
-        site_url=config.site_url,
-        report=print,
-        webmcp_tools=webmcp_tools.site_tools(config, _webmcp_features(run, config)),
-        webmcp_js_api=config.webmcp_js_api,
-    )
+        The result line, or a skip reason when the files are disabled, or when the
+        project supplies neither and the build has no API reference.
 
-    cli: CliCommand | None = None
+    Raises
+    ------
+    ValueError
+        If a configured file does not exist.
+    """
+    if not config.llms_txt_enabled:
+        return Skipped("llms_txt.enabled is false")
+    supplied = llms_files.project_files(config, layout)
+    for name, source in supplied.items():
+        _ = publish.copy_asset(layout, source, layout.build_dir / name)
+        print(f"Copied {source} to {layout.build_dir / name}")
+    copied = [f"Copied {name}" for name in supplied]
+
+    reference = run.api_reference
+    if reference is None or len(supplied) == 2:
+        return "; ".join(copied) if copied else Skipped("no API reference")
+    if llms_files.INDEX not in supplied:
+        _ = llms_files.write_index(
+            layout,
+            reference,
+            run.project.manifest,
+            site_url=config.site_url,
+            report=print,
+            webmcp_tools=webmcp_tools.site_tools(config, _webmcp_features(run, config)),
+            webmcp_js_api=config.webmcp_js_api,
+        )
+    if llms_files.FULL not in supplied:
+        _ = llms_files.write_full(
+            layout,
+            reference,
+            cli=_cli_help(run, config, layout),
+            user_guide=run.user_guide,
+            report=print,
+        )
+    created = " + ".join(
+        name for name in (llms_files.INDEX, llms_files.FULL) if name not in supplied
+    )
+    return "; ".join([*copied, f"Created {created}"])
+
+
+def _cli_help(run: Run, config: Config, layout: Layout) -> CliCommand | None:
+    """
+    Find the Click command whose help `llms-full.txt` includes
+
+    Parameters
+    ----------
+    run
+        Build state containing the package's names.
+    config
+        The project's configuration.
+    layout
+        The project's directories.
+
+    Returns
+    -------
+    :
+        The command, or `None` when `cli.enabled` is off or the command cannot be loaded.
+    """
     package_name = run.project.name if config.cli_enabled else None
     module = run.project.importable_name
-    if package_name and module:
-        try:
-            cli = cli_click.discover(
-                module,
-                layout.package_root,
-                cli_module=config.cli_module,
-                cli_name=config.cli_name,
-                display_name=package_name,
-                report=print,
-            )
-        except (ImportError, RuntimeError):
-            # The CLI reference step reports import and Typer conversion failures.
-            # Omit CLI help here so `llms-full.txt` is still written.
-            pass
-    _ = llms_files.write_full(layout, reference, cli=cli, user_guide=run.user_guide, report=print)
-    return "Created llms.txt + llms-full.txt"
+    if not package_name or not module:
+        return None
+    try:
+        return cli_click.discover(
+            module,
+            layout.package_root,
+            cli_module=config.cli_module,
+            cli_name=config.cli_name,
+            display_name=package_name,
+            report=print,
+        )
+    except (ImportError, RuntimeError):
+        # The CLI reference step reports import and Typer conversion failures.
+        # Omit CLI help here so `llms-full.txt` is still written.
+        return None
 
 
 def skills(run: Run, config: Config, layout: Layout) -> Outcome:

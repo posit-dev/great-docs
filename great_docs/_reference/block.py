@@ -99,7 +99,7 @@ def configure(config: Config, quarto_config: dict[str, Any], spec: ReferenceSpec
     """
     api_ref_config: dict[str, Any] = {
         "package": spec.package,
-        "dir": "reference",
+        "dir": config.reference_output,
         "title": config.reference_index_title,
     }
     if config.reference_desc:

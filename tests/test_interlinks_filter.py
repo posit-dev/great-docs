@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from great_docs._interlinks import Index, IndexEntry, write_index
+from great_docs._interlinks import AliasClaims, Index, IndexEntry, build_index, write_index
+from great_docs._interlinks.sphinx_inventory import Inventory, InventoryEntry
 
 _FILTER = (
     Path(__file__).parent.parent
@@ -471,3 +472,27 @@ def test_an_index_without_the_callable_roles_adds_no_parentheses(tmp_path):
 
     assert "/reference/run.html" in out
     assert "mypkg.run()" not in out
+
+
+def test_an_alias_of_this_project_links_a_package_level_name(tmp_path):
+    """
+    Link `p.findinds` through the alias and the re-exported package-level entry
+
+    The module-laid-out reference documents `pkg.maths.findinds`, so only the
+    package-level entry it also publishes gives the expanded name a target.
+    """
+    uri = "reference/maths.html#pkg.maths.findinds"
+    local = Inventory(
+        "pkg",
+        "1",
+        (
+            InventoryEntry("pkg.maths.findinds", "py", "function", 1, uri, "-"),
+            InventoryEntry("pkg.findinds", "py", "function", 1, uri, "pkg.maths.findinds"),
+        ),
+    )
+    index = build_index(local, AliasClaims(), [], aliases=["p"])
+
+    out = _run_filter_over_written_index("`p.findinds()` and [](`p.findinds`)\n", index, tmp_path)
+
+    assert out.count(f"/{uri}") == 2
+    assert '"p.findinds()"' in out

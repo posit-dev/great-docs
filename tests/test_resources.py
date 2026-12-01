@@ -9,6 +9,7 @@ NO_SKILL: dict[str, object] = {"skill": {"enabled": False}}
 
 
 def _register(root: Path, settings: dict[str, object]) -> dict[str, Any]:
+    root.mkdir(parents=True, exist_ok=True)
     (root / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
     config = write_config(root, settings)
     layout = Layout.make(root)
@@ -34,6 +35,7 @@ def test_lists_the_asset_directories_that_the_build_holds(tmp_path: Path):
     _mkdir(build_dir / "assets", "style.css")
     _mkdir(build_dir / "user-guide" / "images", "dark.png")
     _mkdir(build_dir / "user-guide" / "chapter", "page.qmd")
+    _mkdir(build_dir / "user-guide" / "chapter" / "data", "input.csv")
     _mkdir(build_dir / "recipes" / "_includes", "snippet.qmd")
     _mkdir(tmp_path / "recipes", "intro.qmd")
 
@@ -41,6 +43,7 @@ def test_lists_the_asset_directories_that_the_build_holds(tmp_path: Path):
 
     assert project["resources"] == [
         "logo.png",
+        "user-guide/chapter/data/**",
         "user-guide/images/**",
         "assets/**",
         "_shared/**",
@@ -89,3 +92,12 @@ def test_lists_the_mcp_manifest_only_through_the_skill_glob(tmp_path: Path):
     project = _register(tmp_path, {})
 
     assert project["resources"] == ["logo.png", "_shared/**", "skill.md", ".well-known/**"]
+
+
+def test_lists_the_llms_files_the_project_supplies(tmp_path: Path):
+    supplied = _register(tmp_path / "supplied", {**NO_SKILL, "llms_txt": {"full": "full.txt"}})
+    off = {"enabled": False, "index": "a.txt", "full": "b.txt"}
+    disabled = _register(tmp_path / "disabled", {**NO_SKILL, "llms_txt": off})
+
+    assert supplied["resources"] == ["logo.png", "_shared/**", "llms-full.txt"]
+    assert disabled["resources"] == ["logo.png", "_shared/**"]

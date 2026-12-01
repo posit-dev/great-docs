@@ -1,8 +1,8 @@
 """
 Write the command-line reference pages and their sidebar entries
 
-Pages go under `reference/cli/` in the build directory: an index listing every command, a page
-for the root command, and one page per subcommand, nested in a directory per group.
+Pages go under `cli/` in the reference directory: an index listing every command, a page for
+the root command, and one page per subcommand, nested in a directory per group.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import html
 import json
 import re
 from collections.abc import Callable, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from .._build import quarto
@@ -24,7 +24,22 @@ if TYPE_CHECKING:
     from .._project.layout import Layout
     from ..config import Config
 
-INDEX_PAGE = "reference/cli/index.qmd"
+
+def index_path(config: Config) -> str:
+    """
+    Locate the index page of the command-line reference
+
+    Parameters
+    ----------
+    config
+        The site configuration, which sets the reference directory.
+
+    Returns
+    -------
+    :
+        The index page relative to the Quarto project, such as `reference/cli/index.qmd`.
+    """
+    return f"{config.reference_output}/cli/index.qmd"
 
 # A code span: a run of backticks, its content, and a closing run of the same length
 _CODE_SPAN_RE = re.compile(r"(`+).+?(?<!`)\1(?!`)", flags=re.DOTALL)
@@ -39,7 +54,8 @@ def write_pages(
     Parameters
     ----------
     config
-        The site configuration, for `cli.sections`, `cli.title`, `cli.desc` and `lang`.
+        The site configuration, for the reference directory, `cli.sections`, `cli.title`,
+        `cli.desc` and `lang`.
     layout
         Project directories, including the build directory for the CLI reference pages.
     cli
@@ -65,7 +81,8 @@ def write_pages(
         cli["commands"] = [c for c in cli.get("commands", []) if c["name"] in listed]
 
     build_dir = layout.build_dir
-    cli_ref_dir = build_dir / "reference" / "cli"
+    cli_dir = f"{config.reference_output}/cli"
+    cli_ref_dir = build_dir / cli_dir
     cli_ref_dir.mkdir(parents=True, exist_ok=True)
 
     generated_files: list[SidebarItem] = []
@@ -76,21 +93,21 @@ def write_pages(
 
     # The index lists every command, as the API reference index lists objects; the root
     # command's own `--help` goes on its own page.
-    index_path = cli_ref_dir / "index.qmd"
-    _ = index_path.write_text(index_page(config, cli, entry_safe), encoding="utf-8")
+    index_file = cli_ref_dir / "index.qmd"
+    _ = index_file.write_text(index_page(config, cli, entry_safe), encoding="utf-8")
     # Label the index entry so it reads apart from the enclosing "CLI Reference" section title,
     # as the "API Index" link does.
     cli_index_label = translate("cli_index", config.lang)
-    generated_files.append({"text": cli_index_label, "href": INDEX_PAGE})
-    generated_paths.append(str(index_path.relative_to(build_dir)))
+    generated_files.append({"text": cli_index_label, "href": index_path(config)})
+    generated_paths.append(str(index_file.relative_to(build_dir)))
 
     root_path = cli_ref_dir / f"{entry_safe}.qmd"
     _ = root_path.write_text(command_page(config, cli, is_main=True), encoding="utf-8")
-    generated_files.append(f"reference/cli/{entry_safe}.qmd")
+    generated_files.append(f"{cli_dir}/{entry_safe}.qmd")
     generated_paths.append(str(root_path.relative_to(build_dir)))
 
     subcommand_items = _write_subcommand_pages(
-        config, build_dir, cli, cli_ref_dir, "reference/cli", generated_paths
+        config, build_dir, cli, cli_ref_dir, cli_dir, generated_paths
     )
 
     if config.cli_sections:
@@ -112,7 +129,7 @@ def contribution(config: Config, items: Sequence[SidebarItem]) -> Contribution:
     Parameters
     ----------
     config
-        The site configuration, for `cli.title` and `lang`.
+        The site configuration, for the reference directory, `cli.title` and `lang`.
     items
         The sidebar entries for the generated pages.
 
@@ -126,7 +143,7 @@ def contribution(config: Config, items: Sequence[SidebarItem]) -> Contribution:
     """
     title = config.cli_title or translate("cli_reference", config.lang)
     return Contribution(
-        navbar=(NavbarLink(text=navbar.REFERENCE.label(config), href=INDEX_PAGE),),
+        navbar=(NavbarLink(text=navbar.REFERENCE.label(config), href=index_path(config)),),
         sidebars=(Sidebar(id="cli-reference", title=title, contents=tuple(items)),),
     )
 
@@ -207,7 +224,7 @@ def index_page(config: Config, cli: CliCommand, entry_safe: str) -> str:
     Returns
     -------
     :
-        The Quarto Markdown for `reference/cli/index.qmd`.
+        The Quarto Markdown for the index page.
     """
     lang = config.lang
     title = config.cli_title or translate("cli_reference", lang)
@@ -223,7 +240,8 @@ def index_page(config: Config, cli: CliCommand, entry_safe: str) -> str:
     lines.append("shift-heading-level-by: 0")
     # Disabling breadcrumbs lets Quarto use the page title in the narrow-screen
     # navigation bar; CSS adds the prefix for the reference type.
-    lines.append("bread-crumbs: false")
+    if not config.show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("---")
     lines.append("")
 
@@ -364,7 +382,8 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
     lines.append("shift-heading-level-by: 0")
     # Disabling breadcrumbs lets Quarto use the page title in the narrow-screen
     # navigation bar; CSS adds the prefix for the reference type.
-    lines.append("bread-crumbs: false")
+    if not config.show_breadcrumbs:
+        lines.append("bread-crumbs: false")
     lines.append("---")
     lines.append("")
 
@@ -755,14 +774,15 @@ def order_sidebar_items(
     rank: dict[str, int] = {}
     for section in cli_sections:
         for cmd_name in section.get("contents", []):
-            safe = cmd_name.replace("-", "_")
-            _ = rank.setdefault(f"reference/cli/{safe}.qmd", len(rank))
+            _ = rank.setdefault(cmd_name.replace("-", "_"), len(rank))
 
     strings = [i for i in items if isinstance(i, str)]
     groups = [i for i in items if not isinstance(i, str)]
 
     base = len(rank)
-    ordered = sorted(enumerate(strings), key=lambda iv: (rank.get(iv[1], base + iv[0]),))
+    ordered = sorted(
+        enumerate(strings), key=lambda iv: (rank.get(PurePosixPath(iv[1]).stem, base + iv[0]),)
+    )
     return [path for _, path in ordered] + groups
 
 

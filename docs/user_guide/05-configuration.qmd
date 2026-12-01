@@ -314,6 +314,18 @@ Do not add `aliases` here. The standard library has no single root. An alias rew
 to a project's root module, which works when a project puts every name under one package, as
 numpy and pandas do.
 
+Prose that writes your own package by a short name, as in `import my_package as mp`, needs one
+more key beside `sources`:
+
+```yaml
+interlinks:
+  aliases: [mp]
+```
+
+With it, `` `mp.add()` `` and `` [](`mp.add`) `` link to your own reference as `my_package.add`.
+If a source declares the same alias, your package keeps it and the build log says so. See
+[Cross-Referencing](12-cross-referencing.qmd) for details.
+
 Inventories are downloaded during the build and cached, so repeated builds do no network work,
 and a build that cannot reach a project falls back to the copy it already has. A project it has
 never reached is reported and skipped, leaving those references unlinked rather than failing
@@ -369,7 +381,7 @@ dynamic: false
 
 ## API Reference Extensions
 
-To customise the API reference with Python, point `api_reference_extension` at a
+To customize the API reference with Python, point `api_reference_extension` at a
 file that defines `setup(extension)`:
 
 ```{.yaml filename="docs/great-docs.yml"}
@@ -379,7 +391,7 @@ api_reference_extension: _api_reference_extension.py  # null disables setup
 A relative path resolves against the directory of the configuration file, and an
 absolute path to a `.py` file also works. Great Docs checks the path when it reads
 the configuration, but runs the file only when it generates the API reference. See
-[API reference customisation](api-reference-customisation.qmd) for hooks, body
+[API reference customization](api-reference-customization.qmd) for hooks, body
 callbacks, custom renderers and the files preview watches.
 
 ## Repository integration
@@ -837,6 +849,22 @@ descriptions.
 
 See [Custom Sections](custom-sections.qmd) and [Blog](blog.qmd) for full details.
 
+## Site Root
+
+Pages beside `great-docs.yml`, such as `docs/overview.qmd`, publish at the site root under their
+own names, and their front matter can ask for a navbar link. Other files publish only when
+`site_root.files` lists them:
+
+```{.yaml filename="docs/great-docs.yml"}
+site_root:
+  pages: null              # default: every .qmd and .md page; false for none; or a list
+  files: [CNAME, api.json] # published unchanged, including files a pre_render script writes
+```
+
+`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration. See
+[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page and
+replacing generated pages.
+
 ## Navbar Order
 
 By default, navbar items appear in the order they are added during the build (Reference, Changelog,
@@ -855,6 +883,98 @@ and Tags) accept either their English or translated label, so the list above wor
 `site.lang`. `navbar_after` follows the same matching rule. Items not listed follow the listed
 items in their original order. Use `navbar_order` to put a specific item, such as the User Guide,
 first.
+
+## Navigation and Footer
+
+Great Docs writes the `website` block of the generated `_quarto.yml`: the navbar, the sidebars and
+the page footer. To change any part of it, write Quarto's own
+[website settings](https://quarto.org/docs/websites/website-navigation.html) under
+`quarto.website`. Great Docs merges them over what it generates, so you only write what differs.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+    repo-actions: [issue]
+    search:
+      type: overlay
+    navbar:
+      collapse-below: lg
+      left:
+        - {text: Home, href: index.qmd}
+        - "{{ contents }}"
+        - {text: Blog, href: "https://blog.example.org"}
+      right: []
+      tools:
+        - icon: github
+          href: https://github.com/owner/pkg
+        - icon: envelope
+          href: mailto:team@example.org
+    page-footer:
+      center: "© 2026 The Pkg Developers."
+      right:
+        - icon: globe
+          href: https://example.org
+```
+
+With this file, the navbar shows Home, then the items Great Docs generates (User Guide, Reference,
+Changelog and so on), then Blog. The repository entry on the right is gone, and the GitHub and
+email icons sit before the Great Docs widgets (the dark-mode toggle, keyboard shortcuts and
+search). The footer shows your text followed by "Site created with Great Docs", with a globe icon
+on the right.
+
+The merge follows these rules:
+
+- Mappings merge key by key, and your value wins. `navbar.collapse-below` above keeps the
+  generated logo and title.
+- A list replaces the generated list. `right: []` removes the repository entry.
+- The string `"{{ contents }}"` in a list stands for the items Great Docs generates there. Without
+  it, `navbar.left` holds only your items, `navbar_order` no longer applies, and the build warns
+  about any generated page that no navbar item or sidebar links to.
+- A sidebar merges with the generated sidebar that has the same `id`, and your sidebars come
+  first, so a page listed in one of them shows your sidebar. Great Docs generates `user-guide`,
+  `reference`, `cli-reference`, `mcp-reference`, and a sidebar for each custom section with more
+  than one page, named after its published directory (such as `tutorials`). Ids starting with
+  `gd-full-` are reserved.
+- A footer slot (`left`, `center` or `right`) replaces the generated slot. While `attribution` is
+  `true`, the "Site created with Great Docs" line follows your `center`. Text in place of a
+  mapping (`page-footer: "..."`) sets `center`.
+- `null` removes the generated value: `page-footer: null` leaves the site without a footer.
+
+This sidebar keeps the generated API reference sections and puts a home link above them, with the
+section tree expanded two levels deep:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    sidebar:
+      - id: reference
+        collapse-level: 2
+        contents:
+          - {text: "**Home**", href: index.qmd}
+          - "{{ contents }}"
+```
+
+A link can name an authored page by its source path, relative to `great-docs.yml`, as
+`user_guide/01-overview.qmd`, or by its published path, as `user-guide/overview.qmd`, with or
+without a `#fragment`. Generated pages, such as the API reference, have only published paths:
+`reference/index.qmd`, for example. Of Quarto's `repo-actions`, only `issue` works: the `edit`
+and `source` actions don't link to your source files. Only the `website` block is merged. Put
+`format.html` settings under `site`.
+
+## Breadcrumbs
+
+By default, user guide, section, custom and reference pages hide Quarto's breadcrumbs, so that
+narrow screens show the page title in the navigation bar. Blog posts keep them. Use `breadcrumbs`
+to show or hide them on every page:
+
+```{.yaml filename="docs/great-docs.yml"}
+breadcrumbs: true
+```
+
+`true` shows breadcrumbs on every page, and `false` hides them on every page. A page's own
+`bread-crumbs` front matter still wins. Set breadcrumbs here: the build rejects `bread-crumbs`
+under `quarto.website`.
 
 ## Reference Section Order
 
@@ -979,6 +1099,35 @@ reference:
         - MyClass
 ```
 
+### URL Path [version-badge new 0.18] {#reference-output}
+
+The API reference is published under `reference/` by default, so a class page has an address
+such as `https://example.org/reference/MyClass.html`. Set `reference.output` to publish it under
+another directory:
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  output: api
+```
+
+The class page then has the address `https://example.org/api/MyClass.html`. The navbar, the
+sidebar, `objects.inv`, `llms.txt`, the sitemap and cross-references follow the setting, and so
+do the [CLI](cli-documentation.qmd) and MCP references, which move to `api/cli/` and
+`api/mcp/`. In a [versioned site](multi-version-docs.qmd), every version uses the directory, as
+in `v/0.1/api/MyClass.html`.
+
+The value is one directory name made of letters, digits, `-` and `_`. It must start with a letter
+or a digit and cannot be a directory that Great Docs fills with other pages, such as
+`user-guide`. A custom section or custom page directory cannot publish into it.
+
+`reference.output` needs the mapping form of `reference`; put your sections under
+`reference.sections`. With `reference: false`, a CLI or MCP reference stays under `reference/`.
+
+Changing the directory of a published site changes its addresses. Great Docs does not redirect
+the old addresses, so links from other sites to your reference pages will break. Links that you
+wrote by hand in your own pages, such as `[MyClass](../reference/MyClass.qmd)`, also keep their
+path; cross-references such as ``[](`mypackage.MyClass`)`` follow the new directory.
+
 ## Agent Skills (skill.md)
 
 Great Docs supports the [Agent Skills](https://agentskills.io/) open standard, which gives AI
@@ -1003,6 +1152,22 @@ skill:
 For the full guide — including how to write a skill, the resolution order, multi-skill mode,
 the `great-docs skill` CLI, freshness checking, and the Python API — see
 [Agent Skills](38-agent-skills.qmd).
+
+## llms.txt
+
+Great Docs generates `llms.txt` and `llms-full.txt` for a site with an API reference. A path
+publishes the project's own file in place of the generated one, and `enabled: false` publishes
+neither:
+
+```{.yaml filename="docs/great-docs.yml"}
+llms_txt:
+  enabled: true          # false publishes neither file
+  index: null            # your own llms.txt, such as llms.txt; null generates it
+  full: null             # your own llms-full.txt; null generates it
+```
+
+A configured file that does not exist stops the build. See
+[Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files).
 
 ## WebMCP [version-badge new 0.18]
 
@@ -1188,7 +1353,7 @@ display_name: My Package  # Custom display name for navbar/title
 # Docstring Parser
 parser: numpy  # Auto-detected: numpy, google, or sphinx
 
-# API reference customisation
+# API reference customization
 api_reference_extension: null  # Optional .py path, relative to this file
 
 # API Discovery
