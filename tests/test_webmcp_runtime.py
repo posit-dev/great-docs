@@ -131,6 +131,7 @@ _SITE_INFO = SiteInfo(
     repo="https://github.com/acme/example",
     license="MIT",
     install=("pip install example",),
+    reference_dir="reference",
 )
 
 

@@ -17,7 +17,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "project_type": "python",
     "parser": "numpy",
     # Added after the snapshot: the projects this one links out to.
-    "interlinks": {"sources": {}, "add_function_parentheses": True},
+    "interlinks": {"aliases": [], "sources": {}, "add_function_parentheses": True},
     "callable_signatures": {"style": "highlighted", "wrap": "per_parameter"},
     "dynamic": True,
     "jupyter": "python3",
@@ -57,12 +57,16 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
         "html-math-method": "katex",
         "lang": "en",
     },
+    # Added after the snapshot: settings merged over the generated `website` block.
+    "quarto": {"website": {}},
     "show_dates": False,
     "show_author": True,
     "show_security": True,
     "changelog": {"enabled": True, "max_releases": 50},
     "sections": [],
     "custom_pages": None,
+    # Added after the snapshot: pages and files published at the site root.
+    "site_root": {"pages": None, "files": []},
     "homepage": "index",
     "user_guide": None,
     "bibliography": [],
@@ -104,6 +108,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "navbar_style": None,
     "navbar_color": None,
     "navbar_order": None,
+    # Added after the snapshot: whether pages show breadcrumbs.
+    "breadcrumbs": None,
     "ref_section_order": [],
     "content_style": {"preset": None, "pages": "all"},
     "scale_to_fit": None,
@@ -134,6 +140,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
         "extra_body": None,
         "skills": [],
     },
+    # Added after the snapshot: project-supplied llms.txt files.
+    "llms_txt": {"enabled": True, "index": None, "full": None},
     # Added after the snapshot: tools for in-browser AI agents.
     "webmcp": {
         "enabled": False,

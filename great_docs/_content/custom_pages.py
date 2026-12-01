@@ -270,7 +270,8 @@ def publish(
                 qmd_front_matter = dict(front_matter.data)
                 _ = qmd_front_matter.pop("layout", None)
                 _ = qmd_front_matter.setdefault("title", page_title)
-                _ = qmd_front_matter.setdefault("bread-crumbs", False)
+                if not config.show_breadcrumbs:
+                    _ = qmd_front_matter.setdefault("bread-crumbs", False)
                 qmd_body = body if body.endswith("\n") else f"{body}\n"
                 qmd_content = f"---\n{format_yaml(qmd_front_matter)}\n---\n\n{qmd_body}"
                 _ = dest_path.with_suffix(".qmd").write_text(

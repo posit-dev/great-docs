@@ -11,7 +11,7 @@ def markdown(
     package_name: str | None,
     description: str,
     *,
-    has_api_reference: bool,
+    reference_index: str | None,
     has_user_guide: bool,
 ) -> str:
     """
@@ -26,8 +26,9 @@ def markdown(
         The package name, or `None` if it is unknown.
     description
         The package description, or `""` if it has none.
-    has_api_reference
-        Whether the site has an API reference.
+    reference_index
+        The API reference index page relative to the project, or `None` when the site has
+        no API reference.
     has_user_guide
         Whether the site has a user guide.
 
@@ -43,8 +44,8 @@ def markdown(
     lines += ["### Installation", "", "```bash", f"pip install {name}", "```", ""]
 
     links: list[str] = []
-    if has_api_reference:
-        links.append("- [API Reference](reference/index.qmd) — Full API documentation")
+    if reference_index is not None:
+        links.append(f"- [API Reference]({reference_index}) — Full API documentation")
     if has_user_guide:
         links.append("- [User Guide](user-guide/index.qmd) — Guides and tutorials")
     if links:

@@ -2030,6 +2030,13 @@ body.quarto-light .navbar .navbar-toggler-icon {
 
 /* Search button - styled to match dark-mode toggle and GitHub widget */
 
+/* Tools from `navbar.tools` share one row with the widget tray that follows them */
+.navbar .quarto-navbar-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
 /* Navbar widget container — groups search, toggle, and GitHub into a flex row */
 #gd-navbar-widgets {
     display: flex;
@@ -3912,6 +3919,12 @@ body.quarto-dark .gd-keyboard-btn {
     align-items: center;
     justify-content: center;
     margin-right: 0;
+}
+
+/* A theme with light and dark modes gets a toggle from Quarto as well. Great
+   Docs' toggle also switches Quarto's stylesheets, so it replaces Quarto's. */
+body:has(#dark-mode-toggle) .quarto-color-scheme-toggle {
+    display: none !important;
 }
 
 .dark-mode-toggle {

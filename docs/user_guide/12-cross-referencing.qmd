@@ -38,6 +38,12 @@ Your site publishes that inventory as `objects.inv` at its root, the format Sphi
 projects both read, so other projects can link into your documentation the same way you link
 into theirs.
 
+An API reference laid out module by module documents each object under its module, yet readers
+import many of them from the package. The inventory lists those under both names. A function
+documented as `my_package.maths.add` and imported into `my_package/__init__.py` is also listed
+as `my_package.add`, pointing at the same entry, so `` `my_package.add()` `` links in your prose
+and in every project that links to yours.
+
 ## Linking to Another Project
 
 Configure the projects you want to reach under `interlinks.sources`, naming each one and the URL
@@ -61,6 +67,25 @@ Code autolinks stay inside your own project. A bare `` `array` `` in your prose 
 rather than linked into another project's documentation.
 
 See [Configuration](05-configuration.qmd) for the full set of fields a source accepts.
+
+## An Alias for Your Own Package
+
+Docstrings often write a package by the name it is imported as. A project that documents
+`import my_package as mp` writes `` `mp.add()` `` throughout. List that name under
+`interlinks.aliases` and those references link to your own pages:
+
+```yaml
+interlinks:
+  aliases: [mp]
+```
+
+The alias stands for your package, so `` `mp.add()` `` is read as `my_package.add()` and links
+wherever that name does. This works for code autolinks and for explicit references such as
+`` [](`mp.Pipeline`) ``. A name your package does not document, such as a module-level instance,
+stays unlinked.
+
+An alias names one package. If a source in `interlinks.sources` also declares it, your own
+package keeps it and the build log notes the clash.
 
 ## When a Short Name Is Ambiguous
 

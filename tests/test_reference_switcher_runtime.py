@@ -20,14 +20,12 @@ HARNESS = ROOT / "tests" / "js" / "reference_switcher_harness.js"
 _PYTHON_EYE = 'd="M11 6l0 .01"'
 
 
-def _switcher(sections: str, pathname: str = "/reference/index.html") -> str:
+def _switcher(
+    sections: str, pathname: str = "/reference/index.html", ref_dir: str | None = None
+) -> str:
+    options = {"sections": sections, "pathname": pathname, "refDir": ref_dir}
     completed = subprocess.run(
-        [
-            "node",
-            str(HARNESS),
-            str(SCRIPT),
-            json.dumps({"sections": sections, "pathname": pathname}),
-        ],
+        ["node", str(HARNESS), str(SCRIPT), json.dumps(options)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -82,3 +80,8 @@ def test_python_logo_is_decorative_and_takes_the_text_colour():
     assert 'aria-hidden="true"' in svg
     assert 'stroke="currentColor"' in svg
     assert 'width="1em" height="1em"' in svg
+
+
+def test_dropdown_finds_the_current_section_in_the_configured_reference_directory():
+    html = _switcher("api,cli,mcp", "/api/mcp/index.html", ref_dir="api")
+    assert _labels(html)[0] == "MCP"

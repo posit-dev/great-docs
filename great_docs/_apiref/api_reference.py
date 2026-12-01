@@ -62,6 +62,8 @@ class APIReference:
     sections: list[SpecSection]
     settings: Settings
     site_toc_depth: int
+    show_breadcrumbs: bool
+    """Whether the reference pages show their breadcrumbs"""
     extension: Extension
 
     def __init__(
@@ -98,6 +100,7 @@ class APIReference:
         """
         depth = config.site.get("toc-depth")
         self.site_toc_depth = depth if isinstance(depth, int) else _DEFAULT_SITE_TOC_DEPTH
+        self.show_breadcrumbs = config.show_breadcrumbs
         self.settings = Settings.make(config, dynamic=dynamic, source_links=source_links)
         self.package = spec.package
         self.title = config.reference_index_title
@@ -256,9 +259,21 @@ class APIReference:
     @cached_property
     def manifest(self) -> Manifest:
         """The pages to write and the objects to index, computed once per instance"""
-        from .collect import build_manifest
+        from .collect import Manifest, build_manifest
+        from .reexports import reexport_items
 
-        return build_manifest(self.resolved, dir=self.settings.dir)
+        manifest = build_manifest(self.resolved, dir=self.settings.dir)
+        # Without a package name, sections give full paths and nothing is re-exported
+        if not self.package:
+            return manifest
+        try:
+            package = self.get_object(self.package)
+        except ObjectNotFoundError:
+            # Sections may name objects outside an unimportable package, which then
+            # re-exports nothing.
+            return manifest
+        items = manifest.items
+        return Manifest(pages=manifest.pages, items=[*items, *reexport_items(package, items)])
 
     @property
     def items(self) -> list[InventoryItem]:
@@ -290,7 +305,12 @@ class APIReference:
         )
 
         _log.info("Collecting docs pages")
-        object_pages = collect_pages(pages, self.extension, site_toc_depth=self.site_toc_depth)
+        object_pages = collect_pages(
+            pages,
+            self.extension,
+            site_toc_depth=self.site_toc_depth,
+            show_breadcrumbs=self.show_breadcrumbs,
+        )
         typing_pages = collect_typing_information(s.typing_module_paths, self)
         fingerprint = self.extension.fingerprint()
         index.write(fingerprint=fingerprint)

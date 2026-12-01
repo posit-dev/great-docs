@@ -50,14 +50,18 @@ GitHub accepts `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, and `SECURITY.md` in you
 Both locations work without configuration.
 
 Great Docs generates `contributing.qmd`, `code-of-conduct.qmd`, and `security.qmd` from the files
-it finds, then links them from the homepage. Link to these generated pages instead of embedding
-the source files in another page. An include such as
-`{{{< include "../../../.github/CONTRIBUTING.md" >}}}` depends on the build directory's depth.
+it finds, then links them from the homepage. To embed a source file in another page as well, write
+the include path relative to that page's source file. In `docs/user_guide/get-involved.qmd`, use
+`{{{< include ../../.github/CONTRIBUTING.md >}}}`.
 :::
 
 The original Markdown content is preserved, so any formatting, images, or links in your community
 files carry through to the documentation site. The generated `.qmd` files are recreated on every
 build, so changes to the source files are always picked up.
+
+To write the page yourself, put a page with the generated name beside `great-docs.yml`, such as
+`docs/contributing.qmd`. It publishes in place of the generated page, so a homepage link to that
+page opens yours. See [Pages Beside the Configuration](custom-sections.qmd#root-pages).
 
 ## Example
 

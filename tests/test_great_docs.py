@@ -5237,25 +5237,29 @@ def test_homepage_margin_with_authors():
         assert "Jane Doe" in result
 
 
-def test_homepage_margin_llms_links():
-    """Verify that the sidebar links to `llms.txt` files only when they will be generated"""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        docs = GreatDocs(project_path=tmp_dir)
-        api_block = {"package": "os", "sections": [{"title": "Core", "contents": ["os.getcwd"]}]}
-        result = homepage_margin(docs, api_block=api_block)
-
-        assert "llms.txt" in result
-        assert "llms-full.txt" in result
+OS_API_BLOCK = {"package": "os", "sections": [{"title": "Core", "contents": ["os.getcwd"]}]}
 
 
-def test_homepage_margin_no_llms_links_without_api_reference():
-    """A docs-only site gets no llms.txt links, because no files are generated (#350)."""
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        docs = GreatDocs(project_path=tmp_dir)
-        result = homepage_margin(docs, api_block=None)
+@pytest.mark.parametrize(
+    ("settings", "api_block", "links"),
+    [
+        ("", OS_API_BLOCK, ["llms.txt", "llms-full.txt"]),
+        # A docs-only site generates neither file (#350)
+        ("", None, []),
+        ("llms_txt:\n  enabled: false\n", OS_API_BLOCK, []),
+        ("llms_txt:\n  index: own.txt\n", None, ["llms.txt"]),
+    ],
+    ids=["generated", "no API reference", "disabled", "supplied"],
+)
+def test_homepage_margin_links_the_published_llms_files(
+    settings: str, api_block: dict[str, Any] | None, links: list[str], tmp_path: Path
+):
+    (tmp_path / "great-docs.yml").write_text(settings, encoding="utf-8")
+    docs = GreatDocs(project_path=str(tmp_path))
 
-        assert "llms.txt" not in result
-        assert "llms-full.txt" not in result
+    result = homepage_margin(docs, api_block=api_block)
+
+    assert re.findall(r"\[(llms[-\w]*\.txt)\]", result) == links
 
 
 LLMS_TXT_QUARTO_YMLS = [
@@ -5303,7 +5307,7 @@ def test_freeze_writes_the_llms_files_build_would(label: str, tmp_path: Path):
     _write_llms_txt_quarto_yml(docs.layout.build_dir, label)
     log = BuildLog(stream=io.StringIO())
     api_block = _written_api_block(docs)
-    available = llms_txt.is_planned(reference_spec(api_block))
+    available = bool(llms_txt.published(docs._config, reference_spec(api_block)))
 
     with ExitStack() as stack:
 
@@ -5312,7 +5316,7 @@ def test_freeze_writes_the_llms_files_build_would(label: str, tmp_path: Path):
         ) -> tuple[Outcome, APIReference | None]:
             # The real API step gives a reference to every block that plans the text
             # export, or stops the build.
-            if run.api_spec is not None and llms_txt.is_planned(run.api_spec):
+            if run.api_spec is not None and llms_txt.published(docs._config, run.api_spec):
                 run.api_reference = stack.enter_context(
                     prepared_reference(
                         {"package": run.api_spec.package, "sections": run.api_spec.sections}
@@ -9111,7 +9115,7 @@ def test_build_llms_txt_error_handled(tmp_path, capsys):
     """
     Check that a failure writing `llms.txt` warns and the build continues
     """
-    docs = _buildable_docs(tmp_path)
+    docs = _buildable_docs(tmp_path, llms_txt_enabled=True)
 
     with prepared_reference({"package": "json", "sections": [{"contents": ["dumps"]}]}) as active:
 
@@ -9154,7 +9158,7 @@ def test_build_skill_md_error_handled(tmp_path, capsys):
 
 def test_build_log_numbers_every_step(tmp_path, capsys):
     """
-    Check that the log numbers all twenty-two steps in order and reports all of them as run
+    Check that the log numbers all twenty-four steps in order and reports all of them as run
     """
     docs = _buildable_docs(tmp_path)
 
@@ -9163,7 +9167,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
 
     out = capsys.readouterr().out
     headings = re.findall(r"Step\s+(\d+)/(\d+) \S (.+?) [━-]", out)
-    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 22) for n in range(1, 23)]
+    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 24) for n in range(1, 25)]
     assert [title for *_, title in headings] == [
         "Prepare build directory",
         "Configure API reference",
@@ -9176,6 +9180,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Process User Guide",
         "Process custom sections",
         "Process custom pages",
+        "Publish pages beside the configuration",
         "Process page tags",
         "Process page status badges",
         "Prepare WebMCP pages",
@@ -9184,11 +9189,12 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Generate llms.txt / llms-full.txt",
         "Build interlinks index",
         "Prepare freeze cache",
+        "Publish files beside the configuration",
         "Build site with Quarto",
         "Write the WebMCP manifest",
         "Generate SEO files",
     ]
-    assert "Build complete — 22/22 steps" in out
+    assert "Build complete — 24/24 steps" in out
 
 
 def test_discover_with_explicit_cli_module(tmp_path):
@@ -19729,25 +19735,29 @@ def test_sitemap_page_type():
     Classify rendered paths for sitemap settings
     """
     # Homepage
-    assert sitemap.page_type("index.html") == "homepage"
+    assert sitemap.page_type("index.html", "reference") == "homepage"
 
     # Reference pages
-    assert sitemap.page_type("reference/MyClass.html") == "reference"
-    assert sitemap.page_type("reference/index.html") == "reference"
+    assert sitemap.page_type("reference/MyClass.html", "reference") == "reference"
+    assert sitemap.page_type("reference/index.html", "reference") == "reference"
 
     # User guide
-    assert sitemap.page_type("user-guide/intro.html") == "user_guide"
-    assert sitemap.page_type("user-guide/configuration.html") == "user_guide"
+    assert sitemap.page_type("user-guide/intro.html", "reference") == "user_guide"
+    assert sitemap.page_type("user-guide/configuration.html", "reference") == "user_guide"
 
     # Changelog
-    assert sitemap.page_type("changelog.html") == "changelog"
+    assert sitemap.page_type("changelog.html", "reference") == "changelog"
 
     # Recipes (treated as user guide)
-    assert sitemap.page_type("recipes/custom-css.html") == "user_guide"
+    assert sitemap.page_type("recipes/custom-css.html", "reference") == "user_guide"
 
     # Default for other pages
-    assert sitemap.page_type("about.html") == "default"
-    assert sitemap.page_type("some/nested/page.html") == "default"
+    assert sitemap.page_type("about.html", "reference") == "default"
+    assert sitemap.page_type("some/nested/page.html", "reference") == "default"
+
+    # A configured reference directory
+    assert sitemap.page_type("api/MyClass.html", "api") == "reference"
+    assert sitemap.page_type("reference/MyClass.html", "api") == "default"
 
 
 def test_sitemap_write():
@@ -21099,7 +21109,7 @@ def test_sitemap_write_no_base_url(capsys):
 
 def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
     """
-    Leave noindex pages, redirect stubs and older versions out of the sitemap
+    Leave noindex pages, redirect stubs, the 404 page and older versions out of the sitemap
     """
     (tmp_path / "great-docs.yml").write_text(
         "seo:\n  canonical:\n    base_url: https://example.com/\nversions:\n  - '0.2'\n  - '0.1'\n"
@@ -21110,6 +21120,7 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
         "index.html": "<html><head></head></html>",
         "skills.html": '<html><head><meta name="robots" content="noindex, nofollow"></head></html>',
         "old-intro.html": '<html><head><meta http-equiv="refresh" content="0;URL=\'intro.html\'">',
+        "404.html": "<html><head></head></html>",
         "v/latest/index.html": '<html><head><meta http-equiv="refresh" content="0; url=/">',
         "v/0.1/index.html": "<html><head></head></html>",
     }

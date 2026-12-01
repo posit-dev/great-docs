@@ -23,6 +23,7 @@ from . import (
     quarto_yml,
     scripts,
     social_cards,
+    website_overlay,
 )
 from . import resources as project_resources
 from .navigation import brand, reference_switcher
@@ -32,6 +33,7 @@ from .navigation import navbar as nav_navbar
 
 if TYPE_CHECKING:
     from .._build.facts import Facts
+    from .._content.pages import PageMap
     from .._contribution import Contribution
     from .._project.layout import Layout
     from .._project.repository import Repository
@@ -56,6 +58,7 @@ def assemble(
     has_changelog: bool,
     has_skills: bool,
     contributions: Sequence[Contribution],
+    pages: PageMap,
     report: Callable[[str], None],
     warn: Callable[[str], None],
 ) -> None:
@@ -63,7 +66,8 @@ def assemble(
     Merge Great Docs' site-wide settings into a Quarto configuration
 
     Add pre-render scripts, theme, resources, page scripts, stylesheets, navigation,
-    footer, canonical links and social cards. Apply the build steps' contributions
+    footer, canonical links and social cards, then merge the user's `quarto.website`
+    settings over the `website` block. Apply the build steps' contributions
     in order and preserve unrelated configuration. Copy referenced files, including
     logos, header includes, the metadata partial and the social card image, into the
     build directory.
@@ -98,9 +102,13 @@ def assemble(
     contributions
         Navigation, resources, render exclusions and script data recorded by build
         steps, in build step order.
+    pages
+        The published paths of authored pages, for links in `quarto.website` that name
+        a page by its source path.
     report
         Callback for messages about the settings, such as the bibliography files
-        used and unknown icon names.
+        used, unknown icon names and `quarto.website` settings that drop generated
+        navigation.
     warn
         Callback for warnings about the social card image.
 
@@ -157,6 +165,7 @@ def assemble(
     reference_switcher.register(
         quarto_config, config, build_dir, has_api_reference=has_api_reference
     )
+    reference_switcher.register_directory(quarto_config, config)
     nav_icons.register(quarto_config, config, report=report)
 
     # The API reference step adds the reference sidebar later, when it finds exports.
@@ -189,6 +198,11 @@ def assemble(
 
     # Reorder after every step above that adds a navbar item.
     nav_navbar.reorder(quarto_config, config)
+
+    # The user's `quarto.website` settings override every generated navbar item, sidebar
+    # and footer above. Later build steps, such as reference sidebar pruning and sidebar
+    # sharing, then work on the merged navigation.
+    website_overlay.apply(quarto_config, config, layout, pages, report=report)
 
     if config.has_versions:
         version_selector.register(quarto_config, config)

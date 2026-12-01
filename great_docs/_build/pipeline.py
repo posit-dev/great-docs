@@ -26,6 +26,7 @@ from .._project import Project
 from .._reference.exports import Exports
 from .._subprocess import TEXT_MODE_KWARGS
 from .._website import page_dates
+from .._website.ai_agents import llms_txt as llms_files
 from .._website.navigation import shared_sidebar
 from ..config import Config
 from . import (
@@ -496,6 +497,11 @@ def preparation_steps(
             ),
             fails_on=(ValueError,),
         ),
+        Step(
+            "Publish pages beside the configuration",
+            lambda: content.site_root_pages(run, config, layout, page_authors=run.page_authors),
+            fails_on=(ValueError,),
+        ),
         Step("Process page tags", lambda: generated.tags(run, config, layout)),
         Step(
             "Process page status badges",
@@ -516,7 +522,7 @@ def preparation_steps(
         Step(
             "Generate llms.txt / llms-full.txt",
             lambda: generated.llms_txt(run, config, layout),
-            fails_on=(ExtensionError,),
+            fails_on=(ExtensionError, ValueError),
             warn=Warn(
                 USER_CODE_ERRORS, "Error generating llms.txt", "llms.txt generation had issues"
             ),
@@ -553,6 +559,11 @@ def preparation_steps(
             lambda: passes.shared_sidebars(run, config, layout, log),
             quiet=False,
             listed=False,
+        ),
+        Step(
+            "Publish files beside the configuration",
+            lambda: content.site_root_files(run, config, layout),
+            fails_on=(ValueError,),
         ),
     ]
     if write_quarto_config:
@@ -605,6 +616,12 @@ def _finishing_steps(
             )
         )
     steps += [
+        Step(
+            "Check files beside the configuration",
+            lambda: finish.site_root_files(config, layout),
+            quiet=False,
+            listed=False,
+        ),
         Step(
             "Write the WebMCP manifest",
             lambda: finish.webmcp_manifest(run, config, layout, log),
@@ -709,7 +726,10 @@ def _watch(
     preview_env[shared_sidebar.PREVIEW_ENV] = "1"
     package_init = run.project.package_init if config.is_python_project else None
     package = package_init.parent if package_init is not None else None
-    initial_paths = run.api_reference.extension_watch_paths if run.api_reference is not None else ()
+    initial_paths = (
+        *(run.api_reference.extension_watch_paths if run.api_reference is not None else ()),
+        *llms_files.project_files(config, layout).values(),
+    )
     inputs = watch.WatchInputs.make(layout, package, initial_paths)
     reported_inputs: set[Path] = set()
 

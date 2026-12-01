@@ -29,13 +29,14 @@ import copy
 import io
 import re
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 
 from yaml12 import read_yaml
 
 from ._config_compat import normalise_member_placement
+from ._yaml import YamlMapping
 
 if TYPE_CHECKING:
     from typing import Any, TypeAlias
@@ -75,6 +76,12 @@ _LEGACY_SITE_KEYS: tuple[str, ...] = (
 
 # Docstring formats the API reference renderer can parse.
 _PARSERS: tuple[str, ...] = ("numpy", "google", "sphinx")
+
+# The list form of `reference` has nowhere to declare `output`, so its default lives here.
+_DEFAULT_REFERENCE_OUTPUT = "reference"
+
+# A single URL path segment that is not hidden from Quarto or the site.
+_REFERENCE_OUTPUT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 class ConfigError(ValueError):
@@ -173,6 +180,10 @@ class Config:
             cast("ConfigDict", reference).get("show_bases", False), bool
         ):
             raise ConfigError(f"{self.config_path}: reference.show_bases must be true or false.")
+        if isinstance(reference, dict):
+            self._validate_reference_output(
+                cast("ConfigDict", reference).get("output"), self.config_path
+            )
 
         config = self._normalize_shorthands(config)
         self._validate_repository(config)
@@ -187,6 +198,14 @@ class Config:
             )
         config["parser"] = self._validate_parser(config["parser"], self.config_path)
         config["webmcp"] = self._validate_webmcp(config["webmcp"], self.config_path)
+        config["site_root"] = self._validate_site_root(config["site_root"], self.config_path)
+        self._validate_llms_txt(config["llms_txt"], self.config_path)
+        self._validate_quarto(config["quarto"], self.config_path)
+        if config["breadcrumbs"] is not None and not isinstance(config["breadcrumbs"], bool):
+            raise ConfigError(
+                f"{self.config_path}: breadcrumbs: {config['breadcrumbs']!r} "
+                "must be true, false or null."
+            )
         return config
 
     def _validate_repository(self, config: ConfigDict) -> None:
@@ -262,6 +281,111 @@ class Config:
         return cast("str", value)
 
     @staticmethod
+    def _validate_quarto(value: object, config_path: Path) -> None:
+        """
+        Check that `quarto` holds a `website` mapping that Great Docs can merge
+
+        Parameters
+        ----------
+        value
+            The merged `quarto` value.
+        config_path
+            The configuration file, named in the error.
+
+        Returns
+        -------
+        :
+
+        Raises
+        ------
+        ConfigError
+            If `quarto` is not a mapping, has a key other than `website`, or its `navbar`,
+            `sidebar` or `page-footer` has the wrong shape, or a sidebar `id` starts with
+            the prefix Great Docs reserves for its shared sidebars.
+        """
+        from ._website.navigation.shared_sidebar import FULL_PREFIX
+
+        if not isinstance(value, dict):
+            raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
+        for key in cast("ConfigDict", value):
+            if key == "format":
+                raise ConfigError(
+                    f"{config_path}: quarto.format is not supported. "
+                    "Put `format.html` settings under `site`."
+                )
+            if key != "website":
+                raise ConfigError(
+                    f"{config_path}: quarto.{key} is not supported. Only `quarto.website` is."
+                )
+        website = cast("ConfigDict", value)["website"]
+        if not isinstance(website, dict):
+            raise ConfigError(f"{config_path}: quarto.website: {website!r} must be a mapping.")
+        website = cast("ConfigDict", website)
+        if "bread-crumbs" in website:
+            raise ConfigError(
+                f"{config_path}: quarto.website.bread-crumbs is not supported. "
+                "Use the top-level `breadcrumbs` setting."
+            )
+
+        navbar = website.get("navbar")
+        if navbar is not None and not isinstance(navbar, dict):
+            raise ConfigError(
+                f"{config_path}: quarto.website.navbar: {navbar!r} must be a mapping or null."
+            )
+        footer = website.get("page-footer")
+        if footer is not None and not isinstance(footer, (str, dict)):
+            raise ConfigError(
+                f"{config_path}: quarto.website.page-footer: {footer!r} must be text, "
+                "a mapping or null."
+            )
+        sidebars = website.get("sidebar")
+        if sidebars is None:
+            return
+        entries = cast("list[object]", sidebars if isinstance(sidebars, list) else [sidebars])
+        for sidebar in entries:
+            if not isinstance(sidebar, dict):
+                raise ConfigError(
+                    f"{config_path}: quarto.website.sidebar: {sidebar!r} must be a mapping."
+                )
+            sidebar_id = cast("ConfigDict", sidebar).get("id")
+            if isinstance(sidebar_id, str) and sidebar_id.startswith(FULL_PREFIX):
+                raise ConfigError(
+                    f"{config_path}: quarto.website.sidebar: the id {sidebar_id!r} starts with "
+                    f"{FULL_PREFIX!r}, which Great Docs reserves for its own sidebars."
+                )
+
+    @staticmethod
+    def _validate_reference_output(value: object, config_path: Path) -> None:
+        """
+        Check that `reference.output` is one directory name
+
+        Parameters
+        ----------
+        value
+            The `output` value of the mapping form of `reference`. An absent or empty
+            `output:` (null) selects the default directory.
+        config_path
+            The configuration file, named in the error.
+
+        Returns
+        -------
+        :
+
+        Raises
+        ------
+        ConfigError
+            If `value` is not one path segment of letters, digits, `-` and `_` that starts
+            with a letter or digit.
+        """
+        if value is None:
+            return
+        if not isinstance(value, str) or not _REFERENCE_OUTPUT_PATTERN.fullmatch(value):
+            raise ConfigError(
+                f"{config_path}: reference.output: {value!r} must be one directory name of "
+                "letters, digits, '-' and '_' that starts with a letter or digit."
+            )
+
+    @staticmethod
     def _validate_webmcp(value: object, config_path: Path) -> ConfigDict:
         """
         Check the `webmcp` lists, and warn about tool names it doesn't know
@@ -321,6 +445,102 @@ class Config:
                 "origin-trial tokens (non-empty strings)."
             )
         return webmcp
+
+    @staticmethod
+    def _validate_site_root(value: object, config_path: Path) -> ConfigDict:
+        """
+        Check that `site_root` names pages and files beside the configuration
+
+        An empty `files:` reads as an empty list.
+
+        Parameters
+        ----------
+        value
+            The merged `site_root` value.
+        config_path
+            The configuration file, named in the errors.
+
+        Returns
+        -------
+        :
+            The `site_root` mapping.
+
+        Raises
+        ------
+        ConfigError
+            If `site_root` is not a mapping, `pages` is not null, false or a list of file
+            names, or `files` is not a list of relative paths that stay beside or below the
+            configuration.
+        """
+        if not isinstance(value, dict):
+            raise ConfigError(f"{config_path}: site_root: {value!r} must be a mapping.")
+        site_root = cast("ConfigDict", value)
+
+        pages = site_root.get("pages")
+        if pages is not None and pages is not False:
+            if not isinstance(pages, list) or not all(
+                isinstance(name, str) and name and "/" not in name and "\\" not in name
+                for name in cast("list[object]", pages)
+            ):
+                raise ConfigError(
+                    f"{config_path}: site_root.pages: {pages!r} must be null, false or a list "
+                    "of page names or globs beside the configuration, such as [overview.qmd]."
+                )
+
+        files = site_root.get("files")
+        if files is None:
+            files = site_root["files"] = []
+        if not isinstance(files, list) or not all(
+            isinstance(name, str) and name for name in cast("list[object]", files)
+        ):
+            raise ConfigError(
+                f"{config_path}: site_root.files: {files!r} must be a list of file names or "
+                "globs, such as [CNAME, api.json]."
+            )
+        for name in cast("list[str]", files):
+            path = PurePosixPath(name.replace("\\", "/"))
+            if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+                raise ConfigError(
+                    f"{config_path}: site_root.files: {name!r} must be a path relative to "
+                    "the configuration, without `..`."
+                )
+        return site_root
+
+    @staticmethod
+    def _validate_llms_txt(value: object, config_path: Path) -> None:
+        """
+        Check that `llms_txt` is a switch and two optional file paths
+
+        Parameters
+        ----------
+        value
+            The merged `llms_txt` value.
+        config_path
+            The configuration file, named in the errors.
+
+        Raises
+        ------
+        ConfigError
+            If `llms_txt` is not a mapping, `enabled` is not a boolean, or `index` or
+            `full` is neither null nor a non-empty path.
+        """
+        if not isinstance(value, dict):
+            raise ConfigError(
+                f"{config_path}: llms_txt: {value!r} must be a mapping, such as "
+                "{enabled: false} or {index: llms.txt}."
+            )
+        llms_txt = cast("ConfigDict", value)
+        if not isinstance(llms_txt["enabled"], bool):
+            raise ConfigError(
+                f"{config_path}: llms_txt.enabled: {llms_txt['enabled']!r} must be true or false."
+            )
+        for key in ("index", "full"):
+            path = llms_txt[key]
+            if path is not None and (not isinstance(path, str) or not path.strip()):
+                raise ConfigError(
+                    f"{config_path}: llms_txt.{key}: {path!r} must be null or a path relative "
+                    "to the configuration."
+                )
 
     @staticmethod
     def _normalize_legacy_keys(user_config: ConfigDict) -> ConfigDict:
@@ -966,6 +1186,21 @@ class Config:
         return normalized
 
     @property
+    def site_root_pages(self) -> list[str] | bool | None:
+        """
+        The pages beside the configuration to publish at the site root
+
+        `None` publishes the pages found automatically, `False` publishes none, and a list
+        publishes the pages matching its names or globs.
+        """
+        return self["site_root.pages"]
+
+    @property
+    def site_root_files(self) -> list[str]:
+        """The files and globs beside the configuration to publish unchanged"""
+        return self["site_root.files"]
+
+    @property
     def dark_mode_toggle(self) -> bool:
         """Check if dark mode toggle is enabled."""
         return self["dark_mode_toggle"]
@@ -1048,6 +1283,24 @@ class Config:
     def markdown_pages_widget(self) -> bool:
         """Whether the copy-page widget is shown (requires markdown_pages)"""
         return bool(self["markdown_pages.widget"]) and self.markdown_pages
+
+    @property
+    def llms_txt_enabled(self) -> bool:
+        """Whether the site publishes `llms.txt` and `llms-full.txt`"""
+        return self["llms_txt.enabled"]
+
+    @property
+    def llms_txt_index(self) -> str | None:
+        """The project's own `llms.txt`, relative to the configuration, or `None` to generate it"""
+        return self["llms_txt.index"]
+
+    @property
+    def llms_txt_full(self) -> str | None:
+        """
+        The project's own `llms-full.txt`, relative to the configuration, or `None` to
+        generate it
+        """
+        return self["llms_txt.full"]
 
     @property
     def webmcp_enabled(self) -> bool:
@@ -1201,6 +1454,21 @@ class Config:
         return []
 
     @property
+    def reference_output(self) -> str:
+        """
+        The directory of the published API, CLI and MCP references
+
+        The mapping form of `reference` sets it with `output`. Otherwise, including when
+        `reference` is `false`, it is `reference`.
+        """
+        val = self["reference"]
+        if isinstance(val, dict):
+            output = cast("ConfigDict", val).get("output")
+            if isinstance(output, str):
+                return output
+        return _DEFAULT_REFERENCE_OUTPUT
+
+    @property
     def reference_title(self) -> str | None:
         """Get the custom API reference title, if set.
 
@@ -1294,6 +1562,46 @@ class Config:
         return site
 
     @property
+    def quarto_website(self) -> ConfigDict:
+        """
+        Settings merged over the `website` block Great Docs generates in `_quarto.yml`
+
+        Returns
+        -------
+        :
+            The `quarto.website` mapping, empty when the user sets nothing.
+        """
+        return self["quarto.website"]
+
+    @property
+    def breadcrumbs(self) -> bool | None:
+        """
+        The site's breadcrumbs setting: shown, hidden, or `None` for Great Docs' default
+
+        The default hides breadcrumbs on guide, section, custom and reference pages so that narrow
+        screens show the page title.
+
+        Returns
+        -------
+        :
+            `True` to show breadcrumbs on every page, `False` to hide them on every page,
+            or `None` for the default.
+        """
+        return self["breadcrumbs"]
+
+    @property
+    def show_breadcrumbs(self) -> bool:
+        """
+        Whether generated pages show their breadcrumbs
+
+        Returns
+        -------
+        :
+            `True` only when `breadcrumbs` is `True`.
+        """
+        return self.breadcrumbs is True
+
+    @property
     def show_dates(self) -> bool:
         """Whether to show page metadata timestamps in the footer."""
         return bool(self["show_dates"])
@@ -1317,6 +1625,11 @@ class Config:
     def jupyter(self) -> str:
         """Get the Jupyter kernel for executing code cells."""
         return self["jupyter"]
+
+    @property
+    def interlinks_aliases(self) -> list[str]:
+        """The names prose uses for this project's own package."""
+        return YamlMapping(self["interlinks"]).strings("aliases")
 
     @property
     def interlinks_sources(self) -> ConfigDict:

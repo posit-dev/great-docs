@@ -6,6 +6,7 @@
 //
 // - `sections`: the page's `data-gd-ref-sections`, such as `api,cli`
 // - `pathname`: the open page, such as `/reference/cli/index.html` (default `/reference/index.html`)
+// - `refDir`: the page's `gd-reference-dir` meta tag content, or absent for no tag
 //
 // Prints:
 //
@@ -57,7 +58,13 @@ const context = {
             (documentListeners[type] = documentListeners[type] || []).push(listener);
         },
         createElement: element,
-        querySelector: (selector) => (selector === '.sidebar' ? sidebar : null),
+        querySelector: (selector) => {
+            if (selector === '.sidebar') return sidebar;
+            if (selector === 'meta[name="gd-reference-dir"]' && options.refDir) {
+                return { content: options.refDir };
+            }
+            return null;
+        },
     },
 };
 

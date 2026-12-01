@@ -50,13 +50,17 @@ parser: numpy
 # aliases your prose uses for it. The inventory is read from
 # `<url>/objects.inv`, where every project publishes it, and links are written
 # against `<url>`. A url may name a directory on disk, which works when that
-# path is also the path the project is served from.
+# path is also the path the project is served from. `aliases` lists the names
+# your prose uses for this package: with `aliases: [mp]`, `mp.add` links as
+# `my_package.add` does.
 # interlinks:
+#   aliases: [mp]
 #   sources:
 #     numpy:
 #       url: https://numpy.org/doc/stable/
 #       aliases: [np]
 interlinks:
+  aliases: [] # Names your prose uses for this package; none by default
   sources: {} # Projects to link to; none by default
   # A link to a function or method shows a trailing "()", as `decode()` rather
   # than `decode`. Links to classes never show one.
@@ -263,6 +267,30 @@ site:
   # Translates navbar labels, widget text, tooltips, and accessibility labels.
   lang: en
 
+# Quarto Website Settings
+# -----------------------
+# Merged over the `website` block that Great Docs generates in _quarto.yml.
+# Only `website` is accepted; use `site` for `format.html` settings.
+# - Mappings merge key by key, and your value wins.
+# - Lists replace the generated list. The string "{{ contents }}" in a list
+#   stands for the generated items, e.g. `left: ["{{ contents }}", {...}]`.
+# - `sidebar` entries merge with the generated sidebar of the same `id`;
+#   your sidebars come first.
+# - `page-footer` slots replace the generated ones; the "Site created with
+#   Great Docs" line follows `center` while `attribution` is true.
+# - null removes the generated value, e.g. `page-footer: null`.
+# quarto:
+#   website:
+#     repo-url: https://github.com/owner/repo
+#     repo-actions: [issue]
+#     navbar:
+#       right: []           # drop the repository entry
+#       tools:
+#         - icon: envelope
+#           href: mailto:team@example.org
+quarto:
+  website: {}
+
 # Page Metadata
 # -------------
 # Show page timestamps in footer
@@ -318,6 +346,29 @@ sections: []
 #   - dir: playgrounds
 #     output: demos
 custom_pages: null
+
+# Site Root
+# ---------
+# Pages and files beside this configuration that publish at the site root.
+# A page asks for a navbar link in its front matter, as a custom page does:
+# `navbar: true`, `navbar: "What's new"` or `navbar: {text: ..., after: ...}`.
+# Quarto's `{{< var >}}` shortcodes read `_variables.yml` beside this
+# configuration.
+#
+# pages:
+# : null - (default) every .qmd and .md page beside this configuration, or only
+#   .qmd pages when the configuration is at the package root. Homepage sources
+#   and names starting with `_` are skipped.
+# : false - no pages
+# : type(list) - only these names or globs, e.g. [overview.qmd, "guide-*.qmd"]
+#
+# files:
+# : [] - (default) no files
+# : type(list) - files published unchanged at the same path, e.g. [CNAME, api.json].
+#   A name that matches no file is still published if a pre_render script writes it.
+site_root:
+  pages: null
+  files: []
 
 # Homepage
 # --------
@@ -385,6 +436,19 @@ csl: null
 #     contents:
 #       - helper_func
 #       - another_func
+#
+# The mapping form adds settings for the whole reference:
+#
+# reference:
+#   title: "API Reference"     # Index page title (default: translated "API Reference")
+#   desc: "Text shown under the index title"
+#   output: reference          # URL path of the API, CLI and MCP references, a single
+#                              # segment such as `api` (default: reference)
+#   show_bases: false          # Show each class's direct base classes
+#   sections:                  # The sections, written as in the list form above
+#     - title: "Core Classes"
+#       contents:
+#         - MyClass
 reference: []
 
 # A Python file that defines setup(extension), relative to this config file.
@@ -531,6 +595,13 @@ navbar_color: null
 #   - Changelog
 navbar_order: null
 
+# Breadcrumbs above each page's title (Quarto's `bread-crumbs`).
+# : null - (default) hidden on user guide, section, custom and reference pages, so
+#   that narrow screens show the page title; page front matter `bread-crumbs` wins
+# : true - shown on every page that does not set `bread-crumbs: false`
+# : false - hidden on every page
+breadcrumbs: null
+
 # Content-area gradient preset (same preset names as navbar_style); adds a
 # subtle radial glow at the top of the content area.
 # : type(str) - a preset name (sets `preset`)
@@ -664,6 +735,24 @@ skill:
   #   - name: authoring-pages
   #     file: skills/authoring-pages/SKILL.md
   skills: []
+
+# llms.txt
+# --------
+# The `llms.txt` and `llms-full.txt` files at the site root, which the homepage
+# and the generated SKILL.md link to.
+#
+# enabled:
+# : true - (default) publish both files
+# : false - publish neither file
+#
+# index, full:
+# : null - (default) generate the file when the site has an API reference
+# : type(str) - publish the project's own file instead, a path relative to this
+#   configuration, e.g. llms.txt. The build fails if the file is missing.
+llms_txt:
+  enabled: true
+  index: null # The project's own llms.txt
+  full: null # The project's own llms-full.txt
 
 # WebMCP
 # ------

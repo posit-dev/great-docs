@@ -15,6 +15,7 @@ from .._content import metadata
 from .._website import assembly, quarto_yml
 from .._website.identity import Identity
 from .._website.seo.structured_data import StructuredData
+from . import content
 from .facts import Facts
 from .steps import print_warning
 
@@ -176,6 +177,7 @@ def update_quarto_config(run: Run, config: Config, layout: Layout, *, remote: Re
         has_changelog=run.has_changelog,
         has_skills=run.has_skills,
         contributions=run.contributions,
+        pages=content.page_map(config, layout, run.user_guide),
         report=print,
         warn=print_warning,
     )

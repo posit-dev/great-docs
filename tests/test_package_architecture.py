@@ -21,8 +21,10 @@ SHARED_CONTENT = {
 
 # Verified on 2026-11-12 against merged Phase 4 5544e0b6: the tool names are
 # declarations; the separate notebook import only resolves a runtime version value.
+# Added 2026-11-30: the reserved sidebar id prefix is a declaration.
 CONFIG_IMPORTS = {
     "great_docs._website.ai_agents.webmcp_tools.TOOL_NAMES": "declaration",
+    "great_docs._website.navigation.shared_sidebar.FULL_PREFIX": "declaration",
     "great_docs._content.marimo.islands_runtime_version": "runtime value",
 }
 

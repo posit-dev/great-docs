@@ -21,7 +21,7 @@ from . import freeze, timings
 from .facts import exact_tag
 from .ownership import record_site_ownership as record_ownership
 from .site import default_description
-from .steps import USER_CODE_ERRORS, Outcome, Skipped
+from .steps import USER_CODE_ERRORS, Outcome, Skipped, print_warning
 
 if TYPE_CHECKING:
     from .._project import Project
@@ -36,6 +36,7 @@ __all__ = [
     "save_api_snapshot",
     "save_freeze_cache",
     "seo_files",
+    "site_root_files",
     "webmcp_manifest",
     "write_timings",
 ]
@@ -79,6 +80,7 @@ def webmcp_manifest(run: Run, config: Config, layout: Layout, log: BuildLog) -> 
         repo=project.repository.url if project.repository else None,
         license=project.manifest["license"] or None,
         install=(f"pip install {name}", f"uv add {name}") if name and project.module else (),
+        reference_dir=config.reference_output,
     )
     roots = manifest_file.roots(config, layout, run.identity.base_url)
     written = manifest_file.write(roots, site, warn=log.warn)
@@ -107,6 +109,32 @@ def seo_files(config: Config, layout: Layout, base_url: str | None) -> Outcome:
     """
     site_files.write(layout.site_dir, config, base_url, report=print)
     return "sitemap.xml + robots.txt"
+
+
+def site_root_files(config: Config, layout: Layout) -> Outcome:
+    """
+    Warn about each `site_root.files` entry that the rendered site lacks
+
+    An entry that names no file beside the configuration is published only if a
+    `pre_render` script writes it, so a missing file usually means the script did not.
+
+    Parameters
+    ----------
+    config
+        The project's configuration.
+    layout
+        The project's directories.
+
+    Returns
+    -------
+    :
+        `None`; each missing entry is a warning line.
+    """
+    for entry in config.site_root_files:
+        entry = entry.replace("\\", "/")
+        if not any(path.is_file() for path in layout.site_dir.glob(entry)):
+            print_warning(f"site_root.files: {entry} is not in the rendered site")
+    return None
 
 
 def write_timings(

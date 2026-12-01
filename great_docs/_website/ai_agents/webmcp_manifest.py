@@ -98,6 +98,9 @@ class SiteInfo:
     install: tuple[str, ...]
     """The commands that install the package"""
 
+    reference_dir: str
+    """The directory of the API, CLI and MCP references"""
+
 
 @dataclass(frozen=True)
 class Root:
@@ -219,7 +222,7 @@ def build(root: Root, site: SiteInfo, *, warn: Callable[[str], None]) -> dict[st
         if fact is not None and (fact.draft or not fact.listed):
             continue
         section = fact.section if fact is not None and fact.section else ""
-        if not section and path.startswith(f"{_REFERENCE}/"):
+        if not section and path.startswith(f"{site.reference_dir}/"):
             section = _REFERENCE
         description = fact.description if fact is not None else None
         position = sidebar.get(path)

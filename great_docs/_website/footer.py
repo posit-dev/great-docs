@@ -57,17 +57,9 @@ def register(quarto_config: dict[str, Any], config: Config, metadata: Manifest) 
     funding = config.funding
     funder = _funder(funding)
 
-    lines: list[str] = []
-    credits = _credits(config, metadata, funder)
-    if credits:
-        lines.append(credits)
-    if config.attribution:
-        lines.append(
-            f"{translate('site_created_with', config.lang)} "
-            f"<strong>Great&nbsp;Docs</strong>{_commit_label()}."
-        )
-    if lines:
-        website["page-footer"] = {"center": "<br>".join(lines)}
+    center = with_attribution(_credits(config, metadata, funder) or None, config)
+    if center:
+        website["page-footer"] = {"center": center}
 
     if funder and funding and re.search(r"\bPosit\b", funding["name"], re.IGNORECASE):
         quarto_yml.add_include(
@@ -76,6 +68,35 @@ def register(quarto_config: dict[str, Any], config: Config, metadata: Manifest) 
             {"text": _POSIT_BADGE},
             marker="supported-by-posit",
         )
+
+
+def with_attribution(center: str | list[Any] | None, config: Config) -> str | list[Any] | None:
+    """
+    Follow the footer's centre slot with the Great Docs credit while `attribution` is on
+
+    Parameters
+    ----------
+    center
+        The slot's text or navigation items, or `None` for an empty slot.
+    config
+        Project configuration, for `attribution` and the language of the credit.
+
+    Returns
+    -------
+    :
+        Text gains the credit on a line of its own, and a list of items gains it as a
+        last item. An empty slot becomes the credit alone. Without attribution, `center`
+        is returned unchanged.
+    """
+    if not config.attribution:
+        return center
+    credit = (
+        f"{translate('site_created_with', config.lang)} "
+        f"<strong>Great&nbsp;Docs</strong>{_commit_label()}."
+    )
+    if isinstance(center, list):
+        return [*center, {"text": credit}]
+    return f"{center}<br>{credit}" if center else credit
 
 
 def _credits(config: Config, metadata: Manifest, funder: str | None) -> str:

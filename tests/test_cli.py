@@ -3038,14 +3038,17 @@ class TestFreezeCommand:
         runner = CliRunner()
         qmd = tmp_path / "page.qmd"
         qmd.write_text("---\ntitle: Test\n---\n")
-        with patch("great_docs._cli.build.GreatDocs"):
+        rendered = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+        with (
+            patch("great_docs._cli.build.GreatDocs"),
+            patch("great_docs._build.freeze.render_page", return_value=rendered),
+        ):
             result = runner.invoke(
                 cli,
                 ["freeze", "--clean", "page.qmd", "--project-path", str(tmp_path)],
             )
 
-        # A missing page in the build directory may cause a non-zero exit, but no crash
-        assert result.exception is None or isinstance(result.exception, SystemExit)
+        assert result.exit_code == 0, result.output
 
 
 class TestTimingsCommand:

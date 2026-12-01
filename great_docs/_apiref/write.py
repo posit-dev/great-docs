@@ -392,6 +392,7 @@ def collect_pages(
     extension: Extension,
     *,
     site_toc_depth: int,
+    show_breadcrumbs: bool = False,
 ) -> list[RenderedPage]:
     """
     Render API reference pages without writing them
@@ -411,6 +412,9 @@ def collect_pages(
     site_toc_depth :
         Merged site table-of-contents depth. A page overrides it only when
         member headings require a greater depth.
+    show_breadcrumbs :
+        Whether the pages show their breadcrumbs. When true, a page shows them even if
+        its renderer hides them.
 
     Returns
     -------
@@ -430,9 +434,10 @@ def collect_pages(
                 )
             )
 
-        rendered = merge_frontmatter(
-            rendered, {"page-navigation": False, "html-table-processing": "none"}
-        )
+        directives: dict[str, Any] = {"page-navigation": False, "html-table-processing": "none"}
+        if show_breadcrumbs:
+            directives["bread-crumbs"] = True
+        rendered = merge_frontmatter(rendered, directives)
 
         collected.append(RenderedPage(Path(page_path), rendered))
     return collected

@@ -146,6 +146,7 @@ class Settings:
             dynamic=config.dynamic if dynamic is None else dynamic,
             members_on_same_page=config.members_on_same_page,
             max_members_on_same_page=config.max_members_on_same_page,
+            dir=config.reference_output,
             lang=config.lang,
             source_links=source_links or SourceLinks(),
             show_bases=config.reference_show_bases,

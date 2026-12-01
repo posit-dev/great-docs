@@ -7,10 +7,12 @@ from typing import Any
 
 import pytest
 
-from great_docs._build import generated
+from great_docs._build import generated, outputs
+from great_docs._build.steps import Skipped
 from great_docs._project.layout import Layout
 from great_docs._website.ai_agents import llms_txt
 from great_docs._website.ai_agents.webmcp_tools import TOOLS
+from great_docs.config import ConfigError
 from tests.support import prepared_reference, reference_spec, write_config, write_pyproject
 
 # The standard library's `json` always imports; its `dumps` and `JSONDecoder.decode`
@@ -77,7 +79,7 @@ def _write_full(
 SECTION = {"title": "Core", "contents": ["dumps"]}
 
 # API reference configurations (`None` for a site without one) and whether the
-# homepage advertises both files.
+# homepage advertises both generated files.
 PLANNING_CASES: dict[str, tuple[dict[str, Any] | None, bool]] = {
     "no API reference": (None, False),
     "no sections": ({"package": "json", "sections": []}, False),
@@ -88,10 +90,32 @@ PLANNING_CASES: dict[str, tuple[dict[str, Any] | None, bool]] = {
 
 
 @pytest.mark.parametrize("label", PLANNING_CASES)
-def test_files_are_planned_for_an_importable_package_with_sections(label: str):
+def test_files_are_generated_for_an_importable_package_with_sections(label: str, tmp_path: Path):
     api_block, planned = PLANNING_CASES[label]
 
-    assert llms_txt.is_planned(reference_spec(api_block)) is planned
+    published = llms_txt.published(write_config(tmp_path), reference_spec(api_block))
+
+    assert published == (["llms.txt", "llms-full.txt"] if planned else [])
+
+
+# `llms_txt` settings, whether the site has an API reference, and the files published
+PUBLISHING_CASES: dict[str, tuple[dict[str, Any], bool, list[str]]] = {
+    "off": ({"enabled": False}, True, []),
+    "off with files": ({"enabled": False, "index": "a.txt", "full": "b.txt"}, True, []),
+    "own index without a reference": ({"index": "a.txt"}, False, ["llms.txt"]),
+    "own full without a reference": ({"full": "b.txt"}, False, ["llms-full.txt"]),
+    "own index with a reference": ({"index": "a.txt"}, True, ["llms.txt", "llms-full.txt"]),
+}
+
+
+@pytest.mark.parametrize("label", PUBLISHING_CASES)
+def test_published_files_follow_the_settings(label: str, tmp_path: Path):
+    settings, has_reference, expected = PUBLISHING_CASES[label]
+    api_block = _api_reference("json", SECTION) if has_reference else None
+
+    config = write_config(tmp_path, {"llms_txt": settings})
+
+    assert llms_txt.published(config, reference_spec(api_block)) == expected
 
 
 def test_reports_the_written_files(layout: Layout):
@@ -541,3 +565,99 @@ def test_full_file_honours_parameter_exclusions(
     assert "Retained description." in text
     assert "f(value: int)" in text
     assert "C(value: int)" in text
+
+
+def _run_step(
+    root: Path, settings: dict[str, Any], files: dict[str, str], *, reference: bool = True
+) -> tuple[object, Layout]:
+    """
+    Run the llms build step in a project with files beside its configuration
+
+    Parameters
+    ----------
+    root
+        The project directory.
+    settings
+        The `llms_txt` settings.
+    files
+        Files to write beside the configuration, by name.
+    reference
+        Whether the build has an API reference.
+
+    Returns
+    -------
+    :
+        The step's outcome and the project's layout.
+    """
+    write_pyproject(root, "json")
+    config = write_config(root, {"llms_txt": settings})
+    for name, text in files.items():
+        (root / name).write_text(text, encoding="utf-8")
+    layout = Layout.make(root)
+    layout.build_dir.mkdir(parents=True)
+    with contextlib.ExitStack() as stack:
+        _ = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        prepared = (
+            stack.enter_context(prepared_reference(_api_reference("json", SECTION)))
+            if reference
+            else None
+        )
+        run = SimpleNamespace(
+            api_reference=prepared,
+            project=SimpleNamespace(
+                manifest={}, name="json", importable_name=None, repository=None
+            ),
+            user_guide=None,
+        )
+        outcome = generated.llms_txt(run, config, layout)  # type: ignore[arg-type]
+    return outcome, layout
+
+
+class TestProjectFiles:
+    @pytest.mark.parametrize(
+        ("setting", "supplied", "created"),
+        [("index", "llms.txt", "llms-full.txt"), ("full", "llms-full.txt", "llms.txt")],
+    )
+    def test_each_file_is_replaced_independently(
+        self, setting: str, supplied: str, created: str, tmp_path: Path
+    ):
+        outcome, layout = _run_step(tmp_path, {setting: "own.txt"}, {"own.txt": "# Mine\n"})
+
+        assert (layout.build_dir / supplied).read_text(encoding="utf-8") == "# Mine\n"
+        assert "dumps" in (layout.build_dir / created).read_text(encoding="utf-8")
+        assert outcome == f"Copied {supplied}; Created {created}"
+
+    def test_supplied_files_publish_without_an_api_reference(self, tmp_path: Path):
+        outcome, layout = _run_step(
+            tmp_path,
+            {"index": "llms.txt", "full": "llms-full.txt"},
+            {"llms.txt": "index\n", "llms-full.txt": "full\n"},
+            reference=False,
+        )
+
+        assert (layout.build_dir / "llms.txt").read_text(encoding="utf-8") == "index\n"
+        assert (layout.build_dir / "llms-full.txt").read_text(encoding="utf-8") == "full\n"
+        assert outcome == "Copied llms.txt; Copied llms-full.txt"
+
+    def test_disabled_files_are_neither_generated_nor_copied(self, tmp_path: Path):
+        settings = {"enabled": False, "index": "own.txt"}
+        outcome, layout = _run_step(tmp_path, settings, {"own.txt": ""})
+
+        assert outcome == Skipped("llms_txt.enabled is false")
+        assert not (layout.build_dir / "llms.txt").exists()
+        assert not (layout.build_dir / "llms-full.txt").exists()
+
+    def test_a_missing_file_fails_the_step_and_the_build_start(self, tmp_path: Path):
+        (tmp_path / "step").mkdir()
+        with pytest.raises(ValueError, match=r"llms_txt\.full: .*missing\.txt is not a file"):
+            _ = _run_step(tmp_path / "step", {"full": "missing.txt"}, {})
+        config = write_config(tmp_path, {"llms_txt": {"full": "missing.txt"}})
+        with pytest.raises(ValueError, match=r"llms_txt\.full"):
+            outputs.validate(config, Layout.make(tmp_path))
+
+    @pytest.mark.parametrize(
+        "settings", ["llms_txt: false", "llms_txt:\n  enabled: 'no'", "llms_txt:\n  index: 3"]
+    )
+    def test_invalid_settings_are_rejected(self, settings: str, tmp_path: Path):
+        with pytest.raises(ConfigError, match="llms_txt"):
+            _ = write_config(tmp_path, settings)

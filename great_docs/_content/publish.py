@@ -13,7 +13,7 @@ from yaml12 import format_yaml
 
 from .._source_refs import source_reference_spans
 from .._yaml import YamlMapping, locate_front_matter, set_front_matter_option, split_front_matter
-from . import code_includes
+from . import code_includes, walk
 from .naming import fix_numeric_prefix_links, published_path
 
 if TYPE_CHECKING:
@@ -33,7 +33,7 @@ def page(
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
     strip_prefix: bool,
-    breadcrumbs: bool,
+    show_breadcrumbs: bool,
     published: Path | None = None,
 ) -> YamlMapping:
     """
@@ -57,9 +57,9 @@ def page(
     strip_prefix
         Whether the page's directory publishes names without numeric ordering prefixes.
         When true, links to missing `.qmd` pages also drop those prefixes.
-    breadcrumbs
-        Whether to hide the page's breadcrumbs. A page that does not set `bread-crumbs`
-        gains `bread-crumbs: false`, and front matter if it has none.
+    show_breadcrumbs
+        Whether the page shows its breadcrumbs. When false, a page that does not set
+        `bread-crumbs` gains `bread-crumbs: false`, and front matter if it has none.
     published
         The final published path if a later step moves the page from `destination`.
         References are rewritten for this path; the page is still written to
@@ -77,7 +77,7 @@ def page(
     if strip_prefix:
         content = fix_numeric_prefix_links(content, source.parent)
     content = rebase_references(content, source, target, layout=layout, pages=pages)
-    if breadcrumbs and "bread-crumbs" not in split_front_matter(content)[0]:
+    if not show_breadcrumbs and "bread-crumbs" not in split_front_matter(content)[0]:
         content = set_front_matter_option(content, "bread-crumbs", False)
     front_matter, _ = split_front_matter(content)
     # The page that becomes the homepage shows no dates
@@ -120,6 +120,41 @@ def copy_asset(layout: Layout, source: Path, destination: Path) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         _ = shutil.copy2(source, destination)
     return destination
+
+
+def copy_asset_dirs(
+    layout: Layout, source_dir: Path, dest_dir: Path, *, strip_prefix: bool
+) -> None:
+    """
+    Copy the asset directories at every depth below `source_dir` into the build
+
+    Each copy replaces the previous build's copy. An asset directory keeps its own name
+    and lands beside the pages of its parent directory, so the pages' relative
+    references to it resolve.
+
+    Parameters
+    ----------
+    layout
+        The project's directories. Reserved directories are not searched.
+    source_dir
+        Root of the source tree of pages.
+    dest_dir
+        Build directory that mirrors `source_dir`.
+    strip_prefix
+        Whether to strip numeric prefixes from the names of the directories above each
+        asset directory, to match the published page paths.
+
+    Returns
+    -------
+    :
+    """
+    for directory in walk.find_asset_dirs(source_dir, skip=layout.is_reserved_directory):
+        relative = directory.relative_to(source_dir)
+        parent = published_path(relative.parent, strip_prefix=strip_prefix)
+        destination = dest_dir / parent / relative.name
+        if destination.exists():
+            shutil.rmtree(destination)
+        _ = shutil.copytree(directory, destination)
 
 
 def copy_directory_metadata(
@@ -202,6 +237,10 @@ def rebase_references(
     paths and references to missing files are left as written; queries and fragments are
     kept.
 
+    In a Markdown page, an include that names a file relative to the source page points
+    at that file from the published path, or at the published copy of an authored page.
+    Includes are not copied, so a file outside the build directory stays where it is.
+
     Parameters
     ----------
     content
@@ -248,9 +287,25 @@ def rebase_references(
         copied = copy_asset(layout, target, copy)
         return _relative_url(copied, destination, url.query, url.fragment)
 
-    spans = source_reference_spans(content, html=source.suffix.lower() in {".html", ".htm"})
+    def rebase_include(path: str) -> str:
+        # Quarto resolves an include that starts with `/` from the project root
+        if path.startswith("/"):
+            return path
+        target = (source.parent / path).resolve()
+        if not target.is_file():
+            return path
+        page = pages.destination(target)
+        if page is not None:
+            return Path(os.path.relpath(page.resolve(), destination.resolve().parent)).as_posix()
+        rendered = layout.rendered_path(destination)
+        return Path(os.path.relpath(target, rendered.parent)).as_posix()
+
+    html = source.suffix.lower() in {".html", ".htm"}
+    spans = source_reference_spans(content, html=html)
     for start, end in reversed(spans):
         content = content[:start] + rebase(content[start:end]) + content[end:]
+    if not html:
+        content = code_includes.rewrite_paths(content, rebase_include)
     return _rebase_bibliography(content, source, destination, layout)
 
 

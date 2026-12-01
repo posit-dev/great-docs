@@ -10,13 +10,20 @@ By default, GitHub Pages publishes your site at `https://<username>.github.io/<r
 
 ## Step 1: Add a CNAME File
 
-Create a `CNAME` file in your project root containing your custom domain (just the domain, no protocol):
+Skip this step if a GitHub Actions workflow deploys your site, as the one from `great-docs setup-github-pages` does: GitHub ignores `CNAME` files in Actions deployments and reads the domain from the repository settings (Step 3). A `CNAME` file matters when you publish from a branch, for example with `quarto publish gh-pages`.
+
+Create a `CNAME` file beside `great-docs.yml` containing your custom domain (just the domain, no protocol):
 
 ```{.default filename="CNAME"}
 docs.example.com
 ```
 
-Great Docs copies this file into the build output during `great-docs build`, so GitHub Pages will recognize it automatically.
+List it in `site_root.files`, so that `great-docs build` publishes it at the site root:
+
+```{.yaml filename="great-docs.yml"}
+site_root:
+  files: [CNAME]
+```
 
 ## Step 2: Configure DNS
 
@@ -45,6 +52,6 @@ GitHub automatically provisions a free TLS certificate through Let's Encrypt. Th
 
 Once the DNS has propagated and the certificate is active, your site should be accessible at your custom domain with HTTPS. The old `*.github.io` URL will redirect to your custom domain automatically.
 
-If the site does not load, check the following: make sure the CNAME file was included in the build output (look for it in `docs/_site/CNAME`), verify the DNS record is correct using a tool like `dig docs.example.com`, and confirm the GitHub Pages section in your repository settings shows the custom domain as active.
+If the site does not load, check the following: if you publish from a branch, make sure the CNAME file was included in the build output (look for it in `docs/_site/CNAME`), verify the DNS record is correct using a tool like `dig docs.example.com`, and confirm the GitHub Pages section in your repository settings shows the custom domain as active.
 
 For more deployment options and troubleshooting, see the [Deployment](../user-guide/deployment.html) page in the User Guide.

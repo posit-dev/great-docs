@@ -24,7 +24,7 @@ _NOINDEX = re.compile(
 """A robots `<meta>` element that asks search engines not to index the page"""
 
 
-def page_type(path: str) -> str:
+def page_type(path: str, reference_dir: str) -> str:
     """
     Classify a rendered page for its sitemap settings
 
@@ -33,6 +33,8 @@ def page_type(path: str) -> str:
     path
         Path of the HTML file relative to the site directory. Forward slashes and
         backslashes are accepted as separators.
+    reference_dir
+        The directory of the API, CLI and MCP references.
 
     Returns
     -------
@@ -44,7 +46,7 @@ def page_type(path: str) -> str:
 
     if path == "index.html":
         return "homepage"
-    elif path.startswith("reference/"):
+    elif path.startswith(f"{reference_dir}/"):
         return "reference"
     elif path.startswith("user-guide/"):
         return "user_guide"
@@ -66,8 +68,8 @@ def write(
     """
     Write `sitemap.xml` for HTML pages in the rendered site
 
-    Exclude site-relative paths that start with `_` or `.`, pages with a `noindex` robots
-    directive, and redirect stubs. In a site with versions, also exclude everything under
+    Exclude site-relative paths that start with `_` or `.`, `404.html`, pages with a
+    `noindex` robots directive, and redirect stubs. In a site with versions, also exclude everything under
     `v/`: the older versions and the version aliases. Sort entries by descending
     priority, then by URL. Use each file's modification time for its page's last modification
     date. Write nothing when the sitemap is disabled, the site directory does not exist, or
@@ -110,8 +112,9 @@ def write(
     for html_file in site_dir.rglob("*.html"):
         rel_path = html_file.relative_to(site_dir).as_posix()
 
-        # Keep internal site files out of search-engine discovery.
-        if rel_path.startswith("_") or rel_path.startswith("."):
+        # Keep internal site files and the page for missing addresses out of search-engine
+        # discovery.
+        if rel_path.startswith("_") or rel_path.startswith(".") or rel_path == "404.html":
             continue
 
         # Older versions canonicalise to the latest version, which is the site root.
@@ -123,7 +126,7 @@ def write(
         if _NOINDEX.search(html) or 'http-equiv="refresh"' in html:
             continue
 
-        kind = page_type(rel_path)
+        kind = page_type(rel_path, config.reference_output)
 
         # A directory's `index.html` is served at the directory's address.
         if rel_path == "index.html":

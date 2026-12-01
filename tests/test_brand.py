@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from PIL import Image
 
 from great_docs._build.facts import Facts
@@ -222,3 +223,14 @@ def test_gitlab_identity_uses_repository_navigation(tmp_path: Path) -> None:
     assert quarto["website"]["navbar"]["right"] == [
         {"href": repository.url, "icon": "gitlab", "aria-label": "GitLab"}
     ]
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"), [("null", None), ("true", True), ("false", False)]
+)
+def test_breadcrumbs_setting_sets_them_site_wide(
+    tmp_path: Path, setting: str, expected: bool | None
+):
+    quarto_config, _ = _register(tmp_path, f"breadcrumbs: {setting}\n")
+
+    assert quarto_config["website"].get("bread-crumbs") == expected

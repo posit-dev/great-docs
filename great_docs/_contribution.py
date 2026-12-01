@@ -23,7 +23,7 @@ What a navbar link opens, which decides where it goes and which items it yields 
 
 - `generated`: a page Great Docs generates, such as the changelog or the tags index. The
   link yields to an item with the same `href` or one in the same Great Docs item, such as
-  any page under `reference/` for Reference. It precedes the item named by `before`, or
+  any page in the reference directory for Reference. It precedes the item named by `before`, or
   goes last.
 - `authored`: a section or custom page. The link yields only to an item with the same
   `href`. It follows the item labelled `after`, else precedes the Reference item, else

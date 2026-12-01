@@ -55,18 +55,20 @@ def content_dirs(config: Config, layout: Layout, *, reference: bool) -> list[Con
     """
     List the build directory's authored page directories
 
-    Directories appear in this order: `user-guide/`, `recipes/`, `reference/` when
-    requested, then each custom section's destination. Missing directories and duplicate
+    Directories appear in this order: `user-guide/`, `recipes/`, the reference directory
+    when requested, then each custom section's destination. Missing directories and duplicate
     paths are excluded.
 
     Parameters
     ----------
     config
-        The Great Docs configuration, including custom `sections`.
+        The Great Docs configuration, including custom `sections` and the reference
+        directory.
     layout
         The project's directories.
     reference
-        Whether to include `reference/`, which contains the CLI and MCP pages at scan time.
+        Whether to include the reference directory, which contains the CLI and MCP pages
+        at scan time.
 
     Returns
     -------
@@ -79,7 +81,7 @@ def content_dirs(config: Config, layout: Layout, *, reference: bool) -> list[Con
         ContentDir(build_dir / "recipes", "Recipes"),
     ]
     if reference:
-        candidates.append(ContentDir(build_dir / "reference", "Reference"))
+        candidates.append(ContentDir(build_dir / config.reference_output, "Reference"))
     for section in config.sections:
         if (destination := section_destination(layout, section)) is not None:
             title = section.get("title")

@@ -1,9 +1,9 @@
 """
-Code files included in pages as fenced code blocks
+Files included in pages with Quarto's `include` shortcode
 
-Authors include files with Quarto's `include` shortcode. An include of a code file, or one
-that sets `lang` or `lines`, becomes a fenced code block before Quarto reads the page. Quarto
-handles every other include itself.
+An include of a code file, or one that sets `lang` or `lines`, becomes a fenced code block
+before Quarto reads the page. Quarto handles every other include itself, so a page copied
+into the build directory has those include paths rewritten for its new location.
 """
 
 from __future__ import annotations
@@ -13,13 +13,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .._project.layout import Layout
 
-__all__ = ["expand"]
+__all__ = ["expand", "rewrite_paths"]
 
 # `{{{< include ... >}}}` is Quarto's escape for showing a shortcode literally
 _INCLUDE = re.compile(r"(?<!\{)\{\{<\s*include\s+(.*?)\s*>\}\}(?!\})")
 _KEYWORD = re.compile(r'(\w+)\s*=\s*"([^"]*)"')
+# Quarto expands an include only when the shortcode is alone on its line, even in a code
+# block. `{{</* include */>}}` fails the match because `/*` follows `{{<`.
+_BLOCK_INCLUDE = re.compile(
+    r"""^(?P<head>[ \t]*\{\{<\s+include\s+)"""
+    r"""(?P<path>"[^"\n]*"|'[^'\n]*'|[^\s"']\S*)"""
+    r"""(?P<tail>[^\n]*\s>\}\}[ \t]*)$""",
+    re.MULTILINE,
+)
 
 _CONTENT_SUFFIXES = {".qmd", ".md"}
 
@@ -135,6 +145,43 @@ def expand(content: str, page_dir: Path, layout: Layout) -> str:
         return f"{fence}{lang}\n{file_content.rstrip()}\n{fence}"
 
     return _INCLUDE.sub(_replace, content)
+
+
+def rewrite_paths(content: str, rewrite: Callable[[str], str]) -> str:
+    """
+    Replace the path of each include that Quarto expands
+
+    Quarto expands an include whose shortcode is alone on its line, inside or outside a
+    code block. An include within a line of text, or escaped as `{{</* include */>}}`, is
+    shown as written and keeps its path.
+
+    Parameters
+    ----------
+    content
+        The page source.
+    rewrite
+        A callable that receives the path an include names, without quotes, and returns
+        the path to write in its place.
+
+    Returns
+    -------
+    :
+        The page with each include's path replaced. A replacement keeps the original's
+        quotes, and gains double quotes when it contains whitespace.
+    """
+
+    def _replace(m: re.Match[str]) -> str:
+        written = m.group("path")
+        quote = written[0] if written[0] in "\"'" else ""
+        path = written[1:-1] if quote else written
+        replacement = rewrite(path)
+        if replacement == path:
+            return m.group(0)
+        if not quote and any(ch.isspace() for ch in replacement):
+            quote = '"'
+        return f"{m.group('head')}{quote}{replacement}{quote}{m.group('tail')}"
+
+    return _BLOCK_INCLUDE.sub(_replace, content)
 
 
 def _parse_args(raw: str) -> tuple[str, str, str]:

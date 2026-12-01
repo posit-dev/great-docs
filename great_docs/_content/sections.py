@@ -306,7 +306,10 @@ def publish(
             content = set_front_matter_option(content, "body-classes", "gd-blog-index")
             _ = index.write_text(content, encoding="utf-8")
         else:
-            _ = index.write_text(blog_index(section.title), encoding="utf-8")
+            _ = index.write_text(
+                blog_index(section.title, show_breadcrumbs=config.show_breadcrumbs),
+                encoding="utf-8",
+            )
     else:
         copied = copy_pages(
             section.files,
@@ -315,12 +318,14 @@ def publish(
             layout=layout,
             pages=pages,
             add_dates=add_dates,
+            show_breadcrumbs=config.show_breadcrumbs,
         )
         content_pages = [page for page in copied if page["filename"] != "index.qmd"]
         if not has_user_index and section.index:
             index_source = card_index(
                 section.title,
                 copied,
+                show_breadcrumbs=config.show_breadcrumbs,
                 columns=section.index_columns,
                 dir_titles=section.dir_titles,
                 sidebar_groups=section.sidebar_groups,
@@ -379,12 +384,12 @@ def copy_pages(
     layout: Layout,
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
+    show_breadcrumbs: bool,
 ) -> list[Page]:
     """
     Copy a default section's pages into the build
 
-    Numeric prefixes are dropped from every part of a page's path, and pages hide their
-    breadcrumbs unless they set `bread-crumbs`.
+    Numeric prefixes are dropped from every part of a page's path.
 
     Parameters
     ----------
@@ -400,6 +405,9 @@ def copy_pages(
         The published path of each authored page.
     add_dates
         Adds a source page's dates and authors to its text.
+    show_breadcrumbs
+        Whether pages show their breadcrumbs. When false, a page that does not set
+        `bread-crumbs` hides them.
 
     Returns
     -------
@@ -417,7 +425,7 @@ def copy_pages(
             pages=pages,
             add_dates=add_dates,
             strip_prefix=True,
-            breadcrumbs=True,
+            show_breadcrumbs=show_breadcrumbs,
         )
         copied.append(
             {
@@ -478,7 +486,7 @@ def copy_posts(
             pages=pages,
             add_dates=add_dates,
             strip_prefix=False,
-            breadcrumbs=False,
+            show_breadcrumbs=True,
         )
         copied.append(
             {
@@ -505,7 +513,7 @@ def copy_posts(
     return copied
 
 
-def blog_index(title: str) -> str:
+def blog_index(title: str, *, show_breadcrumbs: bool = False) -> str:
     """
     Generate a blog listing page with posts ordered newest first
 
@@ -513,6 +521,8 @@ def blog_index(title: str) -> str:
     ----------
     title
         The blog's title.
+    show_breadcrumbs
+        Whether the page shows its breadcrumbs.
 
     Returns
     -------
@@ -527,7 +537,7 @@ def blog_index(title: str) -> str:
         '  sort: "date desc"',
         "  contents:",
         '    - "**.qmd"',
-        "bread-crumbs: false",
+        *(["bread-crumbs: false"] if not show_breadcrumbs else []),
         "toc: false",
         "body-classes: gd-blog-index",
         "---",
@@ -777,6 +787,7 @@ def card_index(
     dir_titles: dict[str, str] | None = None,
     sidebar_groups: list[dict[str, Any]] | None = None,
     index_groups: bool = True,
+    show_breadcrumbs: bool = False,
 ) -> str:
     """
     Generate a section index with a card for each page
@@ -806,6 +817,8 @@ def card_index(
         Groups, each a `section` title and the published file names of its `contents`.
     index_groups
         When false, keep the flat layout even if the sidebar has groups.
+    show_breadcrumbs
+        Whether the page shows its breadcrumbs.
 
     Returns
     -------
@@ -815,7 +828,7 @@ def card_index(
     lines = [
         "---",
         f"title: {_yaml_string(title)}",
-        "bread-crumbs: false",
+        *(["bread-crumbs: false"] if not show_breadcrumbs else []),
         "---",
         "",
     ]

@@ -13,9 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._content.pages import section_destination
-from .._content.walk import is_asset_dir
+from .._content.walk import find_asset_dirs
 from .._contribution import Contribution
 from . import quarto_yml
+from .ai_agents import llms_txt
 
 if TYPE_CHECKING:
     from .._project.layout import Layout
@@ -37,7 +38,8 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     With skills enabled, include `skill.md`. Also include `.well-known/` when
     `well_known` is enabled. Exclude both from rendering; Quarto would otherwise
     render `skill.md` as a page. Without `.well-known/`, include the MCP discovery
-    manifest `.well-known/mcp.json` on its own.
+    manifest `.well-known/mcp.json` on its own. Include the `llms.txt` files the project
+    supplies, so they publish even when no page links to them.
 
     Asset directories, `notebooks/`, `assets/` and the MCP manifest are listed only
     when they exist in the build directory, so a call after the user guide, sections,
@@ -71,6 +73,7 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
         render_excludes.extend(skill_files)
     if ".well-known/**" not in resources and (build_dir / _MCP_MANIFEST).is_file():
         resources.append(_MCP_MANIFEST)
+    resources.extend(name for name, path in llms_txt.configured(config).items() if path)
     quarto_yml.apply(
         quarto_config,
         Contribution(resources=tuple(resources), render_excludes=tuple(render_excludes)),
@@ -103,7 +106,7 @@ def _marimo(config: Config, build_dir: Path) -> Iterator[str]:
 
 def _asset_dirs(directory: Path, build_dir: Path) -> Iterator[str]:
     """
-    Yield a glob for each asset directory directly inside a published directory
+    Yield a glob for each asset directory at any depth below a published directory
 
     Quarto does not discover files referenced only through data attributes, such as
     dark-mode image variants.
@@ -118,14 +121,12 @@ def _asset_dirs(directory: Path, build_dir: Path) -> Iterator[str]:
     Returns
     -------
     :
-        The resource globs relative to `build_dir`, in directory listing order.
+        The resource globs relative to `build_dir`, in sorted path order.
     """
     if not directory.is_dir():
         return
-    prefix = directory.relative_to(build_dir).as_posix()
-    for item in directory.iterdir():
-        if item.is_dir() and is_asset_dir(item):
-            yield f"{prefix}/{item.name}/**"
+    for item in find_asset_dirs(directory):
+        yield f"{item.relative_to(build_dir).as_posix()}/**"
 
 
 def _section_asset_dirs(config: Config, layout: Layout) -> Iterator[str]:

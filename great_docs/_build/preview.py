@@ -16,6 +16,29 @@ from .preview_artifacts import PreviewError
 PREVIEW_COMMENT_MARKER = "<!-- great-docs:docs-preview -->"
 
 
+def reference_index_page(project_path: str | Path | None = None) -> str:
+    """
+    Name the API reference index as a `--path` example for preview instructions
+
+    Parameters
+    ----------
+    project_path
+        The project directory, or `None` for the current directory.
+
+    Returns
+    -------
+    :
+        The index page relative to the site root, in the configured reference directory.
+        It is `reference/index.html` when the project's configuration cannot be read.
+    """
+    try:
+        directory = Layout.make(Path(project_path or Path.cwd())).load_config().reference_output
+    except (ValueError, OSError):
+        # `LayoutError` and `ConfigError` are `ValueError`s.
+        directory = "reference"
+    return f"{directory}/index.html"
+
+
 def repository_from_input(
     value: str, *, provider: str | None = None, base_url: str | None = None
 ) -> Repository:

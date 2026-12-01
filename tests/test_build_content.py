@@ -4,6 +4,7 @@ Tests for the build steps that publish authored content
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -426,6 +427,60 @@ def test_published_guide_pages_expand_code_includes(tmp_path: Path):
     assert "{{< include" not in built_content
 
 
+def _included_file(page: Path) -> Path:
+    """
+    Resolve the file that a published page's only include names
+
+    Parameters
+    ----------
+    page
+        The published page.
+
+    Returns
+    -------
+    :
+        The included file, resolved from the page's directory as Quarto resolves it.
+    """
+    match = re.search(r"^\{\{< include (\S+) >\}\}$", page.read_text(), re.MULTILINE)
+    assert match is not None
+    return (page.parent / match.group(1)).resolve()
+
+
+def test_a_guide_page_includes_a_file_relative_to_its_source(tmp_path: Path):
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "test"\nversion = "0.1.0"',
+            "CHANGELOG.md": "# Changes\n",
+            "user_guide/01-whatsnew.qmd": "---\ntitle: New\n---\n\n{{< include ../CHANGELOG.md >}}\n",
+        },
+    )
+    guide = discover_user_guide(docs)
+    assert guide is not None
+
+    _publish(docs, guide)
+
+    page = docs.layout.build_dir / "user-guide" / "whatsnew.qmd"
+    assert _included_file(page) == (tmp_path / "CHANGELOG.md").resolve()
+
+
+def test_a_section_page_includes_a_file_relative_to_its_source(tmp_path: Path):
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Notes\n    dir: notes\n",
+            "CHANGELOG.md": "# Changes\n",
+            "notes/01-topics/whatsnew.qmd": "---\ntitle: New\n---\n\n{{< include ../../CHANGELOG.md >}}\n",
+        },
+        NAVBAR_WITH_REFERENCE,
+    )
+
+    assert sections_step(docs, discover_user_guide(docs)) == "1 section(s) processed"
+
+    page = docs.layout.build_dir / "notes" / "topics" / "whatsnew.qmd"
+    assert _included_file(page) == (tmp_path / "CHANGELOG.md").resolve()
+
+
 def test_underscore_dir_copied_as_assets_with_qmd():
     """
     Verify that underscore-prefixed directories remain assets even with `.qmd` files
@@ -479,6 +534,33 @@ def test_published_guide_replaces_its_asset_directories(tmp_path: Path):
     images = docs.layout.build_dir / "user-guide" / "images"
     assert (images / "logo.png").read_text() == "PNG"
     assert not (images / "stale.png").exists()
+
+
+def test_published_guide_copies_asset_directories_beside_nested_pages(tmp_path: Path):
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "mypkg"\n',
+            "user_guide/01-intro.qmd": "---\ntitle: Intro\n---\nContent\n",
+            "user_guide/02-tutorials/tut.qmd": "---\ntitle: Tutorial\n---\nContent\n",
+            "user_guide/02-tutorials/sim1/sim.py": "x = 1\n",
+            "user_guide/02-tutorials/sim1/data/input.csv": "a,b\n",
+            "user_guide/02-tutorials/03-advanced/deep.qmd": "---\ntitle: Deep\n---\nContent\n",
+            "user_guide/02-tutorials/03-advanced/sim2/sim.py": "x = 2\n",
+        },
+    )
+    guide = discover_user_guide(docs)
+    assert guide is not None
+
+    _publish(docs, guide)
+
+    # Asset directories land beside their pages, under the pages' published directories
+    target = docs.layout.build_dir / "user-guide"
+    assert (target / "tutorials/sim1/sim.py").read_text() == "x = 1\n"
+    assert (target / "tutorials/sim1/data/input.csv").read_text() == "a,b\n"
+    assert (target / "tutorials/advanced/sim2/sim.py").read_text() == "x = 2\n"
+    # Page directories are published page by page, never copied whole
+    assert sorted(p.name for p in target.iterdir()) == ["intro.qmd", "tutorials"]
 
 
 @pytest.mark.parametrize(
@@ -1468,6 +1550,24 @@ def test_process_sections_copies_asset_directories():
 
         assert (dest / "data" / "game_revenue.parquet").read_bytes() == b"fake-parquet-data"
         assert (dest / "data" / "scores.csv").read_text() == "a,b\n1,2\n"
+
+
+def test_sections_copy_asset_directories_beside_nested_pages(tmp_path: Path):
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Examples\n    dir: examples\n",
+            "examples/page.qmd": "---\ntitle: Page\n---\nContent\n",
+            "examples/01-basics/intro.qmd": "---\ntitle: Intro\n---\nContent\n",
+            "examples/01-basics/data/scores.csv": "a,b\n",
+        },
+    )
+
+    sections_step(docs, discover_user_guide(docs))
+
+    dest = docs.layout.build_dir / "examples"
+    assert (dest / "basics/data/scores.csv").read_text() == "a,b\n"
+    assert not (dest / "01-basics").exists()
 
 
 def test_process_sections_skips_dirs_with_qmd_files():
