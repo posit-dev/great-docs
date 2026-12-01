@@ -129,23 +129,12 @@ def test_installed_version_reads_quarto_and_quarto_2(
 def test_ensure_installed_applies_the_quarto_2_minimum(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv(quarto.EXECUTABLE_ENV, "q2")
     monkeypatch.setattr("great_docs._build.quarto.shutil.which", lambda name: "/bin/q2")
-    monkeypatch.setattr("great_docs._build.quarto.installed_version", lambda: (0, 46, 0))
+    monkeypatch.setattr("great_docs._build.quarto.installed_version", lambda: (0, 48, 0))
     assert quarto.ensure_installed() is None
 
-    monkeypatch.setattr("great_docs._build.quarto.installed_version", lambda: (0, 45, 0))
-    with pytest.raises(QuartoVersionError, match=r"Quarto 2 0\.46\.0 or later"):
+    monkeypatch.setattr("great_docs._build.quarto.installed_version", lambda: (0, 47, 0))
+    with pytest.raises(QuartoVersionError, match=r"Quarto 2 0\.48\.0 or later"):
         quarto.ensure_installed()
-
-
-@pytest.mark.parametrize(
-    ("version", "writes"),
-    [((0, 47, 0), False), ((0, 47, 1), True), ((0, 48, 0), True), (None, False)],
-)
-def test_quarto_2_writes_social_cards_after_0_47_0(
-    monkeypatch: pytest.MonkeyPatch, version: tuple[int, ...] | None, writes: bool
-):
-    monkeypatch.setattr("great_docs._build.quarto.installed_version", lambda: version)
-    assert quarto.q2_writes_social_cards() is writes
 
 
 def test_ensure_installed_names_a_missing_quarto_2(monkeypatch: pytest.MonkeyPatch):
