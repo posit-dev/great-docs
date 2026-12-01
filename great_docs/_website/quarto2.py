@@ -15,8 +15,6 @@ import shutil
 from pathlib import Path
 from typing import Any, cast
 
-from yaml12 import parse_yaml
-
 from .._yaml import locate_front_matter
 from . import quarto_yml
 
@@ -43,26 +41,20 @@ STYLESHEET = "quarto2.scss"
 """The stylesheet with the Quarto 1 theme rules that Quarto 2 lacks"""
 
 _ASSETS = Path(__file__).parents[1] / "assets"
-_SIDEBAR_KEY = re.compile(r"^sidebar:", re.MULTILINE)
-_NAVBAR_TRUE = re.compile(r"^navbar:[ \t]*true[ \t]*\n", re.MULTILINE)
 _PAGE_SUFFIXES = (".qmd", ".md")
 _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _DEFINITION = re.compile(r"^:(?:[ \t]+(.*))?$")
-_METADATA_FILES = ("_metadata.yml", "_metadata.yaml")
 
 
-def adapt_config(
-    quarto_config: dict[str, Any], *, native_social_cards: bool = False
-) -> dict[str, Any]:
+def adapt_config(quarto_config: dict[str, Any]) -> dict[str, Any]:
     """
     Return a copy of the configuration that Quarto 2 renders as Quarto 1 renders the original
 
     - Quarto 2 writes `search.json` only on request; the site's search and AI agent files
       read it.
-    - Quarto 2 ignores `shift-heading-level-by` for HTML, and 0.47.0 and earlier releases
-      write no Open Graph or Twitter card tags, so their settings move to the gd-quarto2
-      filter, which runs first. Later releases write the card tags but `og:type`, which the
-      filter adds.
+    - Quarto 2 ignores `shift-heading-level-by` for HTML, so the setting moves to the
+      gd-quarto2 filter, which runs first. Quarto 2 writes the Open Graph and Twitter card
+      tags but `og:type`, which the filter adds when the site has cards.
     - Quarto 2 leaves root-relative addresses unchanged, so a post-render script, run last,
       rewrites them in each page.
     - Quarto 2 warns about a project that doesn't declare `quarto-required: "^2"`, so the
@@ -70,8 +62,8 @@ def adapt_config(
     - Quarto 1 writes the navbar logo twice, for light and dark mode, and Great Docs' script
       points the dark copy at `logo-dark`. Quarto 2 writes it once, so the two logos become a
       `logo` with `light` and `dark` paths.
-    - Quarto 2's theme lacks some of Quarto 1's rules, such as the space above the page's
-      content, so a stylesheet with them comes just before Great Docs' own in each theme.
+    - Quarto 2 lays out some of the page differently, such as putting the prev/next links
+      inside `main`, so a stylesheet for it comes just before Great Docs' own in each theme.
     - Quarto 1 highlights code with the `arrow` style unless the site names another, while
       Quarto 2 has its own default, so a site that names none gets `arrow`.
     - Quarto 1 writes an HTML page's plots in the `retina` figure format unless the site names
@@ -84,8 +76,6 @@ def adapt_config(
     ----------
     quarto_config
         The configuration, which is not changed.
-    native_social_cards
-        Whether Quarto 2 writes the card tags itself.
 
     Returns
     -------
@@ -105,9 +95,8 @@ def adapt_config(
             _ = cast("dict[str, Any]", search).setdefault("search-json", True)
         if isinstance(website.get("title"), str):
             settings["site-title"] = website["title"]
-        cards = _social_cards(website, native=native_social_cards)
-        if cards is not None:
-            settings["social-cards"] = cards
+        if website.get("open-graph") or website.get("twitter-card"):
+            settings["social-cards"] = True
         navbar: Any = website.get("navbar")
         if isinstance(navbar, dict) and "logo-dark" in navbar:
             navbar = cast("dict[str, Any]", navbar)
@@ -149,12 +138,8 @@ def prepare_pages(build_dir: Path) -> None:
     """
     Change a build directory's pages for a Quarto 2 render
 
-    Copy the post-render script and the stylesheet that `adapt_config` adds. Quarto 2 picks a page's
-    sidebar by `site-sidebar`, and shows none on a page with a named `sidebar`, so rename
-    each named `sidebar` in page front matter and directory metadata. Leave `sidebar: false`
-    alone. Quarto 2 also shows no navbar on a page with `navbar: true`, which in Quarto 1
-    only keeps the site's navbar, so remove that option.
-    Rewrite each page's definition lists with `definition_lists`.
+    Copy the post-render script and the stylesheet that `adapt_config` adds, and rewrite each
+    page's definition lists with `definition_lists`.
 
     Parameters
     ----------
@@ -175,11 +160,8 @@ def prepare_pages(build_dir: Path) -> None:
             name for name in subdirs if not name.startswith(("_", ".")) and name != "site_libs"
         ]
         for name in files:
-            path = Path(directory) / name
-            if name in _METADATA_FILES:
-                _name_sidebar_in_metadata(path)
-            elif name.endswith(_PAGE_SUFFIXES):
-                _adapt_page(path)
+            if name.endswith(_PAGE_SUFFIXES):
+                _adapt_page(Path(directory) / name)
 
 
 def definition_lists(markdown: str) -> str:
@@ -319,58 +301,13 @@ def _with_stylesheet(theme: Any) -> list[Any]:
     return themes
 
 
-def _social_cards(website: dict[str, Any], *, native: bool) -> dict[str, Any] | None:
-    """
-    Return the filter's card settings, and remove the site's card options unless Quarto 2
-    writes the tags itself
-    """
-    if native:
-        enabled = website.get("open-graph") or website.get("twitter-card")
-        return {"native": True} if enabled else None
-    open_graph = website.pop("open-graph", None)
-    twitter = website.pop("twitter-card", None)
-    if not open_graph and not twitter:
-        return None
-    cards: dict[str, Any] = {}
-    for option in (open_graph, twitter):
-        if isinstance(option, dict) and "image" in option:
-            cards["image"] = cast("dict[str, Any]", option)["image"]
-    if isinstance(twitter, dict):
-        twitter = cast("dict[str, Any]", twitter)
-        if "card-style" in twitter:
-            cards["card"] = twitter["card-style"]
-        if "site" in twitter:
-            cards["site"] = twitter["site"]
-    return cards
-
-
 def _adapt_page(path: Path) -> None:
-    """Adapt a page's sidebar and navbar options for Quarto 2 and rewrite its definition lists"""
+    """Rewrite the definition lists in a page's body"""
     content = path.read_text(encoding="utf-8")
     front_matter, body = "", content
     block = locate_front_matter(content)
     if block is not None:
         front_matter, body = content[: block.end], content[block.end :]
-        sidebar: Any = block.mapping.get("sidebar")
-        if isinstance(sidebar, str):
-            front_matter = _SIDEBAR_KEY.sub("site-sidebar:", front_matter, count=1)
-        if block.mapping.get("navbar") is True:
-            front_matter = _NAVBAR_TRUE.sub("", front_matter, count=1)
     adapted = front_matter + definition_lists(body)
     if adapted != content:
         _ = path.write_text(adapted, encoding="utf-8")
-
-
-def _name_sidebar_in_metadata(path: Path) -> None:
-    """Rename `sidebar` to `site-sidebar` in directory metadata that names a sidebar"""
-    content = path.read_text(encoding="utf-8")
-    try:
-        metadata = parse_yaml(content)
-    except ValueError:
-        return
-    if not isinstance(metadata, dict):
-        return
-    metadata = cast("dict[str, Any]", metadata)
-    sidebar: Any = metadata.get("sidebar")
-    if isinstance(sidebar, str):
-        _ = path.write_text(_SIDEBAR_KEY.sub("site-sidebar:", content, count=1), encoding="utf-8")
