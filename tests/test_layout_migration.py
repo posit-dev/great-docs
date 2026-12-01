@@ -1552,6 +1552,26 @@ def test_migration_freeze_policy_with_host_git_configuration(project: Path) -> N
 
 
 @pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("setting", ["global configuration", "excludes file"])
+def test_migration_accepts_null_device_git_configuration(
+    project: Path, monkeypatch: pytest.MonkeyPatch, setting: str
+):
+    from great_docs._layout_migration import apply
+
+    if setting == "global configuration":
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    else:
+        put(project, "git-config", f"[core]\nexcludesFile = {os.devnull}\n")
+    put(project, "_freeze/result.json", b"cache\x00")
+    proposal = analyse(Layout.make(project), Path("docs"))
+    assert not proposal.blockers
+
+    apply(proposal)
+
+    assert (project / "docs/_freeze/result.json").read_bytes() == b"cache\x00"
+
+
+@pytest.mark.usefixtures("isolated_git")
 def test_migration_revalidates_missing_included_git_config(
     project: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
