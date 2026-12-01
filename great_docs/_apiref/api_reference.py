@@ -25,7 +25,7 @@ from ._rendering._renderers import Renderers
 from ._settings import Settings, SourceLinks
 from .content import Doc, Page
 from .inventory import create_inventory, write_inventory
-from .resolve import ObjectNotFoundError, Resolver
+from .resolve import ObjectNotFoundError, Resolver, StaticFallback
 from .spec import SpecObject, SpecSection, unique_page_paths
 from .write import (
     collect_index,
@@ -129,6 +129,15 @@ class APIReference:
         extension file's directory.
         """
         return self.extension.watch_paths
+
+    @property
+    def static_fallbacks(self) -> list[StaticFallback]:
+        """
+        The members documented from static analysis because importing them failed
+
+        The list is complete once the resolved tree has been read.
+        """
+        return self._resolver.static_fallbacks
 
     def get_object(self, path: str) -> gf.Object | gf.Alias:
         """

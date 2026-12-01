@@ -448,6 +448,72 @@ def test_api_retry_with_static_analysis_uses_the_documentation_config(
     assert run.quarto_config["api-reference"]["dynamic"] is False
 
 
+def test_api_documents_only_an_unimportable_member_from_static_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Document a member that cannot be imported from its source and keep the rest dynamic
+    """
+    name = "member_fallback"
+    (tmp_path / name).mkdir()
+    source = '''
+        from typing import TYPE_CHECKING
+
+        class Widget:
+            """A widget"""
+
+            if TYPE_CHECKING:
+                def checked(self) -> int:
+                    """Exists only for type checkers"""
+
+            def size(self) -> int:
+                """Size from the source"""
+
+            size.__doc__ = "Size from the runtime"
+
+        def greet() -> str:
+            """Greeting from the source"""
+
+        greet.__doc__ = "Greeting from the runtime"
+    '''
+    (tmp_path / name / "__init__.py").write_text(dedent(source), encoding="utf-8")
+    write_pyproject(tmp_path, name)
+    write_config(
+        tmp_path,
+        {
+            "dynamic": True,
+            "members_on_same_page": True,
+            "reference": [{"title": "API", "contents": ["Widget", "greet"]}],
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    monkeypatch.chdir(docs.layout.build_dir)
+    stream = io.StringIO()
+
+    try:
+        outcome, _ = reference.api(
+            run, docs._config, docs.layout, BuildLog(stream=stream, force_color=False)
+        )
+    finally:
+        run.close()
+        sys.modules.pop(name, None)
+
+    pages = docs.layout.build_dir / "reference"
+    widget = (pages / "Widget.qmd").read_text(encoding="utf-8")
+    greet = (pages / "greet.qmd").read_text(encoding="utf-8")
+    assert outcome == "API reference generated"
+    assert "Exists only for type checkers" in widget
+    assert "Size from the runtime" in widget
+    assert "Greeting from the runtime" in greet
+    [warning] = [line for line in stream.getvalue().splitlines() if "[!!]" in line]
+    assert f"{name}:Widget.checked" in warning
+
+
 def test_cli_reports_a_command_tree_without_pages(tmp_path: Path):
     """
     Report an empty CLI result without changing the Quarto configuration
