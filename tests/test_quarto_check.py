@@ -156,6 +156,25 @@ def test_environment_puts_the_python_scripts_first_for_quarto_2(
     assert env["PATH"].split(os.pathsep)[0] == scripts
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake Quarto 2 is a script")
+def test_render_gives_quarto_empty_standard_input(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    fake = tmp_path / "bin" / "q2"
+    fake.parent.mkdir()
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "empty = os.fstat(0).st_rdev == os.stat(os.devnull).st_rdev\n"
+        "open('stdin.txt', 'w').write('empty' if empty else 'inherited')\n",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv(quarto.EXECUTABLE_ENV, str(fake))
+
+    _ = quarto.render(tmp_path)
+
+    assert (tmp_path / "stdin.txt").read_text(encoding="utf-8") == "empty"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake Quarto 2 is a shell script")
 def test_render_reports_quarto_2_pages_and_warnings_when_it_ends(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
