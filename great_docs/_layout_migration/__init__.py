@@ -2,10 +2,11 @@
 
 from .analyse import analyse, select_destination
 from .apply import apply, recovery_instructions
-from .model import Edit, Migration, MigrationError, Move, Note
+from .model import Edit, Link, Migration, MigrationError, Move, Note
 
 __all__ = [
     "Edit",
+    "Link",
     "Migration",
     "MigrationError",
     "Move",

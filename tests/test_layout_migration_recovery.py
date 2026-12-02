@@ -382,6 +382,31 @@ def test_invalid_final_configuration_restores_original(project: Path) -> None:
     assert snapshot(project) == before
 
 
+def test_failed_migration_removes_the_symlinks_it_created(project: Path) -> None:
+    put(
+        project,
+        "great-docs.yml",
+        b"module: sample\nbibliography: refs.bib\nsite_root: {files: [CITATION.cff]}\n",
+    )
+    put(project, "CITATION.cff", b"cff-version: 1.2.0\n")
+    migration = analyse(Layout.make(project), Path("docs"))
+    assert [link.path for link in migration.links] == [project / "docs/CITATION.cff"]
+    migration = replace(
+        migration,
+        edits=tuple(
+            replace(edit, after=b"- invalid configuration")
+            if edit.path == migration.config_path
+            else edit
+            for edit in migration.edits
+        ),
+    )
+    before = snapshot(project)
+    with pytest.raises(MigrationError, match="Original files restored"):
+        api().apply(migration)
+    assert snapshot(project) == before
+    assert not (project / "docs/CITATION.cff").is_symlink()
+
+
 def test_user_file_added_to_journal_survives_cleanup(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

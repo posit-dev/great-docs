@@ -13,6 +13,7 @@ Great Docs' globals, and user styles can override Great Docs' styles.
 
 from __future__ import annotations
 
+import copy
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -24,7 +25,7 @@ from ..config import Config
 from . import i18n, quarto_yml
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator, Mapping
 
     from .._project.layout import Layout
 
@@ -34,7 +35,7 @@ _FILTERS = ("output-title", "details", "gd-lightbox", "interlinks")
 _INCLUDES = ("include-in-header", "include-before-body", "include-after-body")
 """`format.html` keys whose user entries join the build's entries"""
 
-_PATH_KEYS = (
+PATH_KEYS = (
     "theme",
     *_INCLUDES,
     "syntax-definitions",
@@ -45,7 +46,7 @@ _PATH_KEYS = (
 """`format.html` keys whose values can name files"""
 
 _PATH_ENTRY_KEYS = ("file", "light", "dark")
-"""Keys of mapping entries, under `_PATH_KEYS`, whose values can name files"""
+"""Keys of mapping entries, under `PATH_KEYS`, whose values can name files"""
 
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
@@ -279,28 +280,59 @@ def _user_settings(config: Config, layout: Layout) -> dict[str, Any]:
         `highlight-style` rewritten.
     """
     project_dir = layout.rendered_path(layout.build_dir / "_quarto.yml").parent
-
-    def rebase(value: Any) -> Any:
-        if isinstance(value, str):
-            return _rebased_path(value, layout.source_dir, project_dir)
-        if isinstance(value, list):
-            return [rebase(entry) for entry in cast("list[Any]", value)]
-        if isinstance(value, dict):
-            entries = cast("dict[str, Any]", value).items()
-            return {
-                key: rebase(entry) if key in _PATH_ENTRY_KEYS else entry for key, entry in entries
-            }
-        return value
-
-    return {
-        key: rebase(value) if key in _PATH_KEYS else value
-        for key, value in config.quarto_html.items()
-    }
+    settings = copy.deepcopy(config.quarto_html)
+    for path, value in list(file_settings(settings)):
+        source = named_file(value, layout.source_dir)
+        if source is None:
+            continue
+        parent: Any = settings
+        for key in path[:-1]:
+            parent = parent[key]
+        parent[path[-1]] = Path(os.path.relpath(source.resolve(), project_dir)).as_posix()
+    return settings
 
 
-def _rebased_path(value: str, source_dir: Path, project_dir: Path) -> str:
+def file_settings(html: Mapping[Any, Any]) -> Iterator[tuple[tuple[str | int, ...], str]]:
     """
-    Rewrite a path relative to `source_dir` to reach the same file from `project_dir`
+    Find the strings in a `format.html` mapping that can name files
+
+    These are the strings of `theme` (including its `light` and `dark` lists), the
+    include keys (including `file:` entries), `syntax-definitions`, `template`,
+    `template-partials` and `highlight-style`. Each can also be a theme or style
+    name, a URL or inline text, so only `named_file` decides whether it is a path.
+
+    Parameters
+    ----------
+    html
+        A `format.html` mapping.
+
+    Returns
+    -------
+    :
+        The key path of each string within `html`, with the string.
+    """
+
+    def visit(
+        value: Any, path: tuple[str | int, ...]
+    ) -> Iterator[tuple[tuple[str | int, ...], str]]:
+        if isinstance(value, str):
+            yield path, value
+        elif isinstance(value, list):
+            for index, entry in enumerate(cast("list[Any]", value)):
+                yield from visit(entry, (*path, index))
+        elif isinstance(value, dict):
+            for key, entry in cast("dict[Any, Any]", value).items():
+                if key in _PATH_ENTRY_KEYS:
+                    yield from visit(entry, (*path, key))
+
+    for key in PATH_KEYS:
+        if key in html:
+            yield from visit(html[key], (key,))
+
+
+def named_file(value: str, source_dir: Path) -> Path | None:
+    """
+    Locate the file that a `format.html` setting names relative to `great-docs.yml`
 
     Parameters
     ----------
@@ -308,22 +340,18 @@ def _rebased_path(value: str, source_dir: Path, project_dir: Path) -> str:
         A setting that may name a file.
     source_dir
         The directory that holds `great-docs.yml`.
-    project_dir
-        The directory that holds the rendered `_quarto.yml`.
 
     Returns
     -------
     :
-        The rewritten path, or `value` unchanged when it is a URL, an absolute
-        path or anything other than a path to an existing file.
+        The file, or `None` when `value` is a URL, an absolute path or anything
+        other than a relative path to an existing file.
     """
     url = urlsplit(value)
     if url.scheme or url.netloc or Path(value).is_absolute():
-        return value
+        return None
     source = source_dir / value
-    if not source.is_file():
-        return value
-    return Path(os.path.relpath(source.resolve(), project_dir)).as_posix()
+    return source if source.is_file() else None
 
 
 def _user_includes(user_html: dict[str, Any]) -> dict[str, list[Any]]:
