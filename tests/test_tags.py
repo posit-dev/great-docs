@@ -229,6 +229,16 @@ class TestScan:
         assert [p.href for p in with_index] == ["guide/index.qmd", "guide/intro.qmd"]
         assert [p.href for p in without_index] == ["guide/intro.qmd"]
 
+    def test_keeps_index_pages_of_subdirectories(self, tmp_path: Path):
+        """Skip only a directory's own index page, not those of its post folders"""
+        _make_qmd(tmp_path / "examples" / "index.qmd", "Gallery")
+        _make_qmd(tmp_path / "examples" / "physics" / "half-lives" / "index.qmd", "Half-Lives")
+        dirs = [page_scan.ContentDir(tmp_path / "examples", "Examples")]
+
+        scanned = page_scan.scan(dirs, tmp_path, skip_index=True)
+
+        assert [p.href for p in scanned] == ["examples/physics/half-lives/index.qmd"]
+
     def test_skips_pages_that_are_not_utf8(self, tmp_path: Path):
         """Skip pages with invalid UTF-8"""
         (tmp_path / "guide").mkdir()
@@ -307,6 +317,22 @@ class TestCollect:
         _make_qmd(ug_dir / "untagged.qmd", "No Tags")
 
         assert tags.collect(config, layout) == []
+
+    def test_collects_post_folder_pages(self, tmp_path: Path):
+        """Collect a tagged `index.qmd` in a custom section's post folder"""
+        config, layout = _project(
+            tmp_path, "tags:\n  enabled: true\nsections:\n  - title: Blog\n    dir: blog\n"
+        )
+        _make_qmd(layout.build_dir / "blog" / "index.qmd", "Blog", tags=["ShouldSkip"])
+        _make_qmd(layout.build_dir / "blog" / "first-post" / "index.qmd", "First", tags=["News"])
+
+        [page] = tags.collect(config, layout)
+
+        assert (page.href, page.section, page.tags) == (
+            "blog/first-post/index.qmd",
+            "Blog",
+            ("News",),
+        )
 
     def test_custom_section_with_nested_dir(self, tmp_path: Path):
         """Retain the section label for pages in nested custom directories"""

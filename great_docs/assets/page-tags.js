@@ -29,8 +29,8 @@
     var path = window.location.pathname;
     // Remove leading /
     path = path.replace(/^\//, "");
-    // Remove trailing /index.html
-    path = path.replace(/\/index\.html$/, "/index.qmd");
+    // A folder's page, as /index.html or a bare trailing /, is its index.qmd
+    path = path.replace(/\/index\.html$/, "/index.qmd").replace(/\/$/, "/index.qmd");
     // Convert .html → .qmd
     path = path.replace(/\.html$/, ".qmd");
 

@@ -111,7 +111,8 @@ def scan(dirs: Iterable[ContentDir], build_dir: Path, *, skip_index: bool) -> It
     build_dir
         The Quarto project directory that holds them.
     skip_index
-        Whether to skip pages named `index.qmd`.
+        Whether to skip each directory's own `index.qmd`, its landing page. Pages named
+        `index.qmd` in its subdirectories, such as a blog post folder's page, are kept.
 
     Returns
     -------
@@ -120,7 +121,7 @@ def scan(dirs: Iterable[ContentDir], build_dir: Path, *, skip_index: bool) -> It
     """
     for directory in dirs:
         for path in sorted(directory.path.rglob("*.qmd")):
-            if skip_index and path.name == "index.qmd":
+            if skip_index and path.name == "index.qmd" and path.parent == directory.path:
                 continue
             try:
                 page = Page.make(path, build_dir)
