@@ -245,8 +245,9 @@ Great Docs scans for `status` frontmatter in `.qmd` files found in:
 - **Recipes** pages (`recipes/`)
 - **Custom sections** (any section defined in `sections:` config)
 
-API reference pages, the changelog, and index pages are not scanned. This keeps badges focused on
-content pages where lifecycle status is meaningful.
+API reference pages, the changelog, and the landing page of each directory (its own `index.qmd`)
+are not scanned. This keeps badges focused on content pages where lifecycle status is meaningful.
+An `index.qmd` in a subdirectory, such as a post folder's page, is scanned like any other page.
 
 ## Full Configuration Reference
 
