@@ -7389,6 +7389,24 @@ def test_prepare_build_directory_can_retry_after_missing_header_include(tmp_path
     )
 
 
+def test_prepare_build_directory_describes_the_homepage_with_variable_values(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
+    (tmp_path / "great-docs.yml").write_text("")
+    (tmp_path / "_variables.yml").write_text("version: 9.9.9\n")
+    (tmp_path / "README.md").write_text(
+        "# mypkg\n\nVersion {{< var version >}}. See the overview.\n"
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+
+    with patch("great_docs._build.reference.add_api_block"):
+        prepare_build_directory(docs, make_run(docs))
+
+    build_dir = docs.layout.build_dir
+    assert (build_dir / "_variables.yml").read_text() == "version: 9.9.9\n"
+    index = _homepage_frontmatter((build_dir / "index.qmd").read_text())
+    assert index["description-meta"] == "Version 9.9.9. See the overview."
+
+
 def test_prepare_build_directory_writes_website_project(tmp_path):
     """The header-only ownership marker must not suppress the website project type"""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')

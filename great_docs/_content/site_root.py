@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NOT_FOUND_PAGE",
-    "VARIABLES_FILE",
     "Files",
     "GeneratedName",
     "find_generated",
@@ -46,9 +45,6 @@ __all__ = [
 
 NOT_FOUND_PAGE = "404"
 """The stem of the page a web host serves for a missing address"""
-
-VARIABLES_FILE = "_variables.yml"
-"""The Quarto file of `{{< var >}}` values, copied into the build whenever it exists"""
 
 _PAGE_SUFFIXES = (".qmd", ".md")
 _RENDERED_SUFFIXES = {".qmd", ".md", ".markdown", ".rmd", ".rmarkdown", ".ipynb"}

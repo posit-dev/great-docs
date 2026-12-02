@@ -367,6 +367,11 @@ page has a bibliography, an opening paragraph that cites a reference in its text
 `@knuth1984 argues`, also gets the default description: the author's name is only known once the
 page renders.
 
+A description shows the opening paragraph as the page renders it. A `var` shortcode, such as
+`{{{< var version >}}}`, takes its value from the `_variables.yml` beside `great-docs.yml`, and a
+`meta` shortcode takes its value from the page's front matter or the site's `quarto.format.html`
+settings. Other shortcodes are left out, and an escaped shortcode stays as written.
+
 Run `great-docs lint --check descriptions` to list the pages that get the default description (see
 [Docs Linting](linting.qmd#search-descriptions)).
 

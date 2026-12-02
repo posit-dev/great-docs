@@ -1287,10 +1287,13 @@ def _check_page_descriptions(
         Aggregated results to append to.
     """
     from .._content import metadata
+    from .._content.shortcodes import Shortcodes
     from .._website.homepage import hero
 
     if not config.seo_enabled:
         return
+
+    site_shortcodes = Shortcodes.from_config(layout.source_dir, config)
 
     homepage = next(iter(homepage_source.find(layout)), None)
     manifest = Project.make(config, layout).manifest
@@ -1305,7 +1308,10 @@ def _check_page_descriptions(
             if found is not None and found.body is not None:
                 body = found.body
         citations = metadata.resolves_citations(front_matter, config)
-        fallback = metadata.first_paragraph(body, citations=citations).fallback
+        shortcodes = site_shortcodes.for_page(front_matter)
+        fallback = metadata.first_paragraph(
+            body, citations=citations, shortcodes=shortcodes
+        ).fallback
         if fallback is None:
             continue
 

@@ -26,6 +26,7 @@ from .seo import title as seo_title
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from .._content.shortcodes import Shortcodes
     from .._project.layout import Layout
     from .._yaml import YamlMapping
     from ..config import Config
@@ -218,6 +219,7 @@ def page_entries(
     config: Config,
     default: str | None,
     header_description: str | None = None,
+    shortcodes: Shortcodes | None = None,
 ) -> dict[str, Any]:
     """
     Choose the card options Python writes into a page's front matter
@@ -238,6 +240,8 @@ def page_entries(
         The site's default description as plain text.
     header_description
         The description the site's header includes declare, as a metadata value.
+    shortcodes
+        The values of `var` and `meta` shortcodes on the page.
 
     Returns
     -------
@@ -272,6 +276,7 @@ def page_entries(
             body,
             default,
             citations=metadata.resolves_citations(front_matter, config),
+            shortcodes=shortcodes,
         )
     if value:
         card["description"] = value

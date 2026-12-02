@@ -2259,6 +2259,21 @@ class TestCheckPageDescriptions:
     def test_nothing_is_flagged_when_seo_is_disabled(self, tmp_path: Path):
         assert self._issues(tmp_path, seo=False) == []
 
+    def test_judges_the_paragraph_with_its_shortcode_values(self, tmp_path: Path):
+        from great_docs._checks.lint import _check_page_descriptions
+
+        config, layout = self._project(tmp_path)
+        (tmp_path / "_variables.yml").write_text(f"intro: {self.LONG}\n")
+        (tmp_path / "user_guide" / "04-var.qmd").write_text("{{< var intro >}}\n")
+        (tmp_path / "user_guide" / "05-unknown.qmd").write_text("{{< var nope >}} Short.\n")
+        result = LintResult()
+
+        _check_page_descriptions(config, layout, tmp_path, result)
+
+        symbols = {issue.symbol for issue in result.issues}
+        assert "user_guide/04-var.qmd" not in symbols
+        assert "user_guide/05-unknown.qmd" in symbols
+
     def test_homepage_is_described_without_its_badges(self, tmp_path: Path):
         from great_docs._checks.lint import _check_page_descriptions
 
