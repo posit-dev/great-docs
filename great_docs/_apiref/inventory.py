@@ -24,6 +24,12 @@ class InventoryItem(Walkable):
     dispname: str | None = None
     aliases: tuple[str, ...] = ()
     """Short names this object claims, before ambiguity is arbitrated"""
+    package_reexport: bool = False
+    """
+    Whether the name is the package's re-export of an object a submodule defines
+
+    The last part of such a name outranks every other object's claim on that short name.
+    """
 
 
 def class_targets(items: list[InventoryItem]) -> dict[str, InventoryItem]:

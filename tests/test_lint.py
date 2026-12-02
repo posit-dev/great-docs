@@ -307,6 +307,7 @@ def _make_documented_item(name, aliases, docstring):
     item = MagicMock()
     item.name = name
     item.aliases = aliases
+    item.package_reexport = False
     item.obj = _make_griffe_obj(docstring=docstring)
     item.uri = f"reference/{name}.html"
     item.dispname = name
@@ -749,6 +750,27 @@ class TestSeealsoAgainstArbitration:
         assert result.issues[0].check == "ambiguous-xref"
         assert "mypkg.NetCache.flush" in result.issues[0].message
         assert "mypkg.StoreCache.flush" in result.issues[0].message
+
+    def test_a_seealso_to_a_name_reexported_from_a_submodule_passes(self):
+        """The package's `findinds` outranks the method's claim, as in the build."""
+        reexport = _make_documented_item("mypkg.findinds", (), "Find indices.")
+        reexport.package_reexport = True
+        documented = [
+            _make_documented_item("mypkg.maths.findinds", ("findinds",), "Find indices."),
+            reexport,
+            _make_documented_item("mypkg.Frame", ("Frame",), "A frame."),
+            _make_documented_item(
+                "mypkg.Frame.findinds", ("findinds", "Frame.findinds"), "Find in a frame."
+            ),
+        ]
+        pkg = _make_pkg(
+            {"Frame": _make_griffe_obj(kind="class", docstring="A frame.\n\n%seealso findinds")}
+        )
+        result = LintResult()
+
+        _check_cross_references(pkg, "mypkg", ["Frame"], documented, _index(documented), (), result)
+
+        assert result.issues == []
 
     def test_a_seealso_to_an_unambiguous_short_name_passes(self):
         documented = _documented("Thing", "run")
