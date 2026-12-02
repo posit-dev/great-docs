@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from .._content import marimo, publish
 from .._content import user_guide as authored_guide
 from .._reference import sections as reference_sections
-from .._website import page_dates, quarto_yml, scripts
+from .._website import page_dates, quarto_extensions, quarto_yml, scripts
 from . import content, outputs, reference
 from .ownership import GITIGNORE_CONTENT
 from .steps import Outcome, print_warning
@@ -140,10 +140,7 @@ def build_directory(
     if demo_json_src.exists():
         _ = shutil.copy2(demo_json_src, build_dir / "api-evolution-demo.json")
 
-    # Quarto discovers the evolution shortcode extension in `_extensions/`.
-    extensions_src = _ASSETS / "_extensions"
-    if extensions_src.exists():
-        _ = shutil.copytree(extensions_src, build_dir / "_extensions", dirs_exist_ok=True)
+    quarto_extensions.copy(layout)
 
     # Embedded marimo notebooks need island HTML and WASM exports before Quarto renders them.
     if config.marimo_enabled:

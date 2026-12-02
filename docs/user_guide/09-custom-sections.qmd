@@ -441,6 +441,52 @@ A listed file can't replace something Great Docs writes, such as `sitemap.xml`, 
 
 `{{{< var version >}}}` shortcodes read a `_variables.yml` beside the configuration, as they do in a Quarto project. A `pre_render` script can also write `_variables.yml` into the build directory.
 
+### Quarto Extensions
+
+Keep your own [Quarto extensions](https://quarto.org/docs/extensions/) in `_extensions/` beside the configuration, as a Quarto project keeps them beside `_quarto.yml`. Both of Quarto's forms work, `_extensions/<name>/` and `_extensions/<organisation>/<name>/`:
+
+```
+my-package/docs/
+├── great-docs.yml
+└── _extensions/
+    ├── myorg/
+    │   └── mything/       (a shortcode)
+    │       ├── _extension.yml
+    │       └── mything.lua
+    └── myfilter/          (a filter)
+        ├── _extension.yml
+        └── myfilter.lua
+```
+
+The build copies the whole directory into the build's `_extensions/`, beside the extensions Great Docs bundles. A shortcode works as soon as its extension is there: `{{{< mything >}}}` expands on any page. A filter runs only when a list names it, such as `quarto.format.html.filters` in `great-docs.yml`:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  format:
+    html:
+      filters:
+        - myfilter
+```
+
+Quarto runs the filters in this order:
+
+1. Great Docs' own filters: `output-title`, `details`, `gd-lightbox` and `interlinks`, then `page-url` when pages get canonical links or `og:url` tags, and `markdown-pages` when `markdown_pages.enabled` is true.
+2. The filters in `quarto.format.html.filters`, in their listed order.
+3. The filters in a page's own `filters` front matter.
+
+A filter that sets an `at` stage runs at that stage instead, as it does in any Quarto project. Great Docs' `markdown-pages` filter runs at `post-quarto`. Great Docs renders the `html` format and `quarto` takes settings for no other, so a format that an extension contributes goes unused.
+
+Quarto finds an extension by its name, whatever its organisation, so your extension can't share a name with one that Great Docs bundles. An organisation directory can't take a bundled extension's name either, because its extensions would merge into the bundled extension's directory, where Quarto doesn't look. The build stops before it changes anything and names both directories:
+
+```
+Error: `_extensions/myorg/interlinks/` beside great-docs.yml has the name of Great Docs' bundled extension `_extensions/interlinks/`
+Quarto finds extensions by name, so rename or remove your extension
+```
+
+The bundled names are `color-swatch`, `details`, `evolution`, `gd-lightbox`, `hr`, `icon`, `interlinks`, `keys`, `marimo`, `markdown-pages`, `output-title`, `page-url`, `tbl-explorer`, `tbl-preview` and `termshow`.
+
+`great-docs build --watch` copies changes under `_extensions/` into the preview, and Quarto re-renders the pages that use them.
+
 ## Next Steps
 
 Custom sections let you go beyond the standard User Guide and API Reference to organize content in whatever way makes sense for your project. Whether it's a tutorials section, a cookbook, or a gallery of examples, each section gets its own navbar link, sidebar navigation, and optional index page.

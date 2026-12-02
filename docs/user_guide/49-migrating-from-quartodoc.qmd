@@ -172,6 +172,12 @@ the page keeps its styles at any address.
 
 `{{{< var version >}}}` keeps working with a `_variables.yml` beside the configuration.
 
+Your Quarto extensions stay in `_extensions/` beside the configuration, and their shortcodes keep
+working. A filter extension listed under `filters` in `_quarto.yml` moves to
+`quarto.format.html.filters`. An extension can't share a name with one Great Docs bundles, so
+delete quartodoc's `_extensions/machow/interlinks/`, or the build stops and names it. Great Docs
+links references itself.
+
 See [Pages Beside the Configuration](09-custom-sections.qmd#root-pages) for the full rules.
 
 ### Directories of Pages
