@@ -69,7 +69,7 @@ DEFAULT_CONFIG: ConfigDict = _load_default_config()
 # great-docs-owned keys that older configs placed under `site`. They are
 # top-level keys now; any found under `site` at load are lifted out so that
 # only Quarto settings reach `quarto.format.html`.
-_LEGACY_SITE_KEYS: tuple[str, ...] = (
+LEGACY_SITE_KEYS: tuple[str, ...] = (
     "show_dates",
     "show_author",
     "show_security",
@@ -557,7 +557,7 @@ class Config:
         `github_style` becomes `repo_style`. `site`, the deprecated spelling of
         `quarto.format.html`, moves there with a `FutureWarning`: its `language`
         becomes `lang`, Quarto's key for the language tag; the great-docs keys
-        that older configs placed under it (`_LEGACY_SITE_KEYS`) move to the top
+        that older configs placed under it (`LEGACY_SITE_KEYS`) move to the top
         level; the rest merges key by key into `quarto.format.html`. On conflict,
         the current spelling wins.
 
@@ -598,7 +598,7 @@ class Config:
         )
         if "language" in site:
             site.setdefault("lang", site.pop("language"))
-        for key in _LEGACY_SITE_KEYS:
+        for key in LEGACY_SITE_KEYS:
             if key in site:
                 config.setdefault(key, site.pop(key))
         # Validation rejects a `quarto` that is not a mapping, so `site` has nowhere to go.

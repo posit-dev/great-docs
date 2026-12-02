@@ -11,7 +11,7 @@ from great_docs._builtin.directives import DIRECTIVES
 from great_docs._checks.lint import (
     LintIssue,
     LintResult,
-    _check_config_keys,
+    check_config_keys,
     _check_cross_references,
     _check_directive_consistency,
     _check_docstring_style,
@@ -986,7 +986,7 @@ class TestCheckDirectiveConsistency:
 class TestCheckConfigKeys:
     def _issues(self, user_config: dict) -> list[LintIssue]:
         result = LintResult()
-        _check_config_keys(user_config, result)
+        check_config_keys(user_config, result)
         return result.issues
 
     @pytest.mark.parametrize(
@@ -1043,6 +1043,22 @@ class TestCheckConfigKeys:
             ("config-key", "warning", "site.language"),
         ]
         assert "quarto.format.html.lang" in issues[1].message
+
+    def test_site_top_level_keys_are_reported(self):
+        issues = self._issues({"site": {"show_dates": True, "theme": "flatly"}})
+        assert [(i.symbol, i.message) for i in issues] == [
+            ("site", "`site` is deprecated; move it under `quarto.format.html`."),
+            ("site.show_dates", "Move `site.show_dates` to the top-level `show_dates`."),
+        ]
+
+    def test_github_style_is_reported(self):
+        [issue] = self._issues({"github_style": "icon"})
+        assert (issue.check, issue.severity, issue.symbol) == (
+            "config-key",
+            "warning",
+            "github_style",
+        )
+        assert issue.message == "Rename `github_style` to `repo_style`."
 
     def test_top_level_language_is_reported_as_ignored(self):
         [issue] = self._issues({"language": "fr"})

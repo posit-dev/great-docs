@@ -1016,6 +1016,11 @@ def seo(
     help="Run only specific checks (can be repeated). Default: all checks.",
 )
 @click.option(
+    "--fix",
+    is_flag=True,
+    help="Rewrite the issues that can be fixed safely (deprecated great-docs.yml keys)",
+)
+@click.option(
     "--json",
     "json_output",
     is_flag=True,
@@ -1025,6 +1030,7 @@ def seo(
 def lint(
     project_path: str | None,
     checks: tuple[str, ...],
+    fix: bool,
     json_output: bool,
     config_path: str | None = None,
 ) -> None:
@@ -1035,6 +1041,9 @@ def lint(
     malformed directives, and stale version annotations. Also reports
     outdated keys in great-docs.yml, pages that fall back to the default
     search description, and front matter values of the wrong type.
+
+    With --fix, first rewrites the issues that can be fixed safely, the
+    deprecated key spellings in great-docs.yml, and lists each change.
 
     \b
     Checks performed:
@@ -1060,6 +1069,7 @@ def lint(
       great-docs lint --check descriptions           # Only check search descriptions
       great-docs lint --check front-matter           # Only check front matter value types
       great-docs lint --check cross-refs --check style
+      great-docs lint --fix                          # Rewrite deprecated config keys
       great-docs lint --json                         # JSON output for CI
       great-docs lint --json | jq '.issues[] | select(.severity == "error")'
     """
@@ -1073,7 +1083,7 @@ def lint(
         check_set = set(checks) if checks else None
 
         result = run_lint(
-            project_root, checks=check_set, quiet=json_output, config_path=config_path
+            project_root, checks=check_set, quiet=json_output, config_path=config_path, fix=fix
         )
 
         if json_output:
@@ -1082,6 +1092,16 @@ def lint(
             click.echo("\n" + "═" * 60)
             click.echo("📋 Documentation Lint Results")
             click.echo("═" * 60)
+
+            if result.fixed is not None:
+                if result.fixed:
+                    click.echo(f"\n🔧 Fixed {len(result.fixed)} issue(s):")
+                    for issue in result.fixed:
+                        click.echo(f"  ✅  {issue.symbol}")
+                        for line in textwrap.wrap(issue.message, width=56):
+                            click.echo(f"        {line}")
+                else:
+                    click.echo("\n🔧 Nothing to fix automatically.")
 
             if result.package_name:
                 click.echo(f"\nPackage: {result.package_name}")
