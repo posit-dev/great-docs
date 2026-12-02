@@ -83,6 +83,12 @@ def fingerprint(path: Path) -> str:
     order, so changed hierarchy, added files, and removed files invalidate a
     preview. Ignore timestamps. Propagate read errors so callers cannot accept
     an incomplete inventory.
+
+    Treat a character device that yields no bytes, such as `/dev/null`, as an
+    empty input identified by its device number. Git reads such a device as an
+    empty configuration file, and `GIT_CONFIG_GLOBAL=/dev/null` is its
+    documented way to skip a configuration level. Reject other devices, FIFOs
+    and sockets: what they yield can differ between reads.
     """
     digest = hashlib.sha256()
 
@@ -90,13 +96,23 @@ def fingerprint(path: Path) -> str:
         digest.update(len(value).to_bytes(8, "big"))
         digest.update(value)
 
+    def reads_empty(device: Path) -> bool:
+        # Read without blocking, and without adopting a terminal as the
+        # controlling terminal, so a terminal device cannot stall the check.
+        descriptor = os.open(device, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+        try:
+            return not os.read(descriptor, 1)
+        finally:
+            os.close(descriptor)
+
     def visit(item: Path) -> None:
         add(os.fsencode(item.relative_to(path).as_posix()))
         try:
-            mode = item.lstat().st_mode
+            status = item.lstat()
         except FileNotFoundError:
             add(b"missing")
             return
+        mode = status.st_mode
         add(str(mode).encode())
         if stat.S_ISLNK(mode):
             add(os.fsencode(os.readlink(item)))
@@ -108,6 +124,14 @@ def fingerprint(path: Path) -> str:
         elif stat.S_ISDIR(mode):
             for child in sorted(item.iterdir()):
                 visit(child)
+        elif stat.S_ISCHR(mode):
+            try:
+                empty = reads_empty(item)
+            except OSError as error:
+                raise MigrationError(f"Cannot fingerprint {item}: {error}") from error
+            if not empty:
+                raise MigrationError(f"Unsupported filesystem input: {item}")
+            add(str(status.st_rdev).encode())
         else:
             raise MigrationError(f"Unsupported filesystem input: {item}")
 
