@@ -360,8 +360,10 @@ Great Docs scans for tags in `.qmd` files found in:
 - **Recipes** pages (`recipes/`)
 - **Custom sections** (any section defined in `sections:` config)
 
-Index pages (`index.qmd`) in these directories are skipped. API reference pages and the changelog
-are not scanned for tags.
+The landing page of each of these directories (its own `index.qmd`) is skipped, but an
+`index.qmd` in a subdirectory is scanned like any other page, so a section of post folders (such as
+`blog/first-post/index.qmd`) can tag each post. API reference pages and the changelog are not
+scanned for tags.
 
 ## Tips
 
