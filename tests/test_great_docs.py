@@ -3121,6 +3121,32 @@ def test_resolve_members_on_separate_pages():
     assert isinstance(doc.members[0], MemberPage)
 
 
+def _fetched_names(
+    resolver: Resolver, el: SpecObject, obj: gf.Object | gf.Alias, *, path: str
+) -> list[str]:
+    """
+    Select the names of an object's members to document with static analysis
+
+    Parameters
+    ----------
+    resolver
+        The resolver that selects the members.
+    el
+        The entry whose options select the members.
+    obj
+        The parent object.
+    path
+        The parent's lookup path.
+
+    Returns
+    -------
+    :
+        The selected names in the entry's member order.
+    """
+    members = resolver._fetch_members(el, obj, path=path, dynamic=False, from_static_nodes=False)
+    return [member.name for member in members]
+
+
 def test_fetch_members_module_with_exports_filters_unexported():
     """obj.is_module and obj.exports is not None filters to exported only"""
     import griffe as gf
@@ -3138,7 +3164,7 @@ def test_fetch_members_module_with_exports_filters_unexported():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod").with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert result == ["pub_func"]
     assert "priv_func" not in result
 
@@ -3158,7 +3184,7 @@ def test_fetch_members_module_exclude_imports():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_imports=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "imported_name" not in result
 
@@ -3179,7 +3205,7 @@ def test_fetch_members_exclude_attributes():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_attributes=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "my_attr" not in result
 
@@ -3200,7 +3226,7 @@ def test_fetch_members_exclude_classes():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_classes=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "MyClass" not in result
 
@@ -3221,7 +3247,7 @@ def test_fetch_members_exclude_functions():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_functions=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_attr" in result
     assert "my_func" not in result
 
@@ -3242,7 +3268,7 @@ def test_fetch_members_exclude_list():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", exclude=["exclude_me"]).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "keep_me" in result
     assert "exclude_me" not in result
 
@@ -3261,7 +3287,7 @@ def test_fetch_members_source_order():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", member_order="source").with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert result == ["b_func", "a_func", "c_func"]
 
 
@@ -3281,7 +3307,7 @@ def test_fetch_members_invalid_order_raises():
     el = el.replace(member_order="bad_order")
 
     with pytest.raises(ValueError, match="Unsupported value of member_order"):
-        resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+        _fetched_names(resolver, el, mod, path="mymod")
 
 
 def test_fetch_members_include_private_skips_private_filter():
@@ -3297,7 +3323,7 @@ def test_fetch_members_include_private_skips_private_filter():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_private=True).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "_private_func" in result
 
 
@@ -3316,7 +3342,7 @@ def test_fetch_members_include_empty_skips_docstring_filter():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_empty=True).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "documented" in result
     assert "undocumented" in result
 
@@ -3337,8 +3363,8 @@ def test_fetch_members_keeps_undocumented_members_of_an_enum():
     with gf.temporary_visited_package("pkg", {"__init__.py": source}) as pkg:
         resolver = Resolver(Settings(parser="numpy"))
         el = SpecObject(name="Color").with_defaults(SpecOptions())
-        assert resolver._fetch_members(el, pkg["Color"], path="pkg:Color", dynamic=False) == ["RED"]
-        assert resolver._fetch_members(el, pkg["Point"], path="pkg:Point", dynamic=False) == []
+        assert _fetched_names(resolver, el, pkg["Color"], path="pkg:Color") == ["RED"]
+        assert _fetched_names(resolver, el, pkg["Point"], path="pkg:Point") == []
 
 
 def test_autogenerate_sections_returns_sections(capsys):

@@ -358,16 +358,25 @@ documentation for complex packages with re-exports and aliases.
 dynamic: true   # Default: true
 ```
 
-Some packages have internal attributes that cause errors during dynamic introspection. If this
-happens, Great Docs will **automatically retry the build with static analysis** (`dynamic: false`).
-You'll see a message like:
+Some members cannot be imported, such as a method defined only under `if TYPE_CHECKING:`. Great
+Docs documents such a member, with any members it contains, from static analysis and keeps
+introspecting everything else. The build warns once for each one:
 
 ```
-⚠️  API reference build failed with dynamic introspection.
-   Retrying with static analysis (dynamic: false)...
+⚠ Could not import mypackage:Widget.checked; documented it from static analysis
+   No attribute named `checked` in the path `mypackage:Widget.checked`.
 ```
 
-To skip the retry and always use static analysis, set it explicitly:
+If introspection fails anywhere else, for example for an object listed in your `reference`
+configuration, Great Docs **retries the whole API reference with static analysis**
+(`dynamic: false`) and warns, naming the object when it knows which one failed:
+
+```
+⚠ Could not import mypackage:typed_helper; documenting the whole API reference from static analysis
+   No attribute named `typed_helper` in the path `mypackage:typed_helper`.
+```
+
+To skip dynamic introspection and always use static analysis, set it explicitly:
 
 ```{.yaml filename="docs/great-docs.yml"}
 dynamic: false

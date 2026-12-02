@@ -906,3 +906,64 @@ def test_module_page_documents_a_reexported_builtin_class(monkeypatch, tmp_path)
     members = {member.name: member for member in module_doc.members}
     assert set(members) == {"add", "ddict"}
     assert "default_factory" in {member.name for member in members["ddict"].members}
+
+
+def test_unimportable_member_of_a_reexported_class_is_documented_with_its_members(
+    monkeypatch, tmp_path
+):
+    """
+    Document a member that exists only for type checkers from static analysis
+
+    The static model holds `W` as an attribute with no members, so the fallback member
+    and its own members cannot be looked up by their paths under `W`.
+    """
+    from great_docs._apiref._settings import Settings
+    from great_docs._apiref.resolve import Resolver, StaticFallback
+    from great_docs._apiref.spec import SpecSection
+
+    root = _write_package(
+        tmp_path,
+        "gdta_unimportable_member",
+        {
+            "__init__.py": '''
+                """Package."""
+
+                from gdta_unimportable_member import _impl
+
+                __all__ = ["W"]
+
+                W = _impl.Widget
+            ''',
+            "_impl.py": '''
+                from typing import TYPE_CHECKING
+
+
+                class Widget:
+                    """A widget."""
+
+                    if TYPE_CHECKING:
+
+                        class Inner:
+                            """Only for type checkers."""
+
+                            def method(self) -> None:
+                                """A method of the inner class."""
+            ''',
+        },
+    )
+    _install(monkeypatch, root)
+    resolver = Resolver(Settings(parser="numpy", dynamic=True, members_on_same_page=True))
+
+    [section] = resolver.resolve_sections(
+        [SpecSection(title="Module", contents=["gdta_unimportable_member"])]
+    )
+
+    [module_doc] = section.contents[0].contents
+    [widget] = module_doc.members
+    [inner] = widget.members
+    assert [member.name for member in inner.members] == ["method"]
+    [fallback] = resolver.static_fallbacks
+    assert fallback == StaticFallback(
+        "gdta_unimportable_member:W.Inner",
+        "No attribute named `Inner` in the path `gdta_unimportable_member:W.Inner`.",
+    )

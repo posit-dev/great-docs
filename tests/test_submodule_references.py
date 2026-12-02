@@ -151,6 +151,6 @@ def test_dynamic_reference_build_uses_runtime_submodule_docs(
     outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=stream))
     assert outcome == "API reference generated"
     assert ref is not None
-    assert "retrying with static analysis" not in stream.getvalue()
+    assert "whole API reference" not in stream.getvalue()
     page = docs.layout.build_dir / "reference" / f"{name}.qmd"
     assert "Runtime censor documentation" in page.read_text(encoding="utf-8")
