@@ -90,7 +90,7 @@ def collect(config: Config, layout: Layout) -> list[TaggedPage]:
     """
     Collect tagged user guide, recipe and custom section pages
 
-    Index pages are excluded.
+    Each directory's own `index.qmd` is excluded; those of its subdirectories are kept.
 
     Parameters
     ----------
