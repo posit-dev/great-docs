@@ -29,7 +29,7 @@
   function findPageStatus(pageStatuses) {
     var path = window.location.pathname;
     path = path.replace(/^\//, "");
-    path = path.replace(/\/index\.html$/, "/index.qmd");
+    path = path.replace(/\/index\.html$/, "/index.qmd").replace(/\/$/, "/index.qmd");
     path = path.replace(/\.html$/, ".qmd");
 
     if (pageStatuses[path]) return { key: path, status: pageStatuses[path] };
