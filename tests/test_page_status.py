@@ -135,6 +135,15 @@ class TestCollectPageStatuses:
 
         assert page_status.collect(gd._config, gd.layout) == {"user-guide/topic.qmd": "new"}
 
+    def test_keeps_index_pages_of_subdirectories(self, tmp_path: Path):
+        gd = _bootstrap_project(tmp_path)
+        ug_dir = gd.layout.build_dir / "user-guide"
+        _make_qmd(ug_dir / "advanced" / "index.qmd", "Advanced", status="beta")
+
+        assert page_status.collect(gd._config, gd.layout) == {
+            "user-guide/advanced/index.qmd": "beta"
+        }
+
     def test_collect_from_user_guide(self, tmp_path: Path):
         gd = _bootstrap_project(tmp_path)
         ug_dir = gd.layout.build_dir / "user-guide"
