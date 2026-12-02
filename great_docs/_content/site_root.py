@@ -100,6 +100,7 @@ _FILES = {
     "reference-switcher.js": "writes `reference-switcher.js`",
     ".gitignore": "writes the build directory's `.gitignore`",
     "_gd_options.json": "writes `_gd_options.json`",
+    "_gd_page_sources.json": "writes `_gd_page_sources.json`",
     "_gd_sidebars.json": "writes `_gd_sidebars.json`",
     "_gd_webmcp_pages.json": "writes `_gd_webmcp_pages.json`",
     "_page_status.json": "writes `_page_status.json`",

@@ -1,8 +1,9 @@
 """
-Build steps for page content, metadata and shared sidebars
+Build steps for page content, metadata, repository links and shared sidebars
 
 Expand freeze shorthand and mock-code cells, write page metadata, render d2 diagrams and
-terminal recordings, and share rendered reference sidebars before Quarto renders pages.
+terminal recordings, point repository links at authored sources, and share rendered
+reference sidebars before Quarto renders pages.
 """
 
 from __future__ import annotations
@@ -10,8 +11,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .._term_player import prerender as term_prerender
-from .._website import page_metadata, prerender, quarto_yml
+from .._website import page_metadata, prerender, quarto_yml, repo_links
 from .._website.navigation import shared_sidebar
+from . import content
 from .steps import Outcome, Skipped
 
 if TYPE_CHECKING:
@@ -21,7 +23,14 @@ if TYPE_CHECKING:
     from .log import BuildLog
     from .pipeline import Run
 
-__all__ = ["d2_diagrams", "freeze_cache", "mock_cells", "shared_sidebars", "terminal_recordings"]
+__all__ = [
+    "d2_diagrams",
+    "freeze_cache",
+    "mock_cells",
+    "repository_links",
+    "shared_sidebars",
+    "terminal_recordings",
+]
 
 
 def freeze_cache(
@@ -151,6 +160,33 @@ def terminal_recordings(run: Run, config: Config, layout: Layout, log: BuildLog)
             f"({done.manifest_bytes / 1024:.0f} KB of player data)"
         )
         quarto_yml.apply(run.quarto_config, done.contribution, config)
+
+
+def repository_links(run: Run, config: Config, layout: Layout, log: BuildLog) -> Outcome:
+    """
+    Point the repository links of each page at its authored source
+
+    Parameters
+    ----------
+    run
+        The build's user guide and Quarto configuration, updated with the post-render script.
+    config
+        The project's configuration.
+    layout
+        The project's directories.
+    log
+        The build log.
+
+    Returns
+    -------
+    :
+        `None`; the result is a detail line of the previous step.
+    """
+    pages = content.page_map(config, layout, run.user_guide)
+    count = repo_links.prepare(layout.build_dir, run.quarto_config, pages, layout.package_root)
+    if count:
+        log.detail(f"Linking {count} page(s) to their authored sources")
+    return None
 
 
 def shared_sidebars(run: Run, config: Config, layout: Layout, log: BuildLog) -> Outcome:

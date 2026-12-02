@@ -271,9 +271,11 @@ generated API sections, so it no longer lists each module by hand. The footer te
 
 Set the `website` keys that have settings of their own, such as `logo` and `site_url`, through
 those settings (see the [key mapping](#key-mapping)). A `logo` hides the text title by default,
-as `title: false` did. `quarto.website` rejects `bread-crumbs` and points at `breadcrumbs`. Of
-the `repo-actions`, only `issue` works. See
-[Navigation and Footer](05-configuration.qmd#navigation-and-footer) for the merge rules.
+as `title: false` did. `quarto.website` rejects `bread-crumbs` and points at `breadcrumbs`. The
+`edit` and `source` actions of `repo-actions` open the page's own source file, so
+`repo-subdir`, if you set it, names the directory with `pyproject.toml` rather than the Quarto
+project. See [Navigation and Footer](05-configuration.qmd#navigation-and-footer) for the merge
+rules and the pages that show only the `issue` link.
 
 ## Themes
 

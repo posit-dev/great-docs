@@ -1012,9 +1012,50 @@ quarto:
 A link can name an authored page by its source path, relative to `great-docs.yml`, as
 `user_guide/01-overview.qmd`, or by its published path, as `user-guide/overview.qmd`, with or
 without a `#fragment`. Generated pages, such as the API reference, have only published paths:
-`reference/index.qmd`, for example. Of Quarto's `repo-actions`, only `issue` works: the `edit`
-and `source` actions don't link to your source files. Put `format.html` settings under
-`quarto.format.html` ([Quarto HTML Settings](#quarto-html-settings)).
+`reference/index.qmd`, for example. Put `format.html` settings under `quarto.format.html`
+([Quarto HTML Settings](#quarto-html-settings)).
+
+Quarto's `repo-actions` add links beside the table of contents. The `edit` and `source` links
+open the file you wrote, such as `docs/user_guide/01-overview.qmd`, with its path taken from
+the package root (the directory with `pyproject.toml`). If the package root isn't the
+repository's root, set `repo-subdir` to its path within the repository. Generated pages have no file of your own to
+open, so the API reference, the CLI and MCP references, the changelog and the pages made from
+files such as `LICENSE` show only the `issue` link. Each documented object on a reference
+page links to its own source code instead ([Source Links](#source-links)).
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+    repo-branch: main
+    repo-actions: [edit, source, issue]
+```
+
+The code-tools button beside the page title follows the same rule when
+`quarto.format.html.code-tools` sets `source: repo`. The button opens the file you wrote, or
+on a page with folded code, its menu's "View Source" item does. Generated pages don't offer
+the source.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+  format:
+    html:
+      code-tools:
+        source: repo
+```
+
+A page can turn the button on for itself, or a directory's `_metadata.yml` for its pages,
+and gets the same link as long as the site sets `repo-url`:
+
+```{.yaml filename="docs/user_guide/01-overview.qmd"}
+---
+title: Overview
+code-tools:
+  source: repo
+---
+```
 
 ## Breadcrumbs
 
