@@ -1466,6 +1466,13 @@ class TestTypedEmptyDefaults:
         assert Config(tmp_project)["pre_render"] == []
         assert Config(tmp_project).pre_render == []
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("[]", []), ("a.py", ["a.py"]), ("[a.py, b.py, a.py]", ["a.py", "b.py"])],
+    )
+    def test_post_render_scripts(self, tmp_project: Path, value: str, expected: list[str]) -> None:
+        assert write_config(tmp_project, f"post_render: {value}\n").post_render == expected
+
     def test_nav_icons_default_is_empty_dict(self, tmp_project: Path):
         assert Config(tmp_project)["nav_icons"] == {}
         # Property still resolves empty -> None for consumers

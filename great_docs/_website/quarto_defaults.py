@@ -1,7 +1,7 @@
 """
 Quarto project defaults and settings from `quarto.format.html`
 
-Project defaults set the output directory, pre-render scripts and freeze mode.
+Project defaults set the output directory, render scripts and freeze mode.
 HTML defaults merge the user's `quarto.format.html` mapping into `format.html`
 and add Great Docs' theme, signature grammar, stylesheets and header includes.
 Extension settings register Great Docs' Lua filters and publish the interlinks
@@ -52,11 +52,11 @@ _PATH_ENTRY_KEYS = ("file", "light", "dark")
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
     """
-    Set the output directory, the pre-render scripts and the freeze mode
+    Set the output directory, render scripts and freeze mode
 
     The freeze restore script runs first when freeze mode is configured or a
-    freeze cache exists. The user's `pre_render` scripts follow it. A single
-    script is stored as a string.
+    freeze cache exists. The user's `pre_render` scripts follow it. The user's
+    `post_render` scripts run after Quarto renders the site.
 
     Parameters
     ----------
@@ -84,6 +84,11 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
             pre_render.append(entry)
     if pre_render:
         project["pre-render"] = pre_render[0] if len(pre_render) == 1 else pre_render
+
+    post_render = [f"scripts/{Path(path).name}" for path in config.post_render]
+    if post_render:
+        entries = [f'"{entry}"' if " " in entry else entry for entry in post_render]
+        project["post-render"] = entries[0] if len(entries) == 1 else entries
 
     if config.freeze is not None:
         execute = cast("dict[str, Any]", quarto_config.setdefault("execute", {}))

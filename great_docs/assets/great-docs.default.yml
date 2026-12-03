@@ -714,6 +714,16 @@ freeze:
 # : type(list) - several, e.g. [scripts/before-render.py, scripts/other.py]
 pre_render: []
 
+# Post-render Scripts
+# -------------------
+# Quarto runs these scripts from the build directory after rendering. Use
+# QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site. Paths are relative
+# to the configuration directory.
+# : [] - (default) no scripts
+# : type(str) - a single script, e.g. scripts/publish-schema.py
+# : type(list) - several, run in order
+post_render: []
+
 # Agent Skills
 # ------------
 # Emits a SKILL.md conforming to the Agent Skills spec (https://agentskills.io/)

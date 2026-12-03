@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -11,7 +12,7 @@ from yaml12 import write_yaml
 
 from great_docs import GreatDocs
 from great_docs._build import content as content_steps
-from great_docs._build import freeze, prepare
+from great_docs._build import freeze, parallel_render, prepare
 from great_docs._build.ownership import QUARTO_YML_HEADER
 from great_docs._build.pipeline import Run
 from great_docs._build.steps import Outcome
@@ -330,6 +331,54 @@ def test_site_inventory_protects_added_content(
     assert (gd.layout.build_dir / "_site/index.html").read_text() == "home"
 
 
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_post_render_scripts_publish_owned_files(
+    tmp_path: Path, jobs: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(parallel_render, "render", partial(parallel_render.render, min_pages=1))
+    docs = tmp_path / "docs"
+    hooks = docs / "hooks"
+    hooks.mkdir(parents=True)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\nversion = "1.0"\n')
+    (docs / "great-docs.yml").write_text(
+        "freeze: false\npost_render: [hooks/write schema.py, hooks/append.py]\n"
+    )
+    (docs / "index.qmd").write_text("---\ntitle: Home\n---\n\nHome page.\n")
+    (docs / "details.qmd").write_text("---\ntitle: Details\n---\n\nDetails page.\n")
+    (hooks / "write schema.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'site = Path(os.environ["QUARTO_PROJECT_OUTPUT_DIR"])\n'
+        'assert (site / "index.html").is_file()\n'
+        'assert (site / "details.html").is_file()\n'
+        'target = site / "schema/brand.yml"\n'
+        "target.parent.mkdir()\n"
+        'target.write_text("schema")\n'
+    )
+    (hooks / "append.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'target = Path(os.environ["QUARTO_PROJECT_OUTPUT_DIR"]) / "schema/brand.yml"\n'
+        'with target.open("a") as stream:\n'
+        '    stream.write(" completed")\n'
+    )
+    gd = make_docs(tmp_path, docs)
+    site = gd.layout.site_dir
+    for _ in range(2):
+        gd.build(jobs=jobs)
+        assert (site / "schema/brand.yml").read_text() == "schema completed"
+        manifest = json.loads((site / ".great-docs-site.json").read_text())
+        assert {"schema", "schema/brand.yml"} <= set(manifest["paths"])
+        if jobs > 1:
+            timings = json.loads((site / "build-timings.json").read_text())
+            assert timings["render"]["processes"] == jobs
+
+    external = site / "external.txt"
+    external.write_text("keep")
+    with pytest.raises(ValueError, match="unrecognised"):
+        prepare_build_directory(gd, make_run(gd))
+    assert external.read_text() == "keep"
+
+
 def test_build_collision_precedes_config_refresh(source_project: tuple[Path, Path]) -> None:
     root, source = source_project
     config = source / "great-docs.yml"
@@ -458,13 +507,24 @@ def test_landing_precedence_and_shared_references(source_project: tuple[Path, Pa
     assert not (source / "_quarto/assets").exists()
 
 
-def test_duplicate_hook_names_fail_before_copy(source_project: tuple[Path, Path]) -> None:
+@pytest.mark.parametrize(
+    "hooks",
+    [
+        {"pre_render": ["a/prepare.py", "b/prepare.py"]},
+        {"pre_render": "a/prepare.py", "post_render": "b/prepare.py"},
+        {"post_render": "repo-links.py"},
+        {"post_render": "share-sidebars.py"},
+    ],
+)
+def test_duplicate_hook_names_fail_before_copy(
+    source_project: tuple[Path, Path], hooks: dict[str, str | list[str]]
+) -> None:
     root, source = source_project
     for directory in ("a", "b"):
         (source / directory).mkdir()
         (source / directory / "prepare.py").write_text(directory)
     write_yaml(
-        {"module": "sample", "pre_render": ["a/prepare.py", "b/prepare.py"]},
+        {"module": "sample", **hooks},
         source / "great-docs.yml",
     )
     gd = make_docs(root, source)

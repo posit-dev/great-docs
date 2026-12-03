@@ -1098,7 +1098,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     documents: set[Path] = set()
     config_referenced: set[Path] = set()
     # Directories that must never fold in, either because a config value pins them in
-    # place absolutely, or because an executable script path (`pre_render`) references
+    # place absolutely, or because a render script path references
     # them and a directory-level move wouldn't safely update that reference.
     never_fold_in: set[Path] = set()
     for option, value in config_paths(amended, root):
@@ -1148,7 +1148,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                         path=source,
                     )
                 )
-            if "pre_render" in option:
+            if "pre_render" in option or "post_render" in option:
                 never_fold_in.add(source)
                 follow_up.append(
                     Note(

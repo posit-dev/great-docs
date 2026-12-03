@@ -1857,6 +1857,26 @@ class Config:
         return scripts
 
     @property
+    def post_render(self) -> list[str]:
+        """
+        Get the scripts to run after Quarto renders the site
+
+        Accept a single path or a list of paths relative to the configuration directory.
+        Run each path once, in the order given.
+
+        Returns
+        -------
+        :
+            The configured script paths.
+        """
+        raw = self["post_render"]
+        if isinstance(raw, str):
+            return [raw]
+        if isinstance(raw, list):
+            return list(dict.fromkeys(s for s in cast("list[object]", raw) if isinstance(s, str)))
+        return []
+
+    @property
     def bibliography(self) -> list[str]:
         """
         Get the normalized list of bibliography file paths

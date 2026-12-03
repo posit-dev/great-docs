@@ -938,6 +938,21 @@ When both are set, they merge key by key and `quarto.format.html` wins. Run
 `great-docs lint --fix` to move `site` under `quarto.format.html` (see
 [Docs Linting](linting.qmd#fixing-issues)).
 
+## Post-render Scripts
+
+Use `post_render` to add files to the rendered site before Great Docs publishes it. Set it to a
+script path or a list of paths relative to `great-docs.yml`.
+
+```{.yaml filename="docs/great-docs.yml"}
+post_render: scripts/publish-schema.py
+```
+
+Quarto runs the scripts in order from the build directory. Read `QUARTO_PROJECT_OUTPUT_DIR` in
+your script for the path to the rendered site. Give each render script a distinct filename.
+For a shell script, include an interpreter line such as `#!/bin/sh` and make the file executable.
+Files the scripts create in the rendered site become part of the deployment, so the next build
+can replace them.
+
 ## Navigation and Footer
 
 Great Docs writes the `website` block of the generated `_quarto.yml`: the navbar, the sidebars and

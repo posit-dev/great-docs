@@ -137,6 +137,8 @@ _PATH_FIELDS = (
     ("pre_render", "*"),
     ("freeze", "pre_render"),
     ("freeze", "pre_render", "*"),
+    ("post_render",),
+    ("post_render", "*"),
     ("logo",),
     ("logo", "light"),
     ("logo", "dark"),
