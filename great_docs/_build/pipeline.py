@@ -170,6 +170,7 @@ def run(
     latest_only: bool = False,
     jobs: int | str | None = None,
     watch_port: int | None = None,
+    no_execute: bool = False,
 ) -> None:
     """
     Build the documentation site or serve it with `quarto preview`
@@ -200,6 +201,8 @@ def run(
         `None` to read the `GREAT_DOCS_RENDER_JOBS` environment variable.
     watch_port
         The requested localhost port in watch mode, or `None` to let Quarto choose.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Raises
     ------
@@ -244,7 +247,14 @@ def run(
 
     def render_site() -> Outcome:
         result, render_timings["render"] = render.site(
-            config, layout, current.quarto_config, log, render_jobs, last_timings, last_startup
+            config,
+            layout,
+            current.quarto_config,
+            log,
+            render_jobs,
+            last_timings,
+            last_startup,
+            no_execute=no_execute,
         )
         render_timings["page_timings"] = result.page_timings
         return "Site rendered"
@@ -259,6 +269,7 @@ def run(
             latest_only,
             default_description=site.default_description(config, current.project),
             structured_data=site.structured_data(current, config),
+            no_execute=no_execute,
         )
         render_timings["timings_by_version"] = result.get("timings_by_version")
         return outcome
@@ -289,7 +300,15 @@ def run(
     try:
         if watch:
             _watch(
-                current, config, layout, log, steps, remote=remote, refresh=refresh, port=watch_port
+                current,
+                config,
+                layout,
+                log,
+                steps,
+                remote=remote,
+                refresh=refresh,
+                port=watch_port,
+                no_execute=no_execute,
             )
             return
 
@@ -692,6 +711,7 @@ def _watch(
     remote: Remote,
     refresh: bool,
     port: int | None = None,
+    no_execute: bool = False,
 ) -> None:
     """
     Prepare the Quarto project and preview it with rebuilds after source edits
@@ -722,6 +742,8 @@ def _watch(
         Whether each rebuild rediscovers the package's exports for the API reference.
     port
         The requested localhost port, or `None` to let Quarto choose.
+    no_execute
+        Whether the preview renders documentation pages without executing their code cells.
 
     Raises
     ------
@@ -762,7 +784,16 @@ def _watch(
             finally:
                 _report_uncovered(current, inputs, reported_inputs)
 
-    watch.serve(layout, preview_env, rebuild, run.quarto_config, package, inputs=inputs, port=port)
+    watch.serve(
+        layout,
+        preview_env,
+        rebuild,
+        run.quarto_config,
+        package,
+        inputs=inputs,
+        port=port,
+        no_execute=no_execute,
+    )
 
 
 def _report_uncovered(current: Run, inputs: watch.WatchInputs, reported: set[Path]) -> None:

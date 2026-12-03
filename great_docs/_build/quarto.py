@@ -263,6 +263,7 @@ def render(
     *,
     on_page: Callable[[Progress], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
+    no_execute: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto project once
@@ -280,6 +281,8 @@ def render(
         Called as Quarto starts each page.
     on_warning
         Called with each `WARN` line, without colour codes.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -292,8 +295,11 @@ def render(
     OSError
         If Quarto cannot be started.
     """
+    command = ["quarto", "render"]
+    if no_execute:
+        command.append("--no-execute")
     process = subprocess.Popen(
-        ["quarto", "render"],
+        command,
         cwd=project,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

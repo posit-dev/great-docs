@@ -690,6 +690,8 @@ class _Runner:
         page_freeze: set[str],
         on_page: Callable[[str], None] | None,
         overhead: float = TARGET_OVERHEAD,
+        *,
+        no_execute: bool = False,
     ):
         self.build_dir = build_dir
         self.quarto_config = quarto_config
@@ -699,6 +701,7 @@ class _Runner:
         self.freezes = freezes
         self.page_freeze = page_freeze
         self.on_page = on_page
+        self.no_execute = no_execute
         self.queue: queue.Queue[Target] = queue.Queue()
         for target in targets:
             self.queue.put(target)
@@ -803,8 +806,11 @@ class _Runner:
         if not target.single:
             (directory / target.path).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
+        command = ["quarto", "render", target.path, "--use-freezer"]
+        if self.no_execute:
+            command.append("--no-execute")
         proc = subprocess.Popen(
-            ["quarto", "render", target.path, "--use-freezer"],
+            command,
             cwd=directory,
             env=self.env,
             stdout=subprocess.PIPE,
@@ -1122,6 +1128,8 @@ def render(
     on_page: Callable[[str], None] | None = None,
     min_pages: int = MIN_PAGES,
     overhead: float | None = None,
+    *,
+    no_execute: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto website with several processes
@@ -1152,6 +1160,8 @@ def render(
         Seconds each Quarto process takes to start, as the last build
         measured it (see `read_startup()`). Estimated from the number of
         pages when not given.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1236,6 +1246,7 @@ def render(
         project.page_freeze,
         on_page,
         overhead,
+        no_execute=no_execute,
     )
     origin = time.monotonic()
     try:

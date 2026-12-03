@@ -283,6 +283,17 @@ def test_build_replaces_its_own_earlier_output(tmp_path, stub_remote_build):
     assert (output / "index.html").read_text() == "second"
 
 
+def test_remote_build_skips_execution_in_its_checkout(tmp_path: Path, stub_remote_build) -> None:
+    from_repo.build(
+        "https://github.com/x/y.git",
+        output_dir=str(tmp_path / "site"),
+        no_execute=True,
+        report=print,
+    )
+
+    assert "--no-execute" in subprocess.run.call_args.args[0]
+
+
 def test_from_repo_cli_passes_flags():
     """Forward CLI flags to the repository build"""
     runner = CliRunner()
@@ -298,6 +309,7 @@ def test_from_repo_cli_passes_flags():
                 "--output-dir",
                 "./my-site",
                 "--no-refresh",
+                "--no-execute",
                 "--latest-only",
             ],
         )
@@ -310,6 +322,7 @@ def test_from_repo_cli_passes_flags():
             latest_only=True,
             shallow=False,
             config_path=None,
+            no_execute=True,
             report=ANY,
         )
 
@@ -337,6 +350,7 @@ def test_from_repo_cli_version_tags():
             latest_only=False,
             shallow=False,
             config_path=None,
+            no_execute=False,
             report=ANY,
         )
 
@@ -435,6 +449,7 @@ def test_build_shallow_cli_flag():
             latest_only=False,
             shallow=True,
             config_path=None,
+            no_execute=False,
             report=ANY,
         )
 

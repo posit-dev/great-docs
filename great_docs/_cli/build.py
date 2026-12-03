@@ -43,6 +43,11 @@ from . import options as _options
     help="Skip re-discovering package exports (faster rebuild when API unchanged)",
 )
 @click.option(
+    "--no-execute",
+    is_flag=True,
+    help="Render the site without executing code cells",
+)
+@click.option(
     "--versions",
     "version_filter",
     type=str,
@@ -106,6 +111,7 @@ def build(
     preview_after: bool,
     jobs: str | None = None,
     config_path: str | None = None,
+    no_execute: bool = False,
 ) -> None:
     """
     Build your documentation site
@@ -125,6 +131,7 @@ def build(
 
     Use '--no-refresh' to skip API discovery for faster rebuilds when your
     package's public API hasn't changed.
+    Use '--no-execute' to render pages without running their code cells.
 
     When multi-version documentation is configured, use '--versions' to
     build only specific versions, or '--latest-only' to skip historical
@@ -147,6 +154,7 @@ def build(
     Examples:
       great-docs build                      # Full build with API refresh
       great-docs build --no-refresh         # Fast rebuild (skip API discovery)
+      great-docs build --no-execute         # Render without running code cells
       great-docs build --watch              # Rebuild on file changes
       great-docs build --watch --port 4200   # Watch at http://localhost:4200
       great-docs build --versions 0.3,dev   # Build specific versions only
@@ -185,6 +193,7 @@ def build(
                 latest_only=latest_only,
                 shallow=shallow,
                 config_path=config_path,
+                no_execute=no_execute,
                 report=click.echo,
             )
             if preview_after:
@@ -210,6 +219,7 @@ def build(
                 latest_only=latest_only,
                 jobs=jobs,
                 watch_port=port,
+                no_execute=no_execute,
             )
     except KeyboardInterrupt:
         click.echo("\n👋 Stopped watching")
