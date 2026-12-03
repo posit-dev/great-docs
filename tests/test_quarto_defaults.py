@@ -76,6 +76,29 @@ class TestRegister:
             "!skill.md",
         ]
 
+    def test_user_exclusions_keep_render_inputs_and_generated_exclusions(
+        self, tmp_path: Path
+    ) -> None:
+        quarto_config = _initial()
+        config = write_config(
+            tmp_path,
+            "reference: {output: _reference}\n"
+            'quarto: {project: {render: ["!guide/examples/", "!downloads/*.md", "!guide/examples/"]}}\n',
+        )
+        layout = Layout.make(tmp_path)
+
+        quarto_defaults.register(quarto_config, config, layout)
+        quarto_yml.add_render_excludes(quarto_config, ["skill.md"])
+        quarto_defaults.register(quarto_config, config, layout)
+
+        assert quarto_config["project"]["render"] == [
+            *quarto_yml.RENDER_GLOBS,
+            "_reference/",
+            "!guide/examples/",
+            "!downloads/*.md",
+            "!skill.md",
+        ]
+
 
 class TestRegisterSite:
     def test_site_settings_and_great_docs_defaults(self, tmp_path: Path):

@@ -931,13 +931,33 @@ File paths under `theme`, the three include keys, `syntax-definitions`, `templat
 names such as `cosmo` or `github` stay as they are.
 
 Great Docs manages the generated `_quarto.yml`. Under `quarto`, you can set `format.html`,
-`website` and `project.post-render`.
+`website`, `project.render` exclusions and `project.post-render`.
 
 Earlier versions took these settings under a top-level `site` key. `site` still works as a
 deprecated spelling of `quarto.format.html`: the build warns and `great-docs lint` reports it.
 When both are set, they merge key by key and `quarto.format.html` wins. Run
 `great-docs lint --fix` to move `site` under `quarto.format.html` (see
 [Docs Linting](linting.qmd#fixing-issues)).
+
+## Render Exclusions
+
+Use `quarto.project.render` to keep files such as downloadable notebooks out of the render.
+Start each pattern with `!` and quote it in YAML. Use published directory and file names
+with their original extensions. For example, use `user-guide/examples/` for files that
+publish under `user-guide/`.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  project:
+    render:
+      - "!guide/examples/"
+      - "!guide/*.ipynb"
+```
+
+Great Docs adds these exclusions to its usual render inputs. Link to a file from a
+published page to offer it as a download. Great Docs still prepares files in sections
+and uses them to generate navigation. To keep the downloads out of the navbar and
+sidebar, supply explicit [navigation entries](#navigation-and-footer) for the pages you render.
 
 ## Post-render Scripts
 

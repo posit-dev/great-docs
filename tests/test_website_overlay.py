@@ -295,7 +295,7 @@ class TestValidation:
             ("quarto:\n  project: [post-render]", "quarto.project: .* must be a mapping"),
             (
                 "quarto:\n  project: {render: [index.qmd]}",
-                "quarto.project.render is not supported",
+                "quarto.project.render must be a list of quoted exclusion patterns",
             ),
             (
                 "quarto:\n  project: {post-render: [site.py, 42]}",
