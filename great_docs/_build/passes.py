@@ -73,7 +73,7 @@ def freeze_cache(
             config,
             default_description,
             structured_data,
-            authored_dir=layout.source_dir if layout.freeze_dir.is_dir() else None,
+            authored_dir=layout.source_dir,
         )
     if frozen_pages:
         return f"Using {len(frozen_pages)} page(s) from the freeze cache", frozen_pages

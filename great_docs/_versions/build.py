@@ -2238,9 +2238,7 @@ def run_versioned_build(
         # Social cards name the same site in every version.
         if config is not None:
             authored_dir = (
-                layout.source_dir
-                if layout is not None and ver_dir == layout.build_dir and layout.freeze_dir.is_dir()
-                else None
+                layout.source_dir if layout is not None and ver_dir == layout.build_dir else None
             )
             write_page_metadata(
                 ver_dir,
