@@ -47,10 +47,9 @@ def _find_project_root(start: Path) -> Path:
 project_root = _find_project_root(build_dir)
 freeze_source = project_root / "_freeze"
 options_path = build_dir / "_gd_options.json"
-if options_path.is_file():
-    options = json.loads(options_path.read_text(encoding="utf-8"))
-    if options.get("freeze_dir"):
-        freeze_source = (build_dir / options["freeze_dir"]).resolve()
+options = json.loads(options_path.read_text(encoding="utf-8")) if options_path.is_file() else {}
+if options.get("freeze_dir"):
+    freeze_source = (build_dir / options["freeze_dir"]).resolve()
 
 version_source = freeze_source / VERSIONS_DIR / build_dir.name
 if version_source.is_dir():
@@ -76,11 +75,38 @@ def _skip_versions(directory: str, names: list[str]) -> list[str]:
     return [VERSIONS_DIR] if Path(directory) == freeze_source else []
 
 
+def _restore_hashes(cache: Path, pages: dict[str, dict[str, str | None]]) -> None:
+    """
+    Match reusable freeze results to the page sources Quarto will render
+
+    Keep other results intact so Quarto applies its own invalidation rules.
+    """
+    for stem, page in pages.items():
+        results = (cache / stem / "execute-results").resolve()
+        if not results.is_relative_to(cache):
+            continue
+        for path in results.glob("*.json"):
+            if path.is_symlink():
+                continue
+            try:
+                result = json.loads(path.read_text(encoding="utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            frozen_hash = result.get("hash") if isinstance(result, dict) else None
+            if frozen_hash is None or frozen_hash == page["rendered"]:
+                continue
+            if frozen_hash not in (page["prepared"], page["authored"]):
+                continue
+            result["hash"] = page["rendered"]
+            _ = path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 if freeze_source.is_dir():
     freeze_dest = build_dir / "_freeze"
     if freeze_dest.exists():
         shutil.rmtree(freeze_dest)
     shutil.copytree(freeze_source, freeze_dest, ignore=_skip_versions)
+    _restore_hashes(freeze_dest, options.get("freeze_inputs", {}))
     n_items = sum(1 for _ in freeze_dest.rglob("*") if _.is_file())
     print(f"[pre-render] Restored _freeze/ ({n_items} cached files)")
 else:

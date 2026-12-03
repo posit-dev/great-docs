@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from great_docs._build import quarto
+from great_docs._build.freeze import write_page_metadata
 from great_docs._build.ownership import (
     is_great_docs_build_dir,
     record_site_ownership,
@@ -35,7 +36,7 @@ from great_docs._versions.model import (
     process_version_fences,
     version_url_segment,
 )
-from great_docs._website import page_metadata, page_status, quarto_yml
+from great_docs._website import page_status, quarto_yml
 from great_docs._website.navigation import shared_sidebar
 
 if TYPE_CHECKING:
@@ -2234,12 +2235,20 @@ def run_versioned_build(
             quarto_config=version_config,
             documented_symbols=documented_symbols,
         )
-        # Describe each version's resolved pages before the version's site title is set. The
-        # versions share a freeze cache checked against page sources, so card titles must
-        # name the same site in every version.
+        # Social cards name the same site in every version.
         if config is not None:
-            _ = page_metadata.write_to_pages(
-                ver_dir, version_config, config, default_description, structured_data
+            authored_dir = (
+                layout.source_dir
+                if layout is not None and ver_dir == layout.build_dir and layout.freeze_dir.is_dir()
+                else None
+            )
+            write_page_metadata(
+                ver_dir,
+                version_config,
+                config,
+                default_description,
+                structured_data,
+                authored_dir=authored_dir,
             )
         _prune_missing_sidebar_pages(version_config, ver_dir)
         _adjust_quarto_config_for_version(version_config, entry, latest_tag)

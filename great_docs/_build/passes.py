@@ -11,9 +11,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .._term_player import prerender as term_prerender
-from .._website import page_metadata, prerender, quarto_yml, repo_links
+from .._website import prerender, quarto_yml, repo_links
 from .._website.navigation import shared_sidebar
-from . import content
+from . import content, freeze
 from .steps import Outcome, Skipped
 
 if TYPE_CHECKING:
@@ -67,8 +67,13 @@ def freeze_cache(
     # Versioned builds write metadata after resolving each version's content. Watch mode
     # bypasses that pipeline, so it needs metadata here.
     if not config.has_versions or run.watch:
-        _ = page_metadata.write_to_pages(
-            build_dir, run.quarto_config, config, default_description, structured_data
+        freeze.write_page_metadata(
+            build_dir,
+            run.quarto_config,
+            config,
+            default_description,
+            structured_data,
+            authored_dir=layout.source_dir if layout.freeze_dir.is_dir() else None,
         )
     if frozen_pages:
         return f"Using {len(frozen_pages)} page(s) from the freeze cache", frozen_pages

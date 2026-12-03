@@ -8,7 +8,7 @@ The author's existing front matter, including comments, is preserved.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -133,6 +133,8 @@ def write_to_pages(
     config: Config,
     default: str | None,
     structured_data: StructuredData | None = None,
+    *,
+    record: Callable[[Page, str], None] | None = None,
 ) -> list[Path]:
     """
     Write search descriptions and social card options into rendered pages
@@ -160,6 +162,8 @@ def write_to_pages(
         The site's default description as plain text.
     structured_data
         The JSON-LD to add, or `None` when structured data is disabled.
+    record
+        Receives each page and its resulting source, before any changes are written.
 
     Returns
     -------
@@ -211,6 +215,8 @@ def write_to_pages(
         content = add_to_page(page.content, entries) if entries else page.content
         if tags:
             content = head.add_tags(content, tags)
+        if record is not None:
+            record(page, content)
         if content == page.content:
             continue
         _ = path.write_text(content, encoding="utf-8")
