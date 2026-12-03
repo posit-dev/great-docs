@@ -189,6 +189,29 @@ def test_script_removes_edit_and_source_links_from_generated_pages(
     )
 
 
+def test_script_removes_edit_links_from_generated_pages_with_dots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inputs = ["api/plot.qmd", "api/plot.dataplot.qmd", "guide/advanced.topic.qmd"]
+    output_dir = _render(tmp_path, inputs)
+    sources = {
+        "api/plot.qmd": "docs/plot.qmd",
+        "guide/advanced.topic.qmd": "docs/02-advanced.topic.qmd",
+    }
+    _write(tmp_path / repo_links.MANIFEST, json.dumps(sources))
+    monkeypatch.setenv("QUARTO_PROJECT_RENDER_ALL", "1")
+    monkeypatch.setenv("QUARTO_PROJECT_OUTPUT_DIR", str(output_dir))
+
+    _load_script(tmp_path, monkeypatch).main()
+
+    reference = (output_dir / "api/plot.dataplot.html").read_text(encoding="utf-8")
+    assert "Edit this page" not in reference
+    assert "View source" not in reference
+    assert f"{_REPO}/issues/new" in reference
+    guide = (output_dir / "guide/advanced.topic.html").read_text(encoding="utf-8")
+    assert f"{_REPO}/edit/main/docs/02-advanced.topic.qmd" in guide
+
+
 def test_script_removes_the_code_tools_source_button_from_generated_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
