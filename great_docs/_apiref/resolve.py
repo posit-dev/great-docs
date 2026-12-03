@@ -81,10 +81,9 @@ class ObjectNotFoundError(Exception):
     """A configured object path that the loaded package does not contain"""
 
 
-# What importing a member can raise: errors from the project's code or its dependencies,
-# a missing runtime attribute, and a lookup that the loaded package cannot satisfy. An
-# extension's errors are not among them, so a failing extension still stops the build.
-_MEMBER_IMPORT_ERRORS = (
+# These errors belong to Python object lookup. Keep preparation outside the fallback
+# boundary so a failing extension still stops the build.
+_OBJECT_LOOKUP_ERRORS = (
     ImportError,
     SyntaxError,
     AttributeError,
@@ -97,13 +96,13 @@ _MEMBER_IMPORT_ERRORS = (
 
 @dataclass(frozen=True)
 class StaticFallback:
-    """A member documented from static analysis because importing it failed"""
+    """An object documented from static analysis because importing it failed"""
 
     path: str
-    """The member's lookup path, such as `package.module:Class.member`"""
+    """The object's lookup path, such as `package.module:Class.member`"""
 
     reason: str
-    """The error that importing the member raised"""
+    """The error that importing the object raised"""
 
 
 @dataclass(frozen=True)
@@ -381,7 +380,7 @@ class Resolver:
             settings.max_members_on_same_page if settings is not None else 5
         )
         self.static_fallbacks: list[StaticFallback] = []
-        """The documented members that fell back to static analysis, in resolution order"""
+        """The documented objects that fell back to static analysis, in resolution order"""
         self.failed_import: str | None = None
         """The lookup path of the object whose failed import stopped resolution, if any"""
 
@@ -620,7 +619,33 @@ class Resolver:
         with self._scoped(package=section.package, options=section.options):
             with self._scoped(package=el.package):
                 path, el, dynamic = self._locate(el)
-                return self.get_object_or_raise(path, dynamic=dynamic)
+                obj, _ = self.load_with_static_fallback(path, dynamic=dynamic)
+                return obj
+
+    def load_with_static_fallback(
+        self, path: str, *, dynamic: bool
+    ) -> tuple[gf.Object | gf.Alias, Exception | None]:
+        """
+        Load an object and retain the reason if dynamic lookup falls back to its source
+
+        Parameters
+        ----------
+        path
+            The object's lookup path.
+        dynamic
+            Whether to try reading the object at runtime first.
+
+        Returns
+        -------
+        :
+            The loaded object and the dynamic lookup failure if static lookup succeeded.
+        """
+        try:
+            return self.get_object_or_raise(path, dynamic=dynamic), None
+        except _OBJECT_LOOKUP_ERRORS as error:
+            if not dynamic:
+                raise
+            return self.get_object_or_raise(path, dynamic=False), error
 
     def _locate(self, el: SpecObject) -> tuple[str, SpecObject, bool]:
         """
@@ -675,22 +700,29 @@ class Resolver:
 
         _log.info(f"Getting object for {path}")
 
-        # The subject object being documented (the class/module/function itself).
+        import_error: Exception | None = None
         if static_node is None:
             try:
-                loaded = self.get_object_or_raise(path, dynamic=dynamic)
-            except _MEMBER_IMPORT_ERRORS:
+                loaded, import_error = self.load_with_static_fallback(path, dynamic=dynamic)
+            except _OBJECT_LOOKUP_ERRORS:
                 if dynamic:
                     self.failed_import = path
                 raise
-            obj = self.prepare(loaded)
         else:
-            obj = self.prepare(static_node)
-            dynamic = False
+            loaded = static_node
+
+        obj = self.prepare(loaded)
         if obj is None:
             return None
+        if import_error is not None:
+            self.static_fallbacks.append(StaticFallback(path, str(import_error)))
+        from_static_nodes = static_node is not None or import_error is not None
         children, fields = self._resolve_members(
-            el, obj, path=path, dynamic=dynamic, from_static_nodes=static_node is not None
+            el,
+            obj,
+            path=path,
+            dynamic=dynamic and not from_static_nodes,
+            from_static_nodes=from_static_nodes,
         )
 
         return Doc.from_griffe(
@@ -860,7 +892,7 @@ class Resolver:
             elif dynamic:
                 try:
                     member = self.get_object_or_raise(_join_path(path, name), dynamic=True)
-                except _MEMBER_IMPORT_ERRORS as error:
+                except _OBJECT_LOOKUP_ERRORS as error:
                     # Looking the member up again by its path would fail the same way, so
                     # it carries the node that it falls back to.
                     static_nodes[name] = member

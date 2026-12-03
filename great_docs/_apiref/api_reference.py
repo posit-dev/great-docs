@@ -133,7 +133,7 @@ class APIReference:
     @property
     def static_fallbacks(self) -> list[StaticFallback]:
         """
-        The members documented from static analysis because importing them failed
+        The objects documented from static analysis because importing them failed
 
         The list is complete once the resolved tree has been read.
         """
@@ -152,8 +152,8 @@ class APIReference:
         """
         Load a Python object through the reference's shared loader
 
-        Use the reference's parser, source directory and dynamic setting. Loading neither
-        runs the extension's `setup` nor prepares the object.
+        Use the reference's parser, source directory and dynamic setting. If dynamic lookup
+        fails, use static analysis. Return the unprepared object.
 
         Parameters
         ----------
@@ -170,7 +170,8 @@ class APIReference:
         ObjectNotFoundError
             If the package has no object at `path`.
         """
-        return self._resolver.get_object_or_raise(path, dynamic=self._resolver.dynamic)
+        obj, _ = self._resolver.load_with_static_fallback(path, dynamic=self._resolver.dynamic)
+        return obj
 
     def prepare(self, obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias | None:
         """

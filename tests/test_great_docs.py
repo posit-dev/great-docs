@@ -8467,7 +8467,7 @@ def test_detect_dynamic_mode_with_cyclic_error():
         # Patch object lookup before module importing; resolving a patch target imports its module.
         with (
             patch("great_docs._reference.probe.get_object", side_effect=fake_get_object),
-            patch("great_docs._reference.probe.importlib.import_module"),
+            patch("great_docs._reference.probe.import_project_module"),
         ):
             result = detect_dynamic_mode(mock_pkg, ["MyClass"], report=print)
 
