@@ -1477,6 +1477,84 @@ def test_process_sections_replaces_a_sidebar_with_the_same_id(tmp_path: Path):
     assert [entry["title"] for entry in sidebar] == ["Other", "Recipes"]
 
 
+@pytest.mark.parametrize("api_enabled", [True, False])
+def test_reference_section_sidebar_keeps_api_overlay_entries(
+    tmp_path: Path, api_enabled: bool
+) -> None:
+    write_config(
+        tmp_path,
+        {
+            "module": "sidebar_demo",
+            "reference": {
+                "output": "api",
+                "sections": [{"title": "Functions", "contents": ["run"]}] if api_enabled else [],
+            },
+            "sections": [
+                {"title": "Manual Reference", "dir": "reference"},
+                {"title": "Another Section", "dir": "reference-section"},
+            ],
+            "quarto": {
+                "website": {
+                    "sidebar": [
+                        {
+                            "id": "reference",
+                            "title": "Custom reference navigation",
+                            "contents": ["{{ contents }}"],
+                        },
+                        {
+                            "id": "reference-section-2",
+                            "title": "Authored sidebar",
+                            "contents": [{"text": "Home", "href": "index.qmd"}],
+                        },
+                    ]
+                },
+            },
+        },
+    )
+    _write_files(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "sidebar_demo"\nversion = "1.0.0"\n',
+            "sidebar_demo/__init__.py": 'def run():\n    """Run the example."""\n'
+            if api_enabled
+            else "",
+            "reference/formats.qmd": "# Formats\n",
+            "reference/workflow.qmd": "# Workflow\n",
+            "reference-section/part-one.qmd": "# Part one\n",
+            "reference-section/part-two.qmd": "# Part two\n",
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    assert (run.api_spec is not None) == api_enabled
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    update_quarto_config(docs, run)
+    sidebars = {
+        sidebar["id"]: sidebar
+        for sidebar in read_quarto_yml(docs.layout.build_dir)["website"]["sidebar"]
+    }
+
+    manual_pages = ["reference/formats.qmd", "reference/workflow.qmd"]
+    assert sidebars["reference-section-2"]["contents"] == [{"text": "Home", "href": "index.qmd"}]
+    custom_sidebar = sidebars["reference"]
+    assert custom_sidebar["title"] == "Custom reference navigation"
+    assert [page["href"] for page in sidebars["reference-section"]["contents"]] == [
+        "reference-section/part-one.qmd",
+        "reference-section/part-two.qmd",
+    ]
+    if api_enabled:
+        assert [
+            page["href"] for page in sidebars["reference-section-3"]["contents"]
+        ] == manual_pages
+        assert custom_sidebar["contents"][0]["href"] == "api/index.qmd"
+        assert custom_sidebar["contents"][1]["contents"][0]["href"] == "api/run.qmd"
+    else:
+        assert "reference-section-3" not in sidebars
+        assert [page["href"] for page in custom_sidebar["contents"]] == manual_pages
+
+
 def test_process_sections_finds_the_user_guide_once(tmp_path: Path, capsys):
     """
     Report a missing user guide once across multiple sections and links
