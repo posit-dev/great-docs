@@ -328,7 +328,7 @@ def test_replacing_a_switchable_project_page_warns_with_its_switch(tmp_path: Pat
 def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
     docs = _docs_project(
         tmp_path,
-        "site_root:\n  files: [CNAME, api.json, 'data/*.csv', raw.md]\n",
+        "site_root:\n  files: [CNAME, api.json, 'data/*.csv', 'generated/**', raw.md]\n",
         {
             "CNAME": "docs.example.com\n",
             "data/a.csv": "1\n",
@@ -344,8 +344,14 @@ def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
     assert (build / "CNAME").read_text() == "docs.example.com\n"
     assert (build / "data" / "b.csv").is_file()
     project = run.quarto_config["project"]
-    # `api.json` matches no file, so the name stays for a pre-render script to write
-    assert project["resources"] == ["CNAME", "api.json", "data/a.csv", "data/b.csv", "raw.md"]
+    assert project["resources"] == [
+        "/CNAME",
+        "/api.json",
+        "/data/a.csv",
+        "/data/b.csv",
+        "/generated/**",
+        "/raw.md",
+    ]
     assert "!raw.md" in project["render"]
 
 
