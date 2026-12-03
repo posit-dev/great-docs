@@ -1077,15 +1077,21 @@ def test_multi_segment_section_dir_at_destination_keeps_full_relative_name(
     assert config["sections"][0]["dir"] == "website/manual"
 
 
-def test_directory_holding_a_render_script_does_not_fold_in(project: Path) -> None:
-    put(project, "great-docs.yml", "module: sample\npre_render: tools/build.py\n")
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "pre_render: tools/build.py",
+        "quarto: {project: {post-render: tools/build.py}}",
+    ],
+)
+def test_directory_holding_a_render_script_does_not_fold_in(project: Path, hook: str) -> None:
+    put(project, "great-docs.yml", f"module: sample\n{hook}\n")
     put(project, "tools/build.py", "print('build')\n")
     put(project, "tools/chart.png", b"\x00\xff")
     put(project, "user_guide/page.qmd", "![Chart](../tools/chart.png)\n")
     result = analyse(Layout.make(project), Path("docs"))
     assert not result.blockers
-    # `pre_render` names an executable path that only the shell running it resolves,
-    # so folding its directory in would relocate the script out from under the caller.
+    # Folding in a hook's directory could break paths the hook resolves at runtime.
     assert not any(move.source == project / "tools" for move in result.moves)
 
 

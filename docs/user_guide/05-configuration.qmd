@@ -930,13 +930,32 @@ File paths under `theme`, the three include keys, `syntax-definitions`, `templat
 `template-partials` and `highlight-style` are also relative to `great-docs.yml`. Theme and style
 names such as `cosmo` or `github` stay as they are.
 
-Great Docs owns the rest of `_quarto.yml`, so `quarto` accepts only `format.html` and `website`.
+Great Docs manages the generated `_quarto.yml`. Under `quarto`, you can set `format.html`,
+`website` and `project.post-render`.
 
 Earlier versions took these settings under a top-level `site` key. `site` still works as a
 deprecated spelling of `quarto.format.html`: the build warns and `great-docs lint` reports it.
 When both are set, they merge key by key and `quarto.format.html` wins. Run
 `great-docs lint --fix` to move `site` under `quarto.format.html` (see
 [Docs Linting](linting.qmd#fixing-issues)).
+
+## Post-render Scripts
+
+Use `quarto.project.post-render` to add files to the rendered site before Great Docs publishes it.
+Give one script path or a list of script paths relative to `great-docs.yml`. Use a wrapper script
+when you need to pass arguments or run a command.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  project:
+    post-render: scripts/publish-schema.py
+```
+
+Quarto runs the scripts in order from the build directory. Read `QUARTO_PROJECT_OUTPUT_DIR` in
+your script for the path to the rendered site. Give each render script a distinct filename.
+For a shell script, include an interpreter line such as `#!/bin/sh` and make the file executable.
+Files the scripts create in the rendered site become part of the deployment, so the next build
+can replace them.
 
 ## Navigation and Footer
 

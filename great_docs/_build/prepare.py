@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 from .._content import marimo, publish, shortcodes
 from .._content import user_guide as authored_guide
 from .._reference import sections as reference_sections
-from .._website import page_dates, quarto_extensions, quarto_yml, scripts
+from .._website import page_dates, quarto_extensions, quarto_yml, repo_links, scripts
+from .._website.navigation import shared_sidebar
 from . import content, outputs, reference
 from .ownership import GITIGNORE_CONTENT
 from .steps import Outcome, print_warning
@@ -48,7 +49,7 @@ def build_directory(
     Create the build directory and its initial Quarto project
 
     Remove the previous build directory so stale generated files cannot enter the new build.
-    Warn when a configured pre-render script, bibliography, CSL or CSS file is missing.
+    Warn when a configured render script, bibliography, CSL or CSS file is missing.
 
     Parameters
     ----------
@@ -74,16 +75,25 @@ def build_directory(
     Raises
     ------
     ValueError
-        If two pre-render scripts share a filename, or one is named `restore-freeze.py`.
+        If distinct scripts share a filename or a script uses a reserved filename.
     """
     build_dir = layout.build_dir
     print(f"Preparing build directory: {build_dir.relative_to(layout.package_root)}/")
 
     outputs.validate(config, layout)
 
-    hook_names = [Path(path).name for path in config.pre_render]
-    if len(hook_names) != len(set(hook_names)) or "restore-freeze.py" in hook_names:
-        raise ValueError("Pre-render scripts must have distinct, non-reserved filenames")
+    pre_render = config.pre_render
+    post_render = config.post_render
+    hook_paths = list(dict.fromkeys([*pre_render, *post_render]))
+    hook_names = [Path(path).name for path in hook_paths]
+    if (
+        len(hook_names) != len(set(hook_names))
+        or "restore-freeze.py" in hook_names
+        or any(
+            Path(path).name in {repo_links.SCRIPT, shared_sidebar.SCRIPT} for path in post_render
+        )
+    ):
+        raise ValueError("Render scripts must have distinct, non-reserved filenames")
 
     if build_dir.exists():
         shutil.rmtree(build_dir)
@@ -103,12 +113,13 @@ def build_directory(
     if config.freeze or layout.freeze_dir.is_dir():
         _ = shutil.copy2(_ASSETS / "restore-freeze.py", scripts_dir / "restore-freeze.py")
 
-    for script_path in config.pre_render:
+    for script_path in hook_paths:
         src = layout.source_dir / script_path
         if src.is_file():
             _ = shutil.copy2(src, scripts_dir / src.name)
         else:
-            print(f"Warning: Pre-render script not found: {script_path}")
+            phase = "Pre-render" if script_path in pre_render else "Post-render"
+            print(f"Warning: {phase} script not found: {script_path}")
 
     # The site configuration refers to bibliography, CSL and CSS files by their basenames.
     for bib_path in config.bibliography:

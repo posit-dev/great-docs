@@ -1466,6 +1466,14 @@ class TestTypedEmptyDefaults:
         assert Config(tmp_project)["pre_render"] == []
         assert Config(tmp_project).pre_render == []
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("[]", []), ("a.py", ["a.py"]), ("[a.py, b.py, a.py]", ["a.py", "b.py"])],
+    )
+    def test_post_render_scripts(self, tmp_project: Path, value: str, expected: list[str]) -> None:
+        config = write_config(tmp_project, f"quarto:\n  project:\n    post-render: {value}\n")
+        assert config.post_render == expected
+
     def test_nav_icons_default_is_empty_dict(self, tmp_project: Path):
         assert Config(tmp_project)["nav_icons"] == {}
         # Property still resolves empty -> None for consumers
@@ -2200,7 +2208,7 @@ class TestQuartoFormatHtml:
         "yaml",
         [
             "quarto:\n  format:\n    pdf: {}\n",
-            "quarto:\n  project: {}\n",
+            "quarto:\n  project: {output-dir: elsewhere}\n",
             "quarto:\n  format:\n    html: text\n",
         ],
     )

@@ -73,6 +73,8 @@ def test_config_preserves_guide_ordering_and_url_fields(tmp_path: Path) -> None:
     [
         "pre_render: script.py",
         "freeze: {pre_render: [script.py]}",
+        "quarto: {project: {post-render: script.py}}",
+        "quarto: {project: {post-render: [script.py]}}",
         "include_in_header: [{file: script.py}, {text: literal}]",
         "skill: {file: script.py, extra_body: script.py, skills: [{file: script.py}]}",
         "favicon: {icon: script.py, apple_touch: script.py, og_image: script.py}",

@@ -248,7 +248,7 @@ funding: null
 # Quarto Settings
 # ---------------
 # Merged into the _quarto.yml that Great Docs generates, at the same path:
-# `format.html` and `website` are the supported keys.
+# Use `format.html`, `website` and `project.post-render`.
 # - Mappings merge key by key, and your value wins.
 # - Lists replace the generated list. The string "{{ contents }}" in a
 #   `website` list stands for the generated items, e.g.
@@ -294,6 +294,11 @@ quarto:
       # Translates navbar labels, widget text, tooltips, and accessibility labels.
       lang: en
   website: {}
+  project:
+    # Run one script or a list of scripts after Quarto renders. Paths are
+    # relative to great-docs.yml. Scripts run from the build directory.
+    # Read QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site.
+    post-render: []
 
 # Page Metadata
 # -------------
