@@ -42,6 +42,7 @@ PATH_KEYS = (
     "template",
     "template-partials",
     "highlight-style",
+    "filters",
 )
 """`format.html` keys whose values can name files"""
 
@@ -262,8 +263,9 @@ def _user_settings(config: Config, layout: Layout) -> dict[str, Any]:
     Quarto resolves these paths from the directory that holds `_quarto.yml`, and
     the user writes them relative to `great-docs.yml`. A relative path that names
     a file is rewritten to reach that file from the rendered build directory.
-    Theme names, URLs, absolute paths and paths to missing files are left as
-    written, so paths written for the build directory keep working.
+    Quarto's built-in filter markers, URLs, absolute paths and values that
+    name no file beside the config are left as written, so paths written
+    for the build directory keep working.
 
     Parameters
     ----------
@@ -275,9 +277,8 @@ def _user_settings(config: Config, layout: Layout) -> dict[str, Any]:
     Returns
     -------
     :
-        A copy of `quarto.format.html` with the file paths of `theme`, the include
-        keys, `syntax-definitions`, `template`, `template-partials` and
-        `highlight-style` rewritten.
+        A copy of `quarto.format.html` with relative paths to existing files
+        rewritten.
     """
     project_dir = layout.rendered_path(layout.build_dir / "_quarto.yml").parent
     settings = copy.deepcopy(config.quarto_html)
@@ -296,10 +297,10 @@ def file_settings(html: Mapping[Any, Any]) -> Iterator[tuple[tuple[str | int, ..
     """
     Find the strings in a `format.html` mapping that can name files
 
-    These are the strings of `theme` (including its `light` and `dark` lists), the
-    include keys (including `file:` entries), `syntax-definitions`, `template`,
-    `template-partials` and `highlight-style`. Each can also be a theme or style
-    name, a URL or inline text, so only `named_file` decides whether it is a path.
+    Read theme names, include entries, syntax definitions, templates, highlight
+    styles and filters. In a filter mapping, only `path` can name a file.
+    The bare filter markers `quarto` and `citeproc` keep their special meaning
+    even if files of the same names exist.
 
     Parameters
     ----------
@@ -315,14 +316,17 @@ def file_settings(html: Mapping[Any, Any]) -> Iterator[tuple[tuple[str | int, ..
     def visit(
         value: Any, path: tuple[str | int, ...]
     ) -> Iterator[tuple[tuple[str | int, ...], str]]:
+        filters = path[0] == "filters"
         if isinstance(value, str):
-            yield path, value
+            if not (filters and path[-1] != "path" and value in ("quarto", "citeproc")):
+                yield path, value
         elif isinstance(value, list):
             for index, entry in enumerate(cast("list[Any]", value)):
                 yield from visit(entry, (*path, index))
         elif isinstance(value, dict):
+            path_keys = ("path",) if filters else _PATH_ENTRY_KEYS
             for key, entry in cast("dict[Any, Any]", value).items():
-                if key in _PATH_ENTRY_KEYS:
+                if key in path_keys:
                     yield from visit(entry, (*path, key))
 
     for key in PATH_KEYS:

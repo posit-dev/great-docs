@@ -193,6 +193,37 @@ quarto:
             "../../assets/light.scss",
         ]
 
+    def test_filter_paths_keep_order_and_quarto_markers(self, tmp_path: Path) -> None:
+        (tmp_path / "_filters").mkdir()
+        for name in ("first.lua", "last.lua"):
+            _ = (tmp_path / "_filters" / name).write_text("", encoding="utf-8")
+        for name in ("quarto", "citeproc"):
+            _ = (tmp_path / name).write_text("", encoding="utf-8")
+
+        quarto_config, _ = _register_site(
+            tmp_path,
+            """
+quarto:
+  format:
+    html:
+      filters:
+        - _filters/first.lua
+        - quarto
+        - user/example
+        - citeproc
+        - path: _filters/last.lua
+          at: post-quarto
+          type: lua
+""",
+        )
+        assert quarto_config["format"]["html"]["filters"] == [
+            "../_filters/first.lua",
+            "quarto",
+            "user/example",
+            "citeproc",
+            {"path": "../_filters/last.lua", "at": "post-quarto", "type": "lua"},
+        ]
+
     def test_rebased_includes_keep_their_place_after_the_builds(self, tmp_path: Path):
         self._write_assets(tmp_path)
         config = write_config(tmp_path, self.SETTINGS)

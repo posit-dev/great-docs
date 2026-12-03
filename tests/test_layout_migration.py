@@ -1,5 +1,5 @@
-import io
 import errno
+import io
 import os
 import subprocess
 import sys
@@ -2034,7 +2034,15 @@ def test_missing_documentation_source_is_categorized(project: Path) -> None:
     assert note.category == "Documentation Sources to Resolve"
 
 
-_QUARTO_HTML_FILES = ("custom.scss", "head.html", "foot.html", "title-block.html", "code.theme")
+_QUARTO_HTML_FILES = (
+    "custom.scss",
+    "head.html",
+    "foot.html",
+    "title-block.html",
+    "first.lua",
+    "last.lua",
+    "code.theme",
+)
 
 
 @pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
@@ -2052,6 +2060,7 @@ def test_quarto_html_file_paths_follow_the_configuration(
         "theme:\n  light: [cosmo, custom.scss]\n"
         "include-in-header:\n  - head.html\n  - file: foot.html\n  - text: head.html\n"
         "template-partials: [title-block.html]\n"
+        "filters:\n  - first.lua\n  - quarto\n  - path: last.lua\n    at: post-quarto\n"
         f"highlight-style: {highlight_style}\n"
     )
     keys = "".join(f"{'  ' * depth}{key}:\n" for depth, key in enumerate(section))
@@ -2074,6 +2083,7 @@ def test_quarto_html_file_paths_follow_the_configuration(
         "theme": {"light": ["cosmo", "../custom.scss"]},
         "include-in-header": ["../head.html", {"file": "../foot.html"}, {"text": "head.html"}],
         "template-partials": ["../title-block.html"],
+        "filters": ["../first.lua", "quarto", {"path": "../last.lua", "at": "post-quarto"}],
         "highlight-style": rebased_style,
     }
     # The build must reach each file from its own project directory.
