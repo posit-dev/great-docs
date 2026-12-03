@@ -382,8 +382,8 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
     Remove reference sidebar links to pages that the API reference did not generate
 
     The sidebar lists the configured objects before the extension runs, so it still
-    links to objects that an object hook excludes. Remove those links, and any section
-    that loses all of its links.
+    links to objects that an object hook excludes. Keep the reference index and each
+    section's surviving links, including links in nested sections.
 
     Parameters
     ----------
@@ -402,27 +402,39 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
     if reference is None:
         return
 
-    directory = api_reference.settings.dir
-    generated = {_page_href(directory, page.path) for page in api_reference.manifest.pages}
-    prefix = _page_href(directory, "").removesuffix(".qmd")
+    settings = api_reference.settings
+    prefix = f"{settings.dir}/"
+    published = {_page_href(settings.dir, page.path) for page in api_reference.manifest.pages}
+    published.add(f"{prefix}{settings.out_index}")
 
-    def dropped(link: object) -> bool:
-        # Links a user adds through `quarto.website` may be bare paths or point
-        # outside the reference, so only missing reference pages are dropped.
-        href = cast("dict[str, Any]", link).get("href") if isinstance(link, dict) else None
-        return isinstance(href, str) and href.startswith(prefix) and href not in generated
-
-    contents: list[Any] = []
-    for item in cast("list[Any]", reference.get("contents") or []):
-        section = cast("dict[str, Any]", item) if isinstance(item, dict) else None
-        if section is not None and isinstance(section.get("contents"), list):
-            links = cast("list[Any]", section["contents"])
-            kept = [link for link in links if not dropped(link)]
-            if links and not kept:
+    def prune(items: list[Any]) -> list[Any]:
+        kept: list[Any] = []
+        for item in items:
+            if not isinstance(item, dict):
+                kept.append(item)
                 continue
-            item = {**section, "contents": kept}
-        contents.append(item)
-    reference["contents"] = contents
+            entry = cast("dict[str, Any]", item)
+            href = entry.get("href")
+            path = href.split("#", 1)[0].split("?", 1)[0] if isinstance(href, str) else ""
+            missing = (
+                path.startswith(prefix)
+                and path.endswith(settings.out_page_suffix)
+                and path not in published
+            )
+            contents = entry.get("contents")
+            if isinstance(contents, list) and contents:
+                contents = prune(cast("list[Any]", contents))
+                if not contents and (not href or missing):
+                    continue
+                entry = {**entry, "contents": contents}
+            if missing:
+                if not contents:
+                    continue
+                entry = {key: value for key, value in entry.items() if key != "href"}
+            kept.append(entry)
+        return kept
+
+    reference["contents"] = prune(cast("list[Any]", reference.get("contents") or []))
 
 
 def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
