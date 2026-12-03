@@ -1,3 +1,6 @@
+import hashlib
+import json
+import shutil
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -188,6 +191,51 @@ def test_freeze_round_trip(source_project: tuple[Path, Path], monkeypatch: pytes
         assert not (restored / "_versions").exists()
     if root != source:
         assert not (root / "_freeze").exists()
+
+
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+def test_build_reuses_quarto_freeze_after_adding_and_changing_metadata(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    section = docs / "examples"
+    section.mkdir(parents=True)
+    (tmp_path / "README.md").write_text("# Freeze demo\n", encoding="utf-8")
+    page = section / "example.qmd"
+    front_matter = "---\ntitle: Example\n---\n"
+    body = "Open the toolbox to see this executable example.\n"
+    source = front_matter + "\n" + body + '\n```{python}\nraise RuntimeError("executed")\n```\n'
+    page.write_text(source, encoding="utf-8")
+    cache = docs / "_freeze/examples/example/execute-results/html.json"
+    cache.parent.mkdir(parents=True)
+    cache.write_text(
+        json.dumps(
+            {
+                "hash": hashlib.md5(source.encode(), usedforsecurity=False).hexdigest(),
+                "result": {
+                    "engine": "jupyter",
+                    "markdown": front_matter + "\nCached example output.\n",
+                    "supporting": [],
+                    "filters": [],
+                    "includes": {},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = "freeze: auto\nsections:\n  - title: Examples\n    dir: examples\n"
+    config = docs / "great-docs.yml"
+    persisted = None
+    for title in ("First site title", "Second site title"):
+        config.write_text(settings + f"display_name: {title}\n", encoding="utf-8")
+        gd = make_docs(tmp_path, docs)
+        gd.build()
+        rendered = (gd.layout.build_dir / "_site/examples/example.html").read_text(encoding="utf-8")
+        assert "Cached example output." in rendered
+        assert f'content="Example | {title}"' in rendered
+        if persisted is None:
+            persisted = cache.read_bytes()
+        else:
+            assert cache.read_bytes() == persisted
 
 
 def test_freeze_restore_without_own_cache(
