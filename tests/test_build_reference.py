@@ -419,6 +419,45 @@ def test_api_imports_the_package_from_the_project_root(
     assert root in sys.path
 
 
+def test_api_keeps_dynamic_source_links_with_builtin_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "source_link_builtin_aliases"
+    docs = _source_linked_project(tmp_path / name, name, "main")
+    source = docs.layout.package_root / name / "__init__.py"
+    source.write_text(
+        "from collections import defaultdict\n"
+        "flag = bool\n"
+        "buckets = defaultdict\n\n"
+        "def greet():\n"
+        '    """Greeting from the source"""\n'
+        '    return "hi"\n\n'
+        'greet.__doc__ = "Greeting from the runtime"\n',
+        encoding="utf-8",
+    )
+    quarto_config = quarto_yml.read(docs.layout.build_dir)
+    block = quarto_config["api-reference"]
+    block["dynamic"] = True
+    block["sections"][0]["contents"] += [{"name": "flag"}, {"name": "buckets"}]
+    run = make_run(docs, quarto_config=quarto_config, api_spec=reference_spec(block))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.chdir(docs.layout.build_dir)
+
+    try:
+        outcome, _ = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+    finally:
+        sys.modules.pop(name, None)
+
+    assert outcome == "API reference generated"
+    pages = docs.layout.build_dir / "reference"
+    repository = f"https://github.com/owner/{name}/blob/main/"
+    greet = (pages / "greet.qmd").read_text(encoding="utf-8")
+    assert "Greeting from the runtime" in greet
+    assert f"{repository}{name}/__init__.py#L5-L7" in greet
+    for alias in ("flag", "buckets"):
+        assert repository not in (pages / f"{alias}.qmd").read_text(encoding="utf-8")
+
+
 def test_api_retry_with_static_analysis_uses_the_documentation_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):

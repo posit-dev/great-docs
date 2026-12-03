@@ -89,6 +89,8 @@ def source_relative_path(obj: gf.Object | gf.Alias, links: SourceLinks) -> str |
     # as synthetic objects. A `getattr` default only handles missing attributes.
     try:
         filepath = obj.filepath
+    except gf.BuiltinModuleError:
+        return None
     except (ValueError, AttributeError):
         filepath = None
 
