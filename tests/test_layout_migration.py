@@ -353,6 +353,56 @@ def test_dry_run_report_prints_a_located_excerpt(project: Path) -> None:
     assert "srcset" in result.output
 
 
+def test_migration_keeps_frontmatter_files_with_their_pages(project: Path) -> None:
+    text = """\
+---
+image: ./img/cover.png
+resources:
+  - './downloads/*'
+  - './downloads/**/*.pdf'
+include-before-body:
+  - file: header.html
+  - text: '<!-- Included -->'
+format:
+  html:
+    csl: refs/style.csl
+---
+# Home
+"""
+    put(project, "user_guide/index.qmd", text)
+    for file in (
+        "img/cover.png",
+        "downloads/one.txt",
+        "downloads/nested/two.pdf",
+        "header.html",
+        "refs/style.csl",
+    ):
+        put(project, "user_guide/" + file, file)
+
+    command = ["migrate-layout", "--project-path", str(project)]
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+    assert (project / "docs/user_guide/index.qmd").read_text() == text
+    assert (project / "docs/user_guide/downloads/nested/two.pdf").is_file()
+
+
+def test_migration_locates_every_unsafe_frontmatter_value(project: Path) -> None:
+    put(project, "shared-cover.png", b"image")
+    put(project, "index.qmd", "---\nimage: shared-cover.png\nresources: [one.txt, two.txt]\n---\n")
+    result = CliRunner().invoke(
+        cli, ["migrate-layout", "--project-path", str(project), "--dry-run"]
+    )
+    assert result.exit_code != 0
+    assert "Frontmatter References to Resolve (3)" in result.output
+    assert "index.qmd:2: image: shared-cover.png" in result.output
+    assert "'shared-cover.png' would resolve to a different path after the move" in result.output
+    assert "index.qmd:3: resources: [one.txt, two.txt]" in result.output
+    assert "'one.txt' does not name an existing file" in result.output
+    assert "'two.txt' does not name an existing file" in result.output
+
+
 def test_dry_run_report_shows_bare_subject_for_single_template_categories(project: Path) -> None:
     put(project, "great-docs.yml", "sections: [{dir: essays}]\n")
     put(project, "essays/script.py", "print('demo')\n")

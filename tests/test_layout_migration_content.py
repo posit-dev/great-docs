@@ -498,6 +498,56 @@ def test_multiline_frontmatter_note_names_the_resource_value(tmp_path: Path) -> 
     assert "../assets/graph/**" in note
 
 
+@pytest.mark.parametrize("target", ["moved-out", "moved-in", "symlink"])
+def test_resource_glob_blocks_when_its_targets_cannot_be_preserved(
+    tmp_path: Path, target: str
+) -> None:
+    guide = tmp_path / "guide"
+    downloads = guide / "downloads"
+    downloads.mkdir(parents=True)
+    (downloads / "retained.csv").touch()
+    elsewhere = tmp_path / "outside.csv"
+    elsewhere.touch()
+    target_guide = tmp_path / "docs/guide"
+    moves = [Move(guide, target_guide)]
+    match target:
+        case "moved-out":
+            moved = downloads / "leaving.csv"
+            moved.touch()
+            moves.append(Move(moved, tmp_path / "docs/leaving.csv"))
+        case "moved-in":
+            moves.append(Move(elsewhere, target_guide / "downloads/incoming.csv"))
+        case "symlink":
+            (downloads / "linked.csv").symlink_to(elsewhere)
+    original = "---\nresources: './downloads/*.csv'\n---\n"
+
+    rewritten, inputs, _, blockers = rewrite_document(original, guide / "page.qmd", tuple(moves))
+
+    assert rewritten == original
+    assert not inputs
+    assert len(blockers) == 1
+    if target == "symlink":
+        assert "Migration path contains a symlink" in blockers[0]
+    else:
+        assert "could match different files after the move" in blockers[0]
+
+
+def test_inherited_frontmatter_reference_reports_a_blocker(tmp_path: Path) -> None:
+    text = """\
+---
+defaults: &defaults
+  image: cover.png
+format:
+  html:
+    <<: *defaults
+---
+"""
+    page = tmp_path / "page.qmd"
+    _, _, _, blockers = rewrite_document(text, page, (Move(page, tmp_path / "docs/page.qmd"),))
+    assert len(blockers) == 2
+    assert all(note.path == page and "aliased" in note for note in blockers)
+
+
 def test_document_bibliography_scalar_preserves_frontmatter_format(tmp_path: Path) -> None:
     page = tmp_path / "index.qmd"
     bibliography = tmp_path / "refs.bib"
