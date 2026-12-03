@@ -2266,6 +2266,63 @@ def _notebook(markdown: str) -> dict[str, Any]:
     }
 
 
+def test_nested_pages_linked_from_a_navbar_publish_at_their_source_paths(tmp_path: Path) -> None:
+    notebook = _notebook("# Report")
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "test"\nversion = "0.1.0"',
+            "docs/great-docs.yml": (
+                "site_root:\n  pages: false\n  files: [learn/download.ipynb]\n"
+                "quarto:\n  website:\n    navbar:\n"
+                "      left:\n        - {text: Learn, menu: [learn/start.qmd]}\n"
+                "      right: [learn/report.ipynb, learn/download.ipynb, notes.qmd, "
+                "'//example.org/remote.qmd', '../outside.qmd']\n"
+            ),
+            "docs/learn/start.qmd": "# Start\n\n[Report](report.ipynb)\n\n![Chart](figure.svg)\n",
+            "docs/learn/figure.svg": "<svg/>",
+            "docs/learn/report.ipynb": json.dumps(notebook),
+            "docs/learn/download.ipynb": json.dumps(notebook),
+            "docs/learn/unlinked.qmd": "# Unlinked\n",
+            "docs/notes.qmd": "# Notes\n",
+            "docs/example.org/remote.qmd": "# Remote\n",
+            "outside.qmd": "# Outside\n",
+        },
+    )
+    run = make_run(docs)
+    result = content.site_root_pages(run, docs._config, docs.layout, page_authors=run.page_authors)
+
+    build_dir = docs.layout.build_dir
+    assert result == "2 page(s) linked from the navbar"
+    assert "[Report](report.ipynb)" in (build_dir / "learn/start.qmd").read_text()
+    assert (build_dir / "learn/figure.svg").is_file()
+    assert json.loads((build_dir / "learn/report.ipynb").read_text()) == notebook
+    assert not (build_dir / "learn/unlinked.qmd").exists()
+    assert not (build_dir / "learn/download.ipynb").exists()
+    assert not (build_dir / "notes.qmd").exists()
+    assert not (build_dir / "example.org/remote.qmd").exists()
+    assert not (build_dir / "outside.qmd").exists()
+
+
+def test_navbar_page_cannot_replace_a_generated_reference_page(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "test"\nversion = "0.1.0"',
+            "docs/great-docs.yml": (
+                "quarto:\n  website:\n    navbar:\n      left: [reference/object.qmd]\n"
+            ),
+            "docs/reference/object.qmd": "# Object\n",
+        },
+    )
+    run = make_run(docs)
+
+    with pytest.raises(
+        ValueError, match=r"Navbar target reference/object.qmd.*reference/object.html"
+    ):
+        content.site_root_pages(run, docs._config, docs.layout, page_authors=run.page_authors)
+
+
 def test_notebooks_publish_with_saved_outputs_and_navigation(tmp_path: Path) -> None:
     section_notebook = _notebook("# Notebook heading\n[Guide](../../user_guide/01-guide.ipynb)\n")
     guide_notebook = _notebook("---\ntitle: Guide notebook\n---\n")

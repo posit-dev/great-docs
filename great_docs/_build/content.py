@@ -24,7 +24,7 @@ from .._content import user_guide as authored_guide
 from .._content.naming import title_from_name
 from .._content.pages import PageMap
 from .._contribution import Contribution, NavbarLink, Sidebar
-from .._website import page_dates, quarto_yml, social_cards
+from .._website import page_dates, quarto_yml, social_cards, website_overlay
 from .._website.ai_agents import llms_txt as llms_files
 from .._website.homepage import page as homepage_page
 from .._website.navigation import navbar as nav_navbar
@@ -84,7 +84,14 @@ def page_map(config: Config, layout: Layout, guide: UserGuide | None) -> PageMap
         homepage.append(guide["files"][0]["path"])
     elif homepage and homepage[0].name == homepage_source.NOTEBOOK_INDEX:
         homepage_name = homepage_source.NOTEBOOK_INDEX
-    return PageMap.make(config, layout, guide, homepage, homepage_name=homepage_name)
+    return PageMap.make(
+        config,
+        layout,
+        guide,
+        homepage,
+        homepage_name=homepage_name,
+        navbar_sources=website_overlay.navbar_sources(config, layout),
+    )
 
 
 def homepage(
@@ -604,13 +611,16 @@ def site_root_pages(
     page_authors: list[dict[str, Any]],
 ) -> Outcome:
     """
-    Publish the pages beside the configuration at the site root and record their navbar links
+    Publish root pages and nested navbar targets
 
     A page replaces the project page with the same stem, such as the one generated from
     `CONTRIBUTING.md`, so links to the project page open the author's page. A page gains
     a navbar link when its front matter asks for one, except `404.qmd`. Warn when
     `404.qmd` publishes without a `site_url`, because Quarto then writes links on it
     that break at any address below the site root.
+
+    The navbar can also point to nested Markdown pages or notebooks that no
+    section publishes. Write those pages at their source paths.
 
     Parameters
     ----------
@@ -633,11 +643,39 @@ def site_root_pages(
     for pattern in site_root.unmatched_page_patterns(config, layout):
         print_warning(f"site_root.pages: {pattern} matches no page beside {config_name}")
     found = site_root.find_pages(config, layout)
-    if not found:
+    pages = page_map(config, layout, run.user_guide)
+    if not found and not pages.navbar:
         return Skipped("no pages beside the configuration")
 
-    pages = page_map(config, layout, run.user_guide)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
+    if pages.navbar:
+        generated = site_root.generated_names(config, layout)
+        outputs: set[str] = set()
+        for source, destination in pages.navbar.items():
+            relative = destination.with_suffix(".html").relative_to(layout.build_dir).as_posix()
+            if (
+                site_root.find_generated(relative, generated) is not None
+                or relative in outputs
+                or destination.exists()
+            ):
+                raise ValueError(
+                    f"Navbar target {source.relative_to(layout.source_dir.resolve())} "
+                    f"conflicts with another page at {relative}"
+                )
+            _ = publish.page(
+                source,
+                destination,
+                layout=layout,
+                pages=pages,
+                add_dates=add_dates,
+                strip_prefix=False,
+                show_breadcrumbs=True,
+            )
+            outputs.add(relative)
+        print(f"   📄 Published {len(pages.navbar)} page(s) linked from the navbar")
+    if not found:
+        return f"{len(pages.navbar)} page(s) linked from the navbar"
+
     navbar: list[NavbarLink] = []
     for source in found:
         replaced = site_root.remove_generated_page(layout, source)

@@ -118,6 +118,9 @@ class PageMap:
     site_root: Mapping[Path, Path]
     """The destination of each page beside the configuration, by its resolved source"""
 
+    navbar: Mapping[Path, Path]
+    """Nested pages published at their source paths because a navbar entry links to them"""
+
     @classmethod
     def make(
         cls,
@@ -127,12 +130,13 @@ class PageMap:
         homepage: Iterable[Path],
         *,
         homepage_name: str = "index.qmd",
+        navbar_sources: Iterable[Path] = (),
     ) -> PageMap:
         """
         Map a project's pages to their published paths
 
-        The map covers the user guide, sections, custom pages and the pages beside the
-        configuration that publish at the site root.
+        The map covers the user guide, sections, custom pages, pages beside the
+        configuration and nested pages named by navbar links.
 
         Parameters
         ----------
@@ -146,6 +150,8 @@ class PageMap:
             The sources that publish as the homepage.
         homepage_name
             The file name of the published homepage.
+        navbar_sources
+            Existing nested pages named in navbar links.
 
         Returns
         -------
@@ -184,6 +190,17 @@ class PageMap:
                 # Publishing the custom pages reports the escaping output as the build's failure
                 continue
             roots.append(PageRoot((layout.source_dir / page["dir"]).resolve(), destination, False))
+        source_dir = layout.source_dir.resolve()
+        navbar_paths = {
+            source: source.relative_to(source_dir)
+            for source in navbar_sources
+            if not any(source.is_relative_to(root.source) for root in roots)
+        }
+        raw_paths: set[str] = (
+            set(site_root.select_files(config, layout).copies)
+            if navbar_paths and config.site_root_files
+            else set()
+        )
         return cls(
             layout.build_dir / homepage_name,
             frozenset(source.resolve() for source in homepage),
@@ -191,6 +208,11 @@ class PageMap:
             {
                 page.resolve(): layout.build_dir / page.name
                 for page in site_root.find_pages(config, layout)
+            },
+            {
+                source: layout.build_dir / relative
+                for source, relative in navbar_paths.items()
+                if relative.as_posix() not in raw_paths
             },
         )
 
@@ -220,7 +242,7 @@ class PageMap:
                 canonical = markdown_index if root.prefer_markdown_index else None
                 relative = (canonical or source).relative_to(root.source)
                 return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
-        return None
+        return self.navbar.get(source)
 
     def sources(self) -> dict[Path, Path]:
         """
@@ -247,6 +269,7 @@ class PageMap:
                     for name in sorted(files)
                     if not name.startswith(("_", "."))
                 )
+        candidates.extend(self.navbar)
         found: dict[Path, Path] = {}
         for source in candidates:
             destination = self.destination(source)
