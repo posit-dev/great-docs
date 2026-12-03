@@ -2172,6 +2172,7 @@ def test_index_qmd_frontmatter_title_preserved():
         assert fm["title"] == "My Package"
         assert fm["toc"] is False
         assert fm["body-classes"] == "gd-homepage"
+        assert "\n## Getting Started\n" in content
 
 
 def test_index_qmd_frontmatter_title_empty_without_source_title():
@@ -2264,6 +2265,57 @@ def test_index_qmd_keeps_source_front_matter():
     assert fm["page-layout"] == "full"
     assert fm["toc"] is True
     assert fm["body-classes"] == "wide gd-homepage"
+
+
+@pytest.mark.parametrize(
+    ("source_name", "site_html", "page_options", "expected"),
+    [
+        ("index.qmd", {"toc": True}, {}, {"shift-heading-level-by": 0}),
+        (
+            "index.md",
+            {"toc": True, "shift-heading-level-by": 1},
+            {"toc": False},
+            {"toc": False},
+        ),
+        (
+            "index.qmd",
+            {"toc": False},
+            {"toc": True, "shift-heading-level-by": 2},
+            {"toc": True, "shift-heading-level-by": 2},
+        ),
+        ("README.md", {"toc": True}, {}, {"toc": False}),
+    ],
+)
+def test_homepage_applies_site_heading_and_toc_options(
+    tmp_path: Path,
+    source_name: str,
+    site_html: dict[str, bool | int],
+    page_options: dict[str, bool | int],
+    expected: dict[str, bool | int],
+) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "testpkg"\n', encoding="utf-8")
+    (tmp_path / source_name).write_text(
+        f"---\n{format_yaml(page_options).rstrip()}\n---\n\n# testpkg\n\n## Getting started\n",
+        encoding="utf-8",
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._config = write_config(
+        tmp_path,
+        format_yaml({"hero": {"enabled": True}, "quarto": {"format": {"html": site_html}}}),
+    )
+    docs.layout.build_dir.mkdir(parents=True, exist_ok=True)
+
+    write_homepage(docs, has_api_reference=False)
+
+    content = (docs.layout.build_dir / "index.qmd").read_text(encoding="utf-8")
+    front_matter = _homepage_frontmatter(content)
+    options = ("toc", "shift-heading-level-by")
+    assert {key: front_matter[key] for key in options if key in front_matter} == expected
+    if source_name.startswith("index."):
+        assert "\n# testpkg\n" in content
+        assert "\n## Getting started\n" in content
+    else:
+        assert "\n### Getting started\n" in content
 
 
 def test_index_qmd_describes_itself_with_readme_first_paragraph():
