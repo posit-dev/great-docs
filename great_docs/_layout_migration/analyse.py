@@ -47,6 +47,7 @@ from .model import (
     moved_path,
     tree_files,
 )
+from .navigation import rebase_navigation
 
 _OLD_SITE_PATH = re.compile(r"great-docs(?:-[\w.-]+)?[/\\]_site")
 _OLD_BUILD_DIR = re.compile(r"great-docs(?:-[\w.-]+)?/")
@@ -1203,7 +1204,13 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         )
     )
 
-    referenced_inputs: set[Path] = set(config_referenced)
+    navigation, navigation_sources, navigation_notes = rebase_navigation(
+        amended, config_path, destination, tuple(moves)
+    )
+    for source in sorted(navigation_sources):
+        retain(source)
+    follow_up.extend(navigation_notes)
+    referenced_inputs = config_referenced | navigation_sources
     for doc in sorted(documents):
         try:
             text = doc.read_bytes().decode("utf-8")
@@ -1252,7 +1259,12 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     try:
         final_text = set_config_values(materialised, pinned_values)
         rewritten = rewrite_config(
-            final_text, tuple(moves), root, destination, pinned=frozenset(pinned_fields)
+            final_text,
+            tuple(moves),
+            root,
+            destination,
+            pinned=frozenset(pinned_fields),
+            navigation=navigation,
         ).encode("utf-8")
         if rewritten != before:
             edits.append(Edit(config_path, before, rewritten))
