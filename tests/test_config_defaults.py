@@ -63,6 +63,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
             }
         },
         "website": {},
+        "project": {"post-render": []},
     },
     "show_dates": False,
     "show_author": True,
@@ -135,7 +136,6 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "include_in_header": [],
     "freeze": {"mode": "auto", "pre_render": []},
     "pre_render": [],
-    "post_render": [],
     "skill": {
         "enabled": True,
         "file": None,

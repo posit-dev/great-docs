@@ -1148,7 +1148,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                         path=source,
                     )
                 )
-            if "pre_render" in option or "post_render" in option:
+            if "pre_render" in option or option[:3] == ("quarto", "project", "post-render"):
                 never_fold_in.add(source)
                 follow_up.append(
                     Note(

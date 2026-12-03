@@ -342,7 +342,8 @@ def test_post_render_scripts_publish_owned_files(
     hooks.mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\nversion = "1.0"\n')
     (docs / "great-docs.yml").write_text(
-        "freeze: false\npost_render: [hooks/write schema.py, hooks/append.py]\n"
+        "freeze: false\nquarto:\n  project:\n"
+        "    post-render: [hooks/write schema.py, hooks/append.py]\n"
     )
     (docs / "index.qmd").write_text("---\ntitle: Home\n---\n\nHome page.\n")
     (docs / "details.qmd").write_text("---\ntitle: Details\n---\n\nDetails page.\n")
@@ -511,13 +512,13 @@ def test_landing_precedence_and_shared_references(source_project: tuple[Path, Pa
     "hooks",
     [
         {"pre_render": ["a/prepare.py", "b/prepare.py"]},
-        {"pre_render": "a/prepare.py", "post_render": "b/prepare.py"},
-        {"post_render": "repo-links.py"},
-        {"post_render": "share-sidebars.py"},
+        {"pre_render": "a/prepare.py", "quarto": {"project": {"post-render": "b/prepare.py"}}},
+        {"quarto": {"project": {"post-render": "repo-links.py"}}},
+        {"quarto": {"project": {"post-render": "share-sidebars.py"}}},
     ],
 )
 def test_duplicate_hook_names_fail_before_copy(
-    source_project: tuple[Path, Path], hooks: dict[str, str | list[str]]
+    source_project: tuple[Path, Path], hooks: dict[str, Any]
 ) -> None:
     root, source = source_project
     for directory in ("a", "b"):

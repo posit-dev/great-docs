@@ -56,7 +56,7 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
 
     The freeze restore script runs first when freeze mode is configured or a
     freeze cache exists. The user's `pre_render` scripts follow it. The user's
-    `post_render` scripts run after Quarto renders the site.
+    `quarto.project.post-render` scripts run after Quarto renders the site.
 
     Parameters
     ----------

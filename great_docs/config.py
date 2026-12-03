@@ -300,19 +300,35 @@ class Config:
         Raises
         ------
         ConfigError
-            If `quarto` is not a mapping, has a path other than `format.html` and
-            `website`, or `format.html` is not a mapping, or the website's `navbar`,
-            `sidebar` or `page-footer` has the wrong shape, or a sidebar `id` starts with
-            the prefix Great Docs reserves for its shared sidebars.
+            If a path is unsupported, a value has the wrong shape, or a sidebar id
+            starts with the prefix reserved for shared sidebars.
         """
         from ._website.navigation.shared_sidebar import FULL_PREFIX
 
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
-        supported = "Only `quarto.format.html` and `quarto.website` are supported."
+        supported = (
+            "Only `quarto.format.html`, `quarto.website` and "
+            "`quarto.project.post-render` are supported."
+        )
         for key in cast("ConfigDict", value):
-            if key not in ("format", "website"):
+            if key not in ("format", "website", "project"):
                 raise ConfigError(f"{config_path}: quarto.{key} is not supported. {supported}")
+        project = cast("ConfigDict", value)["project"]
+        if not isinstance(project, dict):
+            raise ConfigError(f"{config_path}: quarto.project: {project!r} must be a mapping.")
+        for key in cast("ConfigDict", project):
+            if key != "post-render":
+                raise ConfigError(
+                    f"{config_path}: quarto.project.{key} is not supported. {supported}"
+                )
+        scripts = cast("ConfigDict", project)["post-render"]
+        paths = cast("list[object]", scripts) if isinstance(scripts, list) else [scripts]
+        if not all(isinstance(path, str) and path.strip() for path in paths):
+            raise ConfigError(
+                f"{config_path}: quarto.project.post-render must be a non-empty script path "
+                "or a list of non-empty script paths."
+            )
         formats = cast("ConfigDict", value)["format"]
         if not isinstance(formats, dict):
             raise ConfigError(f"{config_path}: quarto.format: {formats!r} must be a mapping.")
@@ -1869,12 +1885,8 @@ class Config:
         :
             The configured script paths.
         """
-        raw = self["post_render"]
-        if isinstance(raw, str):
-            return [raw]
-        if isinstance(raw, list):
-            return list(dict.fromkeys(s for s in cast("list[object]", raw) if isinstance(s, str)))
-        return []
+        paths = cast("str | list[str]", self["quarto.project.post-render"])
+        return [paths] if isinstance(paths, str) else list(dict.fromkeys(paths))
 
     @property
     def bibliography(self) -> list[str]:

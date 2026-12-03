@@ -87,9 +87,9 @@ entry has no counterpart: Great Docs already accepts a short name such as `` [](
 when only one documented object answers to it. See
 [An Alias for Your Own Package](12-cross-referencing.qmd#an-alias-for-your-own-package).
 
-A `pre_render` entry is a script path relative to `great-docs.yml`, not a command line, so move
-arguments such as the `pre` in `python quarto_utils.py pre` into the script itself. Great Docs has no
-setting for `post-render`; run that step after `great-docs build`.
+Put post-render scripts under `quarto.project.post-render`. Both this setting and `pre_render`
+accept script paths relative to `great-docs.yml`. Move arguments such as the `pre` in
+`python quarto_utils.py pre` into the script itself or a wrapper script.
 
 ## Reference Layout
 

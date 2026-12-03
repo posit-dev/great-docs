@@ -289,9 +289,21 @@ class TestValidation:
         ("settings", "message"),
         [
             ("quarto: [website]", "must be a mapping"),
-            ("quarto:\n  format:\n    pdf: {}", "Only `quarto.format.html` and `quarto.website`"),
+            ("quarto:\n  format:\n    pdf: {}", "quarto.format.pdf is not supported"),
             ("quarto:\n  format: [html]", "quarto.format: .* must be a mapping"),
-            ("quarto:\n  project: {}", "Only `quarto.format.html` and `quarto.website`"),
+            ("quarto:\n  project: [post-render]", "quarto.project: .* must be a mapping"),
+            (
+                "quarto:\n  project: {render: [index.qmd]}",
+                "quarto.project.render is not supported",
+            ),
+            (
+                "quarto:\n  project: {post-render: [site.py, 42]}",
+                "quarto.project.post-render must be a non-empty script path",
+            ),
+            (
+                "quarto:\n  project: {post-render: ' '}",
+                "quarto.project.post-render must be a non-empty script path",
+            ),
             ("quarto:\n  website:\n    navbar: [a]", "navbar"),
             ("quarto:\n  website:\n    sidebar: [main]", "must be a mapping"),
             ("quarto:\n  website:\n    sidebar:\n      - id: gd-full-reference", "reserves"),

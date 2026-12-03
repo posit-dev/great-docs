@@ -1077,9 +1077,15 @@ def test_multi_segment_section_dir_at_destination_keeps_full_relative_name(
     assert config["sections"][0]["dir"] == "website/manual"
 
 
-@pytest.mark.parametrize("hook", ["pre_render", "post_render"])
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "pre_render: tools/build.py",
+        "quarto: {project: {post-render: tools/build.py}}",
+    ],
+)
 def test_directory_holding_a_render_script_does_not_fold_in(project: Path, hook: str) -> None:
-    put(project, "great-docs.yml", f"module: sample\n{hook}: tools/build.py\n")
+    put(project, "great-docs.yml", f"module: sample\n{hook}\n")
     put(project, "tools/build.py", "print('build')\n")
     put(project, "tools/chart.png", b"\x00\xff")
     put(project, "user_guide/page.qmd", "![Chart](../tools/chart.png)\n")
