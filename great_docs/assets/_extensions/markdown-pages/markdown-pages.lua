@@ -359,8 +359,8 @@ local write = {
     end,
 }
 
--- Quarto 2 (versions 0.x) has no custom node handlers and warns about them
-if quarto.version[1] == 0 then convert = {} end
+-- Quarto 2 (versions 0.x, then 2.x) has no custom node handlers and warns about them
+if quarto.version[1] ~= 1 then convert = {} end
 
 return {
     { Pandoc = function(doc) snapshot = doc:clone() end },
