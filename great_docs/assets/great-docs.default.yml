@@ -894,4 +894,4 @@ seo:
   structured_data:
     enabled: true # Add JSON-LD to pages
     type: SoftwareSourceCode # Schema.org type
-  default_description: null # Falls back to the package description when null
+  default_description: null # Falls back to the website or package description
