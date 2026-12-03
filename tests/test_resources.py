@@ -51,6 +51,27 @@ def test_lists_the_asset_directories_that_the_build_holds(tmp_path: Path):
     ]
 
 
+def test_page_directories_do_not_publish_their_sources_as_resources(tmp_path: Path) -> None:
+    build_dir = tmp_path / "great-docs"
+    for name, page in (
+        ("guide-markdown", "entry.md"),
+        ("quarto", "entry.qmd"),
+        ("notebook", "entry.ipynb"),
+    ):
+        _mkdir(build_dir / "user-guide" / name, page, "unlisted.csv")
+        _mkdir(build_dir / "user-guide" / name / "images", "plot.png")
+
+    project = _register(tmp_path, NO_SKILL)
+
+    assert project["resources"] == [
+        "logo.png",
+        "user-guide/guide-markdown/images/**",
+        "user-guide/notebook/images/**",
+        "user-guide/quarto/images/**",
+        "_shared/**",
+    ]
+
+
 def test_lists_the_marimo_notebooks_and_islands(tmp_path: Path):
     _mkdir(tmp_path / "great-docs" / "notebooks", "demo.py")
 

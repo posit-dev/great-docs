@@ -21203,9 +21203,9 @@ def test_sitemap_write_no_base_url(capsys):
         assert "base URL" in captured.out
 
 
-def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
+def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path) -> None:
     """
-    Leave noindex pages, redirect stubs, the 404 page and older versions out of the sitemap
+    Leave draft and redirect stubs, noindex pages, 404 and older versions out of the sitemap
     """
     (tmp_path / "great-docs.yml").write_text(
         "seo:\n  canonical:\n    base_url: https://example.com/\nversions:\n  - '0.2'\n  - '0.1'\n"
@@ -21216,6 +21216,11 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
         "index.html": "<html><head></head></html>",
         "skills.html": '<html><head><meta name="robots" content="noindex, nofollow"></head></html>',
         "old-intro.html": '<html><head><meta http-equiv="refresh" content="0;URL=\'intro.html\'">',
+        "draft/index.html": (
+            '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'lang="en" xml:lang="en"></html>'
+        ),
+        "minimal.html": "<!DOCTYPE html><html><head></head><body></body></html>",
         "404.html": "<html><head></head></html>",
         "v/latest/index.html": '<html><head><meta http-equiv="refresh" content="0; url=/">',
         "v/0.1/index.html": "<html><head></head></html>",
@@ -21232,7 +21237,7 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
     )
 
     locs = re.findall(r"<loc>([^<]*)</loc>", (site_dir / "sitemap.xml").read_text())
-    assert locs == ["https://example.com/"]
+    assert locs == ["https://example.com/", "https://example.com/minimal.html"]
 
 
 def test_sitemap_write_keeps_v_directory_without_versions(tmp_path: Path):

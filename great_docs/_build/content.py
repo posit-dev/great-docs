@@ -305,7 +305,6 @@ def _publish_guide_pages(
     target_dir = layout.build_dir / authored_guide.SIDEBAR_ID
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
-    # Copy asset directories first so published pages replace their raw copies
     resources = publish.copy_asset_dirs(
         layout,
         source_dir,
@@ -488,7 +487,6 @@ def sections(
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
     for section in found:
         section.destination.mkdir(parents=True, exist_ok=True)
-        # Copy asset directories first so published pages replace their raw copies
         resources = publish.copy_asset_dirs(
             layout,
             section.source,

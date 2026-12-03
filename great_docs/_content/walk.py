@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .notebooks import SUFFIX as NOTEBOOK_SUFFIX
 
-_RENDERED_ASSET_PAGE_SUFFIXES = (".qmd", NOTEBOOK_SUFFIX)
+MARKDOWN_PAGE_SUFFIXES = (".qmd", ".md")
+_PAGE_SUFFIXES = (*MARKDOWN_PAGE_SUFFIXES, NOTEBOOK_SUFFIX)
 
 # Directories in a root-layout project that hold no documentation pages but
 # may contain `.qmd` files or other files resembling documentation sources
@@ -71,9 +72,7 @@ def find_files(
     return sorted(found)
 
 
-def is_asset_dir(
-    directory: Path, *, page_suffixes: tuple[str, ...] = _RENDERED_ASSET_PAGE_SUFFIXES
-) -> bool:
+def is_asset_dir(directory: Path, *, page_suffixes: tuple[str, ...] = _PAGE_SUFFIXES) -> bool:
     """
     Decide whether a directory holds supporting files rather than pages
 
@@ -96,14 +95,14 @@ def is_asset_dir(
     """
     if directory.name.startswith("_"):
         return True
-    return not any(f.suffix in page_suffixes for f in directory.rglob("*"))
+    return not any(f.suffix in page_suffixes and f.is_file() for f in directory.rglob("*"))
 
 
 def find_asset_dirs(
     root: Path,
     *,
     skip: Callable[[Path], bool] | None = None,
-    page_suffixes: tuple[str, ...] = _RENDERED_ASSET_PAGE_SUFFIXES,
+    page_suffixes: tuple[str, ...] = _PAGE_SUFFIXES,
 ) -> list[Path]:
     """
     Find the asset directories at every depth below `root`
