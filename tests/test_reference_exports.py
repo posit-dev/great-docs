@@ -199,11 +199,11 @@ class TestSectionsFromTheReferenceSetting:
 
 
 class TestFromExplicitConfig:
-    def test_section_without_contents_is_skipped(self):
-        """Verify that empty or missing contents exclude a reference section"""
+    def test_section_without_contents_or_description_is_skipped(self) -> None:
         reference = [
             {"title": "Empty", "contents": []},
             {"title": "Missing"},
+            {"title": "Null", "contents": None},
             {"title": "Funcs", "contents": ["helper"]},
         ]
         result = reference_sections.from_explicit_config(reference, empty_categories())
@@ -245,6 +245,27 @@ class TestSectionsWithoutGriffe:
         )
         result = make_exports(gd).sections("mypkg")
         assert result == [{"title": "API", "desc": "", "contents": ["Foo"]}]
+
+    def test_griffe_load_failure_keeps_reference_section_descriptions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gd = _make_gd(tmp_path)
+        desc = "[Examples](../examples.qmd)"
+        _patch_cfg(
+            monkeypatch,
+            gd,
+            "reference",
+            [
+                {"title": "Examples", "desc": desc, "contents": []},
+                {"title": "API", "contents": ["Foo"]},
+            ],
+        )
+        monkeypatch.setattr(Exports, "package", MagicMock(side_effect=ImportError))
+
+        assert make_exports(gd).sections("mypkg") == [
+            {"title": "Examples", "desc": desc, "contents": []},
+            {"title": "API", "desc": "", "contents": ["Foo"]},
+        ]
 
 
 def test_sections():

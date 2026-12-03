@@ -108,6 +108,57 @@ def test_case_collision_links_match_pages_from_an_uninstalled_source_package(
         sys.modules.pop(name, None)
 
 
+@pytest.mark.parametrize("object_names", [[], ["greet"]])
+def test_reference_index_keeps_description_only_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, object_names: list[str]
+) -> None:
+    name = "api_section_text"
+    write_pyproject(tmp_path, name)
+    package = tmp_path / name
+    package.mkdir()
+    (package / "__init__.py").write_text('def greet():\n    """Say hello."""\n', encoding="utf-8")
+    write_config(
+        tmp_path,
+        {
+            "dynamic": False,
+            "reference": {
+                "sections": [
+                    {"title": "Input file", "desc": "[Options](/guide/options.qmd)"},
+                    {
+                        "subtitle": "Command line",
+                        "desc": "[Arguments](../guide/command.qmd)",
+                        "contents": None,
+                    },
+                    {"title": "Blank", "desc": "  ", "contents": []},
+                    {"title": "Python API", "contents": object_names},
+                ]
+            },
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(tmp_path)
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    sidebar = run.contributions[0].sidebars[0]
+
+    monkeypatch.chdir(docs.layout.build_dir)
+    outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+
+    assert outcome == "API reference generated"
+    assert ref is not None
+    assert [page.path for page in ref.manifest.pages] == object_names
+    index = (docs.layout.build_dir / "reference/index.qmd").read_text(encoding="utf-8")
+    assert "## Input file" in index
+    assert "[Options](/guide/options.qmd)" in index
+    assert "### Command line" in index
+    assert "[Arguments](../guide/command.qmd)" in index
+    assert "## Blank" not in index
+    assert [item.get("section") for item in sidebar.contents[1:]] == (
+        ["Python API"] if object_names else []
+    )
+
+
 def _source_linked_project(root: Path, name: str, branch: str) -> GreatDocs:
     """
     Create a project whose API reference links to a branch of its GitHub repository

@@ -437,11 +437,10 @@ class Resolver:
 
     def resolve_sections(self, sections: list[SpecSection]) -> list[Section]:
         """
-        Resolve the `spec` sections into `content.Section`s, dropping any left empty
+        Resolve the sections and retain stand-alone descriptions
 
-        A section whose entries all resolve away (e.g. every entry is `%nodoc`)
-        carries no documentation and is omitted, matching the pre-existing
-        config-level behaviour.
+        A section authored without entries can still link to hand-written
+        documentation. Omit a section whose configured objects are all excluded.
 
         Parameters
         ----------
@@ -451,10 +450,14 @@ class Resolver:
         Returns
         -------
         :
-            The resolved sections that have contents, in order.
+            The resolved sections in their configured order.
         """
-        resolved = [self._resolve_section(s) for s in sections]
-        return [section for section in resolved if section.contents]
+        resolved: list[Section] = []
+        for spec in sections:
+            section = self._resolve_section(spec)
+            if section.contents or (not spec.contents and section.desc and section.desc.strip()):
+                resolved.append(section)
+        return resolved
 
     @contextmanager
     def _scoped(

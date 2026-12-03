@@ -47,26 +47,33 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
     return entry if len(entry) > 1 else name
 
 
-def from_reference_config(reference_config: Sequence[object] | None) -> list[dict[str, Any]] | None:
+def from_reference_config(
+    reference_config: Sequence[object] | None,
+    *,
+    module_members: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]] | None:
     """
-    Build API sections from explicit configuration without checking exports
+    Build API sections from explicit configuration
 
-    Use these sections when export discovery fails. Preserve configured names
-    even when they cannot be found in the package.
+    A heading with a description can stand alone on the reference index. Keep
+    configured names when discovery does not provide members for them.
 
     Parameters
     ----------
     reference_config
         The reference configuration from `great-docs.yml`.
+    module_members
+        The names that replace a module entry, when its exports were discovered.
 
     Returns
     -------
     :
-        Sections for configured entries, or `None` when none are usable.
+        Sections in their configured order, or `None` when none have content.
     """
     if not reference_config:
         return None
 
+    module_members = module_members or {}
     sections: list[dict[str, Any]] = []
 
     for section_config in reference_config:
@@ -76,16 +83,13 @@ def from_reference_config(reference_config: Sequence[object] | None) -> list[dic
         title = section_config.get("title")
         subtitle = section_config.get("subtitle")
         desc = section_config.get("desc", "")
-        contents_config = section_config.get("contents", [])
-
-        if not contents_config:
-            continue
+        contents_config: list[object] = section_config.get("contents") or []
 
         section_contents: list[Any] = []
 
         for item in contents_config:
             if isinstance(item, str):
-                section_contents.append(item)
+                section_contents.extend(module_members.get(item, [item]))
             elif isinstance(item, dict):
                 item = cast("dict[str, Any]", item)
                 name = item.get("name", "")
@@ -94,7 +98,8 @@ def from_reference_config(reference_config: Sequence[object] | None) -> list[dic
 
                 section_contents.append(_configured_entry(item))
 
-        if section_contents:
+        has_description = isinstance(desc, str) and bool(desc.strip())
+        if section_contents or (not contents_config and (title or subtitle) and has_description):
             sections.append(
                 {
                     **(
@@ -270,50 +275,10 @@ def from_explicit_config(
                 mod_prefix = qualified.split(".")[0]
                 module_members.setdefault(mod_prefix, []).append(qualified)
 
-    sections: list[dict[str, Any]] = []
-
-    for section_config in reference_config:
-        if not isinstance(section_config, dict):
-            continue
-        section_config = cast("dict[str, Any]", section_config)
-        title = section_config.get("title")
-        subtitle = section_config.get("subtitle")
-        desc = section_config.get("desc", "")
-        contents_config = section_config.get("contents", [])
-
-        if not contents_config:
-            continue
-
-        section_contents: list[Any] = []
-
-        for item in contents_config:
-            if isinstance(item, str):
-                section_contents.extend(module_members.get(item, [item]))
-            elif isinstance(item, dict):
-                item = cast("dict[str, Any]", item)
-                name = item.get("name", "")
-                if not name:
-                    continue
-
-                section_contents.append(_configured_entry(item))
-
-        if section_contents:
-            sections.append(
-                {
-                    **(
-                        {"subtitle": subtitle}
-                        if subtitle is not None
-                        else {"title": title or "Untitled"}
-                    ),
-                    "desc": desc,
-                    "contents": section_contents,
-                }
-            )
-
+    sections = from_reference_config(reference_config, module_members=module_members)
     if sections:
         print(f"Generated {len(sections)} section(s) from reference config")
-
-    return sections if sections else None
+    return sections
 
 
 def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
@@ -353,7 +318,8 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
             for entry in section.contents
             if isinstance(entry, SpecObject)
         ]
-        contents.append({"section": heading, "contents": links})
+        if links:
+            contents.append({"section": heading, "contents": links})
 
     return Sidebar("reference", None, tuple(contents))
 
