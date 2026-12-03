@@ -151,6 +151,8 @@ _PATH_FIELDS = (
     ("favicon", "apple_touch"),
     ("favicon", "og_image"),
     ("include_in_header", "*", "file"),
+    ("llms_txt", "index"),
+    ("llms_txt", "full"),
     ("skill", "file"),
     ("skill", "extra_body"),
     ("skill", "skills", "*", "file"),

@@ -1102,20 +1102,23 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     # place absolutely, or because a render script path references
     # them and a directory-level move wouldn't safely update that reference.
     never_fold_in: set[Path] = set()
+    llms_txt = amended.get("llms_txt")
+    llms_txt_enabled = not isinstance(llms_txt, dict) or llms_txt.get("enabled") is not False
     for option, value in config_paths(amended, root):
         try:
             source = local_path(value, root)
             if source is None:
                 continue
+            check_symlinks(root / value)
+            source_exists = source.exists()
             if Path(value).is_absolute():
                 # An absolute config value is a deliberate opt-out of relocation
                 # (`_dedicated_directories` already excludes it from `selected`/`moves`
                 # on the same basis); folding it in would silently move something the
                 # author pinned in place, however it's discovered as a candidate.
                 never_fold_in.add(source)
-            else:
+            elif source_exists:
                 config_referenced.add(source)
-            check_symlinks(root / value)
             readable = retained(source)
             if (
                 readable
@@ -1125,7 +1128,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                 documents.update(
                     path for path in tree_files(source) if path.suffix.lower() in _DOCUMENT_SUFFIXES
                 )
-            if not source.exists():
+            input_required = llms_txt_enabled or option[0] != "llms_txt"
+            if input_required and not source_exists:
                 blockers.append(
                     Note(
                         f"Configured input does not exist for {'.'.join(map(str, option))}: {source}. Check the intended source before changing this field.",
