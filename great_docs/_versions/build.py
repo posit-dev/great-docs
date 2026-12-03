@@ -38,6 +38,7 @@ from great_docs._versions.model import (
     version_url_segment,
 )
 from great_docs._website import page_status, quarto_yml
+from great_docs._website.homepage import aliases as homepage_aliases
 from great_docs._website.navigation import shared_sidebar
 
 if TYPE_CHECKING:
@@ -2225,6 +2226,7 @@ def run_versioned_build(
     ordered_targets += [e for e in targets if e.tag == latest_tag]
 
     dir_by_tag: dict[str, Path] = {}
+    redirected_homepages: set[Path] = set()
     for entry in ordered_targets:
         ver_dir = _version_build_dir(source_dir, entry, latest_tag, layout)
         # Isolate each version's in-place changes so later versions start from the same
@@ -2243,8 +2245,12 @@ def run_versioned_build(
             quarto_config=version_config,
             documented_symbols=documented_symbols,
         )
-        # Social cards name the same site in every version.
         if config is not None:
+            if homepage_aliases.preserve_root_alias(
+                ver_dir, version_config, config, layout, warn=warnings.append
+            ):
+                redirected_homepages.add(ver_dir)
+            # Social cards name the same site in every version.
             authored_dir = (
                 layout.source_dir if layout is not None and ver_dir == layout.build_dir else None
             )
@@ -2275,6 +2281,8 @@ def run_versioned_build(
     # Version scoping can remove every page. Stop before rendering an empty site.
     reference_dir = Path(_reference_dir(config))
     for ver_dir in build_dirs:
+        if ver_dir in redirected_homepages:
+            continue
         if not any(
             not _is_private_page(page.relative_to(ver_dir), reference_dir)
             for page in ver_dir.rglob("*.qmd")
