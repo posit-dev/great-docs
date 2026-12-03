@@ -43,7 +43,7 @@ def test_write_initial_marks_build_directory_as_generated(tmp_path: Path):
     quarto_yml.write_initial(tmp_path)
 
     assert quarto_yml.read(tmp_path) == {
-        "project": {"type": "website"},
+        "project": {"type": "website", "render": list(quarto_yml.RENDER_GLOBS)},
         "format": {"html": {"theme": "flatly"}},
     }
     validate_build_dir(tmp_path)

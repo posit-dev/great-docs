@@ -248,6 +248,9 @@ class RenderResult:
     page_timings: list[dict[str, Any]]
     """Each rendered page and its duration in seconds, as `page_timings` computes them"""
 
+    reported_output: bool = False
+    """Whether Quarto reported a final output file"""
+
     @property
     def failed_transiently(self) -> bool:
         """Whether the render failed in a way that a second attempt is likely to fix"""
@@ -281,7 +284,8 @@ def render(
     Returns
     -------
     :
-        Quarto's exit status, standard error and page timings.
+        Quarto's exit status, standard error, page timings and whether it reported
+        an output file.
 
     Raises
     ------
@@ -299,8 +303,10 @@ def render(
     )
     stamps: list[tuple[str, float]] = []
     stderr: list[str] = []
+    reported_output = False
 
     def handle(line: str) -> None:
+        nonlocal reported_output
         progress = parse_progress(line)
         if progress is not None:
             stamps.append((progress.page, time.monotonic()))
@@ -308,7 +314,9 @@ def render(
                 on_page(progress)
             return
         plain = _ANSI.sub("", line).strip()
-        if plain.startswith("WARN") and on_warning is not None:
+        if plain.startswith("Output created: "):
+            reported_output = True
+        elif plain.startswith("WARN") and on_warning is not None:
             on_warning(plain)
 
     def read_stderr() -> None:
@@ -324,4 +332,6 @@ def render(
         handle(line)
     _ = process.wait()
     reader.join(timeout=5)
-    return RenderResult(process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()))
+    return RenderResult(
+        process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()), reported_output
+    )
