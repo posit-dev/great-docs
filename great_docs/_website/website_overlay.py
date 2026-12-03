@@ -20,18 +20,24 @@ import copy
 import html
 from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import unquote
 
+from .._content import notebooks
 from . import footer, quarto_yml
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .._content.pages import PageMap
     from .._project.layout import Layout
     from ..config import Config
 
-__all__ = ["CONTENTS", "apply", "merge", "replaces_navbar_links"]
+__all__ = ["CONTENTS", "apply", "merge", "navbar_sources", "replaces_navbar_links"]
 
 CONTENTS = "{{ contents }}"
 """The list item that stands for the items Great Docs generates in that list"""
+
+_PAGE_SUFFIXES = {".qmd", ".md", notebooks.SUFFIX}
 
 REPOSITORY_ICON_META = "gd-repository-icon"
 """
@@ -203,6 +209,52 @@ def _publish_links(value: Any, publish: Callable[[str], str]) -> Any:
     return value
 
 
+def navbar_sources(config: Config, layout: Layout) -> Iterator[Path]:
+    """
+    Find authored pages in subdirectories explicitly linked from the navbar
+
+    Pages beside the configuration follow `site_root.pages`. Private files
+    and generated directories are excluded from discovery.
+
+    Parameters
+    ----------
+    config
+        The configuration that declares the navbar.
+    layout
+        The project's source and generated directories.
+
+    Yields
+    ------
+    :
+        Resolved paths of existing Markdown pages and notebooks.
+    """
+    navbar = config.quarto_website.get("navbar")
+    if not isinstance(navbar, Mapping):
+        return
+    items = cast("Mapping[str, object]", navbar)
+    source_dir = layout.source_dir.resolve()
+    generated = layout.generated_dirs()
+    for href in _links([items.get("left"), items.get("right")]):
+        linked = _linked_source(href, layout)
+        if linked is None:
+            continue
+        _, source = linked
+        if source.suffix not in _PAGE_SUFFIXES or not source.is_relative_to(source_dir):
+            continue
+        relative = source.relative_to(source_dir)
+        if len(relative.parts) < 2 or any(part.startswith(("_", ".")) for part in relative.parts):
+            continue
+        if source.is_file() and not any(source.is_relative_to(path) for path in generated):
+            yield source
+
+
+def _linked_source(href: str, layout: Layout) -> tuple[str, Path] | None:
+    target = href.split("#", 1)[0].split("?", 1)[0]
+    if not target or target.startswith("//") or ":" in target.split("/", 1)[0]:
+        return None
+    return target, (layout.source_dir / unquote(target.lstrip("/"))).resolve()
+
+
 def _published(href: str, layout: Layout, pages: PageMap) -> str:
     """
     Replace a link to an authored page's source with the page's published path
@@ -220,19 +272,19 @@ def _published(href: str, layout: Layout, pages: PageMap) -> str:
     Returns
     -------
     :
-        The published path, keeping a leading `/` and any `#` fragment, or `href` unchanged
-        when it names no existing authored page.
+        The published path, keeping a leading `/`, query and fragment, or `href`
+        unchanged when it names no existing authored page.
     """
-    target, hash_mark, fragment = href.partition("#")
-    root = "/" if target.startswith("/") else ""
-    if not target or "://" in target or ":" in target.split("/", 1)[0]:
+    linked = _linked_source(href, layout)
+    if linked is None:
         return href
-    source = (layout.source_dir / target.lstrip("/")).resolve()
+    target, source = linked
+    root = "/" if target.startswith("/") else ""
     destination = pages.destination(source) if source.is_file() else None
     if destination is None:
         return href
     published = destination.relative_to(layout.build_dir).as_posix()
-    return f"{root}{published}{hash_mark}{fragment}"
+    return f"{root}{published}{href[len(target) :]}"
 
 
 def _merge_value(generated: Any, value: Any) -> Any:
@@ -464,11 +516,10 @@ def _links(value: Any) -> Iterator[str]:
     Yields
     ------
     :
-        Each `href` or `file` value, and each item given as a bare path, without a leading
-        `/` or `./`.
+        Each `href` or `file` value, and each item given as a bare path.
     """
     if isinstance(value, str):
-        yield value.removeprefix("./").removeprefix("/")
+        yield value
     elif isinstance(value, list):
         for item in cast("list[Any]", value):
             yield from _links(item)
@@ -531,13 +582,16 @@ def _warn_unlinked(
     -------
     :
     """
-    linked = set(_links(website.get("navbar"))) | set(_links(website.get("sidebar")))
+    linked = {
+        href.removeprefix("./").removeprefix("/")
+        for href in _links([website.get("navbar"), website.get("sidebar")])
+    }
     for item in generated_left:
         if not isinstance(item, Mapping):
             continue
         link = cast("Mapping[str, Any]", item)
         href = link.get("href")
-        if isinstance(href, str) and next(_links(href)) not in linked:
+        if isinstance(href, str) and href.removeprefix("./").removeprefix("/") not in linked:
             report(
                 f"Warning: {link.get('text', href)} ({href}) is not linked from the navbar "
                 "or a sidebar because quarto.website.navbar.left replaces the generated items."

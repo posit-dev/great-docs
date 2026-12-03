@@ -1,9 +1,9 @@
 """
 Source selection and reading for authored homepages
 
-The homepage uses the first existing file in this order: `index.qmd`, `index.md`, `README.md`
-and `README.rst` in the documentation source directory, followed by `README.md` and
-`README.rst` in the package root.
+The homepage uses the first existing file in this order: `index.qmd`, `index.md`,
+`index.ipynb`, `README.md` and `README.rst` beside the configuration, followed by the
+README files in the package root.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from .._subprocess import TEXT_MODE_KWARGS
 from .._yaml import YamlValue, split_front_matter
 from . import metadata
+from .notebooks import INDEX as NOTEBOOK_INDEX
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,9 +24,18 @@ if TYPE_CHECKING:
 
     from .._project.layout import Layout
 
-__all__ = ["INDEX_NAMES", "NAMES", "README_NAMES", "Source", "find", "read", "rst_to_markdown"]
+__all__ = [
+    "INDEX_NAMES",
+    "NAMES",
+    "NOTEBOOK_INDEX",
+    "README_NAMES",
+    "Source",
+    "find",
+    "read",
+    "rst_to_markdown",
+]
 
-INDEX_NAMES = ("index.qmd", "index.md")
+INDEX_NAMES = ("index.qmd", "index.md", NOTEBOOK_INDEX)
 """The names of a homepage page written for the site"""
 
 README_NAMES = ("README.md", "README.rst")
