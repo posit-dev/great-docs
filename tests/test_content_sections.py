@@ -111,6 +111,55 @@ def test_read_reports_each_skipped_entry(tmp_path: Path):
     ]
 
 
+@pytest.mark.parametrize("section_type", ["default", "blog"])
+def test_section_keeps_private_fragments_available_as_includes(
+    tmp_path: Path, section_type: str
+) -> None:
+    config = write_config(
+        tmp_path,
+        {"sections": [{"title": "Guide", "dir": "The Guide", "type": section_type, "index": True}]},
+    )
+    layout = Layout.make(tmp_path)
+    source = layout.source_dir / "The Guide"
+    (source / "_includes").mkdir(parents=True)
+    (source / "_includes/detail.qmd").write_text("Nested include text\n")
+    (source / "_note.qmd").write_text("Inline include text\n")
+    rooted = "_rooted.qmd" if section_type == "blog" else "01-_rooted.qmd"
+    (source / rooted).write_text("Project-root include text\n")
+    (source / "one.qmd").write_text(
+        "# One\n\n{{< include _note.qmd >}}\n\n{{< include _includes/detail.qmd >}}\n"
+        "\n{{< include /the-guide/_rooted.qmd >}}\n"
+    )
+    (source / "two.md").write_text("# Two\n")
+
+    [section] = sections.read(config, layout, report=print)
+    assert section.files == (source / "one.qmd", source / "two.md")
+    result = sections.publish(
+        section,
+        config=config,
+        layout=layout,
+        pages=PageMap.make(config, layout, None, []),
+        add_dates=_without_dates,
+    )
+
+    assert [page["filename"] for page in result.pages] == ["one.qmd", "two.md"]
+    published = section.destination / "one.qmd"
+    includes = [
+        line.removeprefix("{{< include ").removesuffix(" >}}").strip('"')
+        for line in published.read_text().splitlines()
+        if line.startswith("{{< include ")
+    ]
+    fragments = ("_note.qmd", "_includes/detail.qmd", rooted)
+    assert [published.parent.joinpath(include).resolve() for include in includes] == [
+        (source / fragment).resolve() for fragment in fragments
+    ]
+    assert all(not (section.destination / fragment).exists() for fragment in fragments)
+    assert "_note.qmd" not in (section.destination / "index.qmd").read_text()
+    if result.sidebar is not None:
+        assert "_note.qmd" not in str(result.sidebar)
+        assert "_includes" not in str(result.sidebar)
+
+
 def test_copy_pages_strips_numeric_prefixes_from_paths_and_links(tmp_path: Path):
     # Published page paths are resolved, so the expected paths must be resolved too
     project = tmp_path.resolve()

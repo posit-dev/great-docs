@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from . import notebooks, site_root
-from .naming import published_path, section_slug
+from .naming import is_private_path, published_path, section_slug
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -101,6 +101,9 @@ class PageRoot:
     prefer_markdown_index: bool = False
     """Whether a Markdown index takes the published address of a notebook index"""
 
+    exclude_private: bool = False
+    """Whether published page lookup omits dot-prefixed and underscore-prefixed paths"""
+
 
 @dataclass(frozen=True)
 class PageMap:
@@ -181,6 +184,7 @@ class PageMap:
                         destination,
                         section.get("type") != "blog",
                         prefer_markdown_index=True,
+                        exclude_private=True,
                     )
                 )
         for page in config.custom_pages:
@@ -241,8 +245,42 @@ class PageMap:
             if source.is_relative_to(root.source):
                 canonical = markdown_index if root.prefer_markdown_index else None
                 relative = (canonical or source).relative_to(root.source)
-                return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
+                published = published_path(relative, strip_prefix=root.strip_prefix)
+                if root.exclude_private and is_private_path(published):
+                    return None
+                return root.destination / published
         return self.navbar.get(source)
+
+    def private_include(self, destination: Path) -> Path | None:
+        """
+        Find the source of a private Markdown include named by its section's build path
+
+        Quarto's project-root include syntax names a path relative to the build directory.
+        Resolve it through the same path and ordering rules as a section's pages.
+        """
+        if destination.suffix not in {".qmd", ".md"}:
+            return None
+        for root in self.roots:
+            if not root.exclude_private or not destination.is_relative_to(root.destination):
+                continue
+            relative = destination.relative_to(root.destination)
+            if not is_private_path(relative):
+                continue
+            source = max(
+                (
+                    file
+                    for file in root.source.rglob(f"*{relative.suffix}")
+                    if file.is_file()
+                    and published_path(
+                        file.relative_to(root.source), strip_prefix=root.strip_prefix
+                    )
+                    == relative
+                ),
+                default=None,
+            )
+            if source is not None:
+                return source
+        return None
 
     def sources(self) -> dict[Path, Path]:
         """

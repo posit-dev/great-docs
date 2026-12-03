@@ -51,6 +51,11 @@ def published_path(relative: Path, *, strip_prefix: bool) -> Path:
     return Path(*(strip_numeric_prefix(part) for part in relative.parts))
 
 
+def is_private_path(relative: Path) -> bool:
+    """Check whether Quarto treats a path below the project root as private"""
+    return any(part.startswith(("_", ".")) for part in relative.parts)
+
+
 def title_from_name(name: str) -> str:
     """
     Derive a page or directory title from its name
