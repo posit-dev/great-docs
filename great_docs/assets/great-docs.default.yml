@@ -451,8 +451,8 @@ csl: null
 # reference:
 #   title: "API Reference"     # Index page title (default: translated "API Reference")
 #   desc: "Text shown under the index title"
-#   output: reference          # URL path of the API, CLI and MCP references, a single
-#                              # segment such as `api` (default: reference)
+#   output: reference          # URL path of the API, CLI and MCP references. Use a
+#                              # relative path such as `api` or `pkg/python`.
 #   show_bases: false          # Show each class's direct base classes
 #   sections:                  # The sections, written as in the list form above
 #     - title: "Core Classes"

@@ -81,8 +81,8 @@ _PARSERS: tuple[str, ...] = ("numpy", "google", "sphinx")
 # The list form of `reference` has nowhere to declare `output`, so its default lives here.
 _DEFAULT_REFERENCE_OUTPUT = "reference"
 
-# A single URL path segment that is not hidden from Quarto or the site.
-_REFERENCE_OUTPUT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+# A directory name visible to Quarto and safe to use in a URL.
+_REFERENCE_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 class ConfigError(ValueError):
@@ -380,7 +380,7 @@ class Config:
     @staticmethod
     def _validate_reference_output(value: object, config_path: Path) -> None:
         """
-        Check that `reference.output` is one directory name
+        Validate the relative path for the published reference
 
         Parameters
         ----------
@@ -397,15 +397,19 @@ class Config:
         Raises
         ------
         ConfigError
-            If `value` is not one path segment of letters, digits, `-` and `_` that starts
-            with a letter or digit.
+            If `value` is neither null nor a relative path whose directory names
+            each start with a letter or digit and contain only letters, digits, `-`
+            and `_`.
         """
         if value is None:
             return
-        if not isinstance(value, str) or not _REFERENCE_OUTPUT_PATTERN.fullmatch(value):
+        if not isinstance(value, str) or not all(
+            _REFERENCE_OUTPUT_SEGMENT.fullmatch(part) for part in value.split("/")
+        ):
             raise ConfigError(
-                f"{config_path}: reference.output: {value!r} must be one directory name of "
-                "letters, digits, '-' and '_' that starts with a letter or digit."
+                f"{config_path}: reference.output: {value!r} must be a relative directory path. "
+                "Each directory name must start with a letter or digit and contain only "
+                "letters, digits, '-' and '_'."
             )
 
     @staticmethod
@@ -1503,7 +1507,7 @@ class Config:
     @property
     def reference_output(self) -> str:
         """
-        The directory of the published API, CLI and MCP references
+        The path of the published API, CLI and MCP references relative to the site root
 
         The mapping form of `reference` sets it with `output`. Otherwise, including when
         `reference` is `false`, it is `reference`.

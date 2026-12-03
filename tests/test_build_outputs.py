@@ -100,9 +100,53 @@ def test_validate_rejects_pages_published_into_the_reference_output(tmp_path: Pa
         outputs.validate(config, Layout.make(tmp_path))
 
 
-@pytest.mark.parametrize("output", ["user-guide", "site_libs", "termshow"])
-def test_validate_rejects_a_reference_output_that_great_docs_fills(tmp_path: Path, output: str):
+@pytest.mark.parametrize(
+    "output", ["user-guide", "site_libs", "termshow", "assets/python", "scripts/python"]
+)
+def test_validate_rejects_a_reference_output_that_great_docs_fills(
+    tmp_path: Path, output: str
+) -> None:
     config = write_config(tmp_path, f"reference:\n  output: {output}\n")
 
     with pytest.raises(ValueError, match=rf"`reference\.output` is '{output}', but Great Docs"):
+        outputs.validate(config, Layout.make(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("claim", "source", "occupied"),
+    [
+        ("sections: [{title: Notes, dir: pkg}]", "pkg", "01-python/intro.qmd"),
+        ("sections: [{title: Notes, dir: pkg, type: blog}]", "pkg", "python/photo.png"),
+        ("custom_pages: {dir: extras, output: pkg}", "extras", "python/help.html"),
+    ],
+)
+def test_validate_allows_content_beside_nested_reference(
+    tmp_path: Path, claim: str, source: str, occupied: str
+) -> None:
+    config = write_config(tmp_path, f"reference: {{output: pkg/python}}\n{claim}\n")
+    layout = Layout.make(tmp_path)
+    (tmp_path / source).mkdir()
+    (tmp_path / source / "intro.qmd").write_text("# Notes\n", encoding="utf-8")
+
+    outputs.validate(config, layout)
+
+    conflict = tmp_path / source / occupied
+    conflict.parent.mkdir()
+    conflict.write_text("Owned by the authored content.\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="publishes into 'pkg/python/'"):
+        outputs.validate(config, layout)
+
+
+def test_validate_rejects_file_where_a_reference_parent_is_created(tmp_path: Path) -> None:
+    config = write_config(tmp_path, "reference: {output: pkg/api}\nsite_root: {files: [pkg]}\n")
+    (tmp_path / "pkg").write_text("A raw site file.\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Cannot publish pkg from site_root.files"):
+        outputs.validate(config, Layout.make(tmp_path))
+
+
+def test_validate_rejects_nested_reference_within_the_version_tree(tmp_path: Path) -> None:
+    config = write_config(tmp_path, "reference: {output: v/python}\nversions: [{tag: dev}]\n")
+
+    with pytest.raises(ValueError, match=r"`reference\.output` is 'v/python', but Great Docs"):
         outputs.validate(config, Layout.make(tmp_path))

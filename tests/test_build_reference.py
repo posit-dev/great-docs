@@ -735,9 +735,10 @@ def test_api_leaves_objects_that_an_extension_excludes_out_of_the_sidebar(
     assert not (docs.layout.build_dir / "reference" / "excluded.qmd").exists()
 
 
+@pytest.mark.parametrize("directory", ["api", "pkg/python"])
 def test_api_publishes_under_the_configured_reference_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
     """
     Publish pages, navigation, `llms.txt` and the inventory under `reference.output`
     """
@@ -753,7 +754,7 @@ def test_api_publishes_under_the_configured_reference_output(
         {
             "dynamic": False,
             "reference": {
-                "output": "api",
+                "output": directory,
                 "sections": [{"title": "Functions", "contents": ["greet"]}],
             },
         },
@@ -777,22 +778,23 @@ def test_api_publishes_under_the_configured_reference_output(
     build_dir = docs.layout.build_dir
     website = run.quarto_config["website"]
     (sidebar,) = [s for s in website["sidebar"] if s["id"] == "reference"]
-    assert run.quarto_config["api-reference"]["dir"] == "api"
-    assert [item["href"] for item in website["navbar"]["left"]] == ["api/index.qmd"]
+    assert run.quarto_config["api-reference"]["dir"] == directory
+    assert [item["href"] for item in website["navbar"]["left"]] == [f"{directory}/index.qmd"]
     assert sidebar["contents"] == [
-        {"text": "API Index", "href": "api/index.qmd"},
-        {"section": "Functions", "contents": [{"text": "greet", "href": "api/greet.qmd"}]},
+        {"text": "API Index", "href": f"{directory}/index.qmd"},
+        {"section": "Functions", "contents": [{"text": "greet", "href": f"{directory}/greet.qmd"}]},
     ]
-    assert {p.name for p in (build_dir / "api").glob("*.qmd")} == {"index.qmd", "greet.qmd"}
+    assert {p.name for p in (build_dir / directory).glob("*.qmd")} == {"index.qmd", "greet.qmd"}
     assert not (build_dir / "reference").exists()
-    assert "[greet](https://example.org/api/greet.html)" in llms_index
+    assert f"[greet](https://example.org/{directory}/greet.html)" in llms_index
     inventory = decode((build_dir / "objects.inv").read_bytes())
-    assert {entry.uri.split("#")[0] for entry in inventory.entries} == {"api/greet.html"}
+    assert {entry.uri.split("#")[0] for entry in inventory.entries} == {f"{directory}/greet.html"}
 
 
+@pytest.mark.parametrize("directory", ["api", "pkg/python"])
 def test_cli_and_mcp_references_publish_under_the_reference_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
     """
     Nest the CLI and MCP references in `reference.output` behind one Reference link
     """
@@ -807,7 +809,7 @@ def test_cli_and_mcp_references_publish_under_the_reference_output(
         tmp_path,
         {
             "dynamic": False,
-            "reference": {"output": "api"},
+            "reference": {"output": directory},
             "cli": {"enabled": True},
             "mcp": {"enabled": True},
         },
@@ -835,18 +837,18 @@ def test_cli_and_mcp_references_publish_under_the_reference_output(
     quarto_config = quarto_yml.read(build_dir)
     sidebars = {s["id"]: s["contents"] for s in quarto_config["website"]["sidebar"]}
     assert quarto_config["website"]["navbar"]["left"] == [
-        {"text": "Reference", "href": "api/index.qmd"}
+        {"text": "Reference", "href": f"{directory}/index.qmd"}
     ]
     assert sidebars["cli-reference"] == [
-        {"text": "CLI Index", "href": "api/cli/index.qmd"},
-        "api/cli/tool.qmd",
+        {"text": "CLI Index", "href": f"{directory}/cli/index.qmd"},
+        f"{directory}/cli/tool.qmd",
     ]
     assert sidebars["mcp-reference"] == [
-        {"text": "MCP Index", "href": "api/mcp/index.qmd"},
-        {"section": "General", "contents": ["api/mcp/hello.qmd"]},
+        {"text": "MCP Index", "href": f"{directory}/mcp/index.qmd"},
+        {"section": "General", "contents": [f"{directory}/mcp/hello.qmd"]},
     ]
-    assert (build_dir / "api/cli/tool.qmd").is_file()
-    assert (build_dir / "api/mcp/hello.qmd").is_file()
+    assert (build_dir / directory / "cli/tool.qmd").is_file()
+    assert (build_dir / directory / "mcp/hello.qmd").is_file()
     assert not (build_dir / "reference").exists()
     headers = quarto_config["format"]["html"]["include-in-header"]
-    assert {"text": '<meta name="gd-reference-dir" content="api">'} in headers
+    assert {"text": f'<meta name="gd-reference-dir" content="{directory}">'} in headers

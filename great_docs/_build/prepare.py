@@ -105,7 +105,7 @@ def build_directory(
     scripts_dir.mkdir(exist_ok=True)
 
     reference_dir = build_dir / config.reference_output
-    reference_dir.mkdir(exist_ok=True)
+    reference_dir.mkdir(parents=True, exist_ok=True)
     # Directory metadata identifies reference pages from older snapshots as generated.
     page_dates.mark_generated(reference_dir, config)
 

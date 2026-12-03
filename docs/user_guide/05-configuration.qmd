@@ -1230,9 +1230,13 @@ do the [CLI](cli-documentation.qmd) and MCP references, which move to `api/cli/`
 `api/mcp/`. In a [versioned site](multi-version-docs.qmd), every version uses the directory, as
 in `v/0.1/api/MyClass.html`.
 
-The value is one directory name made of letters, digits, `-` and `_`. It must start with a letter
-or a digit and cannot be a directory that Great Docs fills with other pages, such as
-`user-guide`. A custom section or custom page directory cannot publish into it.
+Use a path relative to the site root. For example, set `output: pkg/python` to give
+the class page the address `https://example.org/pkg/python/MyClass.html`.
+
+Start each directory name with a letter or digit, then use letters, digits, `-` or `_`.
+Choose a path outside directories Great Docs reserves, such as `user-guide/`. A custom
+section or custom page directory can share the parent directory if it leaves the
+reference path free.
 
 `reference.output` needs the mapping form of `reference`; put your sections under
 `reference.sections`. With `reference: false`, a CLI or MCP reference stays under `reference/`.
