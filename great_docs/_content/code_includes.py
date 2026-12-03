@@ -1,9 +1,9 @@
 """
 Files included in pages with Quarto's `include` shortcode
 
-An include of a code file, or one that sets `lang` or `lines`, becomes a fenced code block
-before Quarto reads the page. Quarto handles every other include itself, so a page copied
-into the build directory has those include paths rewritten for its new location.
+In prose, an include of a code file or one that sets `lang` or `lines` becomes a fenced
+code block. Quarto handles includes within existing code fences and ordinary Markdown
+includes. Their paths are rewritten when the page moves to the build directory.
 """
 
 from __future__ import annotations
@@ -11,6 +11,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from .._source_refs import fenced_code_spans
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,7 +78,7 @@ _LANGUAGES: dict[str, str] = {
 
 def expand(content: str, page_dir: Path, layout: Layout) -> str:
     """
-    Replace the code-file includes in a page with fenced code blocks
+    Replace code-file includes in prose with fenced code blocks
 
     An include is expanded when it names a file other than `.qmd` or `.md`, or when it sets
     `lang` or `lines`. `lang="text"` overrides the language taken from the file's suffix.
@@ -144,7 +146,14 @@ def expand(content: str, page_dir: Path, layout: Layout) -> str:
         fence = "`" * max(3, longest_run + 1)
         return f"{fence}{lang}\n{file_content.rstrip()}\n{fence}"
 
-    return _INCLUDE.sub(_replace, content)
+    parts: list[str] = []
+    offset = 0
+    for start, end in fenced_code_spans(content):
+        parts.append(_INCLUDE.sub(_replace, content[offset:start]))
+        parts.append(content[start:end])
+        offset = end
+    parts.append(_INCLUDE.sub(_replace, content[offset:]))
+    return "".join(parts)
 
 
 def rewrite_paths(content: str, rewrite: Callable[[str], str]) -> str:
