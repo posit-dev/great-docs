@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from great_docs._apiref._settings import Settings
 from great_docs._build.content import page_map
 from great_docs._build.facts import Facts
 from great_docs._content.user_guide import discover
@@ -314,7 +315,7 @@ class TestValidation:
             _ = write_config(tmp_path, settings)
 
 
-def test_reference_pruning_keeps_the_links_a_user_adds():
+def test_reference_pruning_keeps_the_links_a_user_adds() -> None:
     # The reference sidebar is pruned after the merge, so it holds the user's links too.
     section = {
         "section": "Mine",
@@ -323,7 +324,7 @@ def test_reference_pruning_keeps_the_links_a_user_adds():
     quarto_config = {"website": {"sidebar": [{"id": "reference", "contents": [section]}]}}
     api_reference = SimpleNamespace(
         manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]),
-        settings=SimpleNamespace(dir="reference"),
+        settings=Settings(),
     )
 
     reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
@@ -331,4 +332,60 @@ def test_reference_pruning_keeps_the_links_a_user_adds():
     assert quarto_config["website"]["sidebar"][0]["contents"][0]["contents"] == [
         "tutorials/intro.qmd",
         {"href": "index.qmd"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "href", ["api/index.qmd", "api/index.html", "/api/index.html", "./api/index.qmd"]
+)
+def test_reference_pruning_keeps_a_nested_index_link_and_its_children(href: str) -> None:
+    nested = {
+        "section": "API Reference",
+        "href": href,
+        "contents": [{"section": "Package", "contents": ["api/f.qmd"]}],
+    }
+    reference = {"section": "Reference", "contents": ["reference/schema.qmd", nested]}
+    sidebar = {"id": "reference", "contents": [reference]}
+    quarto_config = {"website": {"sidebar": [sidebar]}}
+    api_reference = SimpleNamespace(
+        manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]),
+        settings=Settings(dir="api"),
+    )
+
+    reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
+
+    assert sidebar["contents"] == [reference]
+
+
+def test_reference_pruning_keeps_groups_with_surviving_links() -> None:
+    disabled = {"href": "api/disabled.qmd"}
+    contents = [
+        {"section": "All links disabled", "contents": [disabled]},
+        {"section": "Index", "href": "api/index.qmd#methods", "contents": [disabled]},
+        {"href": "https://example.org/api/disabled.qmd"},
+        {"href": "api/static.html"},
+        {
+            "section": "Tutorials",
+            "href": "api/disabled.qmd",
+            "contents": [
+                {"section": "Usage", "contents": ["tutorials/example.qmd", disabled]},
+            ],
+        },
+    ]
+    sidebar = {"id": "reference", "contents": contents}
+    quarto_config = {"website": {"sidebar": [sidebar]}}
+    api_reference = SimpleNamespace(
+        manifest=SimpleNamespace(pages=[]), settings=Settings(dir="api")
+    )
+
+    reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
+
+    assert sidebar["contents"] == [
+        {"section": "Index", "href": "api/index.qmd#methods", "contents": []},
+        {"href": "https://example.org/api/disabled.qmd"},
+        {"href": "api/static.html"},
+        {
+            "section": "Tutorials",
+            "contents": [{"section": "Usage", "contents": ["tutorials/example.qmd"]}],
+        },
     ]
