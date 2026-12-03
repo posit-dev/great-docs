@@ -1,4 +1,6 @@
 import json
+import os
+import re
 import shutil
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from pathlib import Path
 # the latest version's cache at the root when a version has no cache of its own.
 # Quarto reuses a cached result only when the page's source hash matches.
 VERSIONS_DIR = "_versions"
+RESOURCES_DIR = "_gd_resources"
 build_dir = Path.cwd()
 
 
@@ -56,9 +59,9 @@ if version_source.is_dir():
     freeze_source = version_source
 
 
-def _skip_versions(directory: str, names: list[str]) -> list[str]:
+def _skip_private_caches(directory: str, names: list[str]) -> list[str]:
     """
-    Exclude historical caches from the root of the cache being restored
+    Exclude historical caches and generated resources from Quarto's cache
 
     Parameters
     ----------
@@ -72,15 +75,37 @@ def _skip_versions(directory: str, names: list[str]) -> list[str]:
     :
         Entry names to exclude from the copy.
     """
-    return [VERSIONS_DIR] if Path(directory) == freeze_source else []
+    return [VERSIONS_DIR, RESOURCES_DIR] if Path(directory) == freeze_source else []
 
 
-def _restore_hashes(cache: Path, pages: dict[str, dict[str, str | None]]) -> None:
+def _restore_resources(digest: str, resources: list[str]) -> None:
+    """Restore declared files whose page can reuse a matching frozen result"""
+    if not re.fullmatch(r"[0-9a-f]{32}", digest):
+        return
+    cache = freeze_source / RESOURCES_DIR / digest
+    for name in resources:
+        path = Path(name)
+        if path.is_absolute() or ".." in path.parts:
+            continue
+        asset = cache / path
+        target = build_dir / path
+        if (
+            asset.resolve() == asset
+            and asset.is_file()
+            and target.resolve() == target
+            and not target.exists()
+        ):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _ = shutil.copy2(asset, target)
+
+
+def _restore_hashes(cache: Path, pages: dict[str, dict[str, str | list[str] | None]]) -> None:
     """
     Match reusable freeze results to the page sources Quarto will render
 
     Keep other results intact so Quarto applies its own invalidation rules.
     """
+    full_render = os.environ.get("QUARTO_PROJECT_RENDER_ALL") == "1"
     for stem, page in pages.items():
         results = (cache / stem / "execute-results").resolve()
         if not results.is_relative_to(cache):
@@ -93,19 +118,26 @@ def _restore_hashes(cache: Path, pages: dict[str, dict[str, str | None]]) -> Non
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             frozen_hash = result.get("hash") if isinstance(result, dict) else None
-            if frozen_hash is None or frozen_hash == page["rendered"]:
+            if not isinstance(frozen_hash, str) or frozen_hash not in (
+                page["prepared"],
+                page["authored"],
+            ):
                 continue
-            if frozen_hash not in (page["prepared"], page["authored"]):
-                continue
-            result["hash"] = page["rendered"]
-            _ = path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            resources = page.get("resources")
+            if full_render and path.name == "html.json" and isinstance(resources, list):
+                _restore_resources(frozen_hash, resources)
+            if frozen_hash != page["rendered"]:
+                result["hash"] = page["rendered"]
+                _ = path.write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
 
 
 if freeze_source.is_dir():
     freeze_dest = build_dir / "_freeze"
     if freeze_dest.exists():
         shutil.rmtree(freeze_dest)
-    shutil.copytree(freeze_source, freeze_dest, ignore=_skip_versions)
+    shutil.copytree(freeze_source, freeze_dest, ignore=_skip_private_caches)
     _restore_hashes(freeze_dest, options.get("freeze_inputs", {}))
     n_items = sum(1 for _ in freeze_dest.rglob("*") if _.is_file())
     print(f"[pre-render] Restored _freeze/ ({n_items} cached files)")

@@ -709,7 +709,7 @@ def freeze(
 
     # Render each page individually (forces execution even with freeze)
     click.echo()
-    rendered: list[str] = []
+    rendered: dict[str, Path] = {}
     failed: list[str] = []
 
     for page in pages:
@@ -736,7 +736,7 @@ def freeze(
                     click.echo(f"    {line}", err=True)
             failed.append(page)
         else:
-            rendered.append(page)
+            rendered[page] = target
             click.echo(f"  ✓ {page}")
 
     # Copy _freeze/ from build dir to persistent location
@@ -744,7 +744,9 @@ def freeze(
     if build_freeze.is_dir() and rendered:
         click.echo()
         click.echo(f"Persisting _freeze/ → {persist_dir.relative_to(project_root)}/")
-        updated_files = freeze_cache.merge(build_freeze, persist_dir)
+        updated_files = freeze_cache.merge(
+            build_freeze, persist_dir, rendered_pages=rendered.values()
+        )
         click.echo(f"  Updated {updated_files} cached file(s)")
 
         # Show git status hint

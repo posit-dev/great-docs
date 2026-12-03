@@ -239,6 +239,64 @@ def test_build_reuses_quarto_freeze_after_adding_and_changing_metadata(tmp_path:
             assert cache.read_bytes() == persisted
 
 
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+def test_build_preserves_files_declared_by_a_frozen_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    section = docs / "examples"
+    section.mkdir(parents=True)
+    (tmp_path / "README.md").write_text("# Freeze demo\n", encoding="utf-8")
+    (docs / "great-docs.yml").write_text(
+        "freeze: auto\nsections:\n  - title: Examples\n    dir: examples\n", encoding="utf-8"
+    )
+    (section / "index.qmd").write_text(
+        "---\ntitle: Gallery\nlisting:\n  contents: example.qmd\n  type: grid\n---\n",
+        encoding="utf-8",
+    )
+    page = section / "example.qmd"
+    front_matter = "---\ntitle: Example\nimage: plot.svg\nresources: [generated.csv]\n---\n"
+    page.write_text(
+        front_matter
+        + """
+[Download the generated values](generated.csv).
+
+```{python}
+import os
+from pathlib import Path
+
+assert os.environ.get("FAIL_IF_EXECUTED") is None
+Path("plot.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+Path("generated.csv").write_text("value\\n42\\n")
+print("Cached example output.")
+```
+""",
+        encoding="utf-8",
+    )
+    gd = make_docs(tmp_path, docs)
+    output = gd.layout.build_dir / "_site/examples"
+    gd.build()
+    image = (output / "plot.svg").read_bytes()
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n42\n"
+
+    monkeypatch.setenv("FAIL_IF_EXECUTED", "1")
+    gd.build()
+    assert (output / "plot.svg").read_bytes() == image
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n42\n"
+    assert "Cached example output." in (output / "example.html").read_text(encoding="utf-8")
+
+    (section / "generated.csv").write_text("value\n10\n", encoding="utf-8")
+    gd.build()
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n10\n"
+    assert not list((docs / "_freeze").glob("_gd_resources/**/generated.csv"))
+
+    monkeypatch.delenv("FAIL_IF_EXECUTED")
+    page.write_text(front_matter + '\n```{python}\nprint("New output.")\n```\n', encoding="utf-8")
+    gd.build()
+    assert not (output / "plot.svg").exists()
+    assert "New output." in (output / "example.html").read_text(encoding="utf-8")
+
+
 def test_freeze_restore_without_own_cache(
     source_project: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
