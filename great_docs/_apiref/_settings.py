@@ -44,15 +44,18 @@ class SourceLinks:
     """The tag or branch targeted by source links"""
 
     package_root: Path | None = None
-    """The repository root for relative source file paths"""
+    """The directory containing the package's project metadata and sources"""
 
     path: str | None = None
     """
     The source directory override, relative to the repository root
 
     Links use each file's name within this directory, regardless of its actual
-    location. `None` preserves paths relative to `package_root`.
+    location. `None` uses paths relative to the checkout or package root.
     """
+
+    repository_root: Path | None = None
+    """The Git working tree root, if available"""
 
 
 @dataclass

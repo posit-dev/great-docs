@@ -249,6 +249,24 @@ def test_stub_installed_in_repository_venv_links_to_repository_stub(tmp_path):
     assert url == "https://github.com/o/r/blob/main/pyo3_venv.pyi#L3-L20"
 
 
+def test_installed_stub_links_to_its_nested_package_checkout(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    package = repo / "packages" / "native"
+    package.mkdir(parents=True)
+    (package / "pyo3_nested.pyi").write_text(STUB)
+    mod = _install(repo / ".venv" / "lib" / "site-packages", "pyo3_nested", STUB)
+    settings = Settings(
+        source_links=SourceLinks(
+            repository=Repository.parse("https://github.com/o/r"),
+            package_root=package,
+            repository_root=repo,
+        )
+    )
+
+    url = _source_url(_render(mod["Yaml"], settings))
+    assert url == "https://github.com/o/r/blob/main/packages/native/pyo3_nested.pyi#L3-L20"
+
+
 def test_installed_stub_without_repository_copy_has_no_link(tmp_path):
     mod = _install(tmp_path / "site", "pyo3_nolink", STUB)
     repo = tmp_path / "repo"
