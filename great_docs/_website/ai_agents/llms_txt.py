@@ -11,7 +11,6 @@ the configuration which files to link to, before that reference exists.
 
 from __future__ import annotations
 
-import importlib
 import inspect
 from typing import TYPE_CHECKING, Any
 
@@ -158,10 +157,12 @@ def _can_generate(spec: ReferenceSpec | None) -> bool:
     :
         Whether the package is importable and the reference has at least one section.
     """
+    from ..._apiref.introspect import import_project_module
+
     if spec is None or not spec.package or not spec.sections:
         return False
     try:
-        _ = importlib.import_module(spec.package.replace("-", "_"))
+        _ = import_project_module(spec.package.replace("-", "_"))
     except ImportError:
         return False
     return True
@@ -329,8 +330,8 @@ def docstring_summary(package_name: str, item_name: str) -> str:
     Return the docstring summary of an object in a package's top-level namespace
 
     The summary is the docstring's first paragraph, joined into one line. Importing the
-    package runs its code. Import, syntax, attribute, runtime, OS and griffe errors produce
-    an empty summary; other errors propagate.
+    package runs its code. A failed import produces an empty summary, as do syntax,
+    attribute, runtime, OS and griffe errors while reading the object.
 
     Parameters
     ----------
@@ -346,9 +347,10 @@ def docstring_summary(package_name: str, item_name: str) -> str:
         undocumented, or a handled error occurs.
     """
     from ..._apiref._docstring_summary import summary_text
+    from ..._apiref.introspect import import_project_module
 
     try:
-        module = importlib.import_module(package_name.replace("-", "_"))
+        module = import_project_module(package_name.replace("-", "_"))
         obj = getattr(module, item_name, None)
         if obj is None:
             return ""

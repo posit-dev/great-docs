@@ -927,17 +927,22 @@ def test_categorise_basic():
             sys.path.remove(tmp_dir)
 
 
+@pytest.mark.parametrize(
+    ("import_failure", "error_type"),
+    [
+        ("import not_a_real_dependency_xyz", "ModuleNotFoundError"),
+        ('raise ValueError("missing data")', "ValueError"),
+        ('raise Exception("unsupported platform")', "Exception"),
+    ],
+)
 def test_categorise_keeps_methods_of_an_unimportable_package(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], import_failure: str, error_type: str
+) -> None:
     """Verify that a failed package import warns and preserves statically discovered methods"""
     pkg_dir = tmp_path / "unimportable_catpkg"
     pkg_dir.mkdir()
     (pkg_dir / "__init__.py").write_text(
-        "import not_a_real_dependency_xyz\n"
-        "class Widget:\n"
-        "    def grow(self): pass\n"
-        "    def shrink(self): pass\n",
+        f"{import_failure}\nclass Widget:\n    def grow(self): pass\n    def shrink(self): pass\n",
         encoding="utf-8",
     )
 
@@ -951,7 +956,7 @@ def test_categorise_keeps_methods_of_an_unimportable_package(
 
     assert result["class_method_names"]["Widget"] == ["grow", "shrink"]
     out = capsys.readouterr().out
-    assert "Could not import 'unimportable_catpkg' (ModuleNotFoundError" in out
+    assert f"Could not import 'unimportable_catpkg' ({error_type}:" in out
 
 
 def test_categorise_with_enum():

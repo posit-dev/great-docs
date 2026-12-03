@@ -582,23 +582,21 @@ def test_api_documents_only_an_unimportable_member_from_static_analysis(
     assert f"{_WIDGET_PACKAGE}:Widget.checked" in warning
 
 
-def test_api_names_the_unimportable_entry_that_makes_the_reference_static(
+def test_api_documents_only_an_unimportable_entry_from_static_analysis(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """
-    Name a configured entry that cannot be imported and say the whole reference is static
-    """
+) -> None:
     outcome, pages, warnings = _write_widget_reference(
         tmp_path, monkeypatch, ["greet", "Widget.checked"]
     )
 
     greet = (pages / "greet.qmd").read_text(encoding="utf-8")
-    assert outcome == "API reference generated (static analysis)"
-    assert "Greeting from the source" in greet
-    assert warnings == [
-        f"   [!!] Could not import {_WIDGET_PACKAGE}:Widget.checked; documenting the whole"
-        " API reference from static analysis"
-    ]
+    checked = (pages / "Widget.checked.qmd").read_text(encoding="utf-8")
+    assert outcome == "API reference generated"
+    assert "Greeting from the runtime" in greet
+    assert "Exists only for type checkers" in checked
+    assert warnings and len(warnings) == 1
+    assert f"{_WIDGET_PACKAGE}:Widget.checked" in warnings[0]
+    assert "documented it from static analysis" in warnings[0]
 
 
 def test_cli_reports_a_command_tree_without_pages(tmp_path: Path):
