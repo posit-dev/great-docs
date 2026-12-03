@@ -165,6 +165,25 @@ class TestScalarProperties:
     def test_source_path_default(self, tmp_project: Path):
         assert Config(tmp_project).source_path is None
 
+    @pytest.mark.parametrize(
+        ("settings", "enabled"),
+        [
+            ("", True),
+            ("reference: [{title: API, contents: [object]}]", True),
+            ("reference: {sidebar: true}", True),
+            ("reference: {sidebar: false}", False),
+            ("reference: false", False),
+        ],
+    )
+    def test_reference_sidebar_switch(
+        self, tmp_project: Path, settings: str, enabled: bool
+    ) -> None:
+        assert write_config(tmp_project, settings).reference_sidebar_enabled is enabled
+
+    def test_reference_sidebar_must_be_boolean(self, tmp_project: Path) -> None:
+        with pytest.raises(ConfigError, match=r"reference\.sidebar must be true or false"):
+            write_config(tmp_project, 'reference: {sidebar: "false"}')
+
     def test_sidebar_filter_enabled_default(self, tmp_project: Path):
         assert Config(tmp_project).sidebar_filter_enabled is True
 

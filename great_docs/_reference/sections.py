@@ -439,7 +439,7 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
 
 def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
     """
-    Build the API reference sidebar and navbar link
+    Build the API reference navbar link and optional sidebar
 
     Parameters
     ----------
@@ -452,13 +452,14 @@ def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
     Returns
     -------
     :
-        The `reference` sidebar and a navbar link to the reference index. The navbar label
-        is `reference.title` when set, otherwise "Reference" in the site's language.
+        A navbar link to the reference index and the `reference` sidebar when enabled.
+        The navbar label is `reference.title` when set, otherwise "Reference" in the site's
+        language.
     """
     from .._translations import translate
 
     label = config.reference_title or translate("reference", config.lang)
     return Contribution(
         navbar=(NavbarLink(text=label, href=f"{config.reference_output}/index.qmd"),),
-        sidebars=(sidebar(config, spec),),
+        sidebars=(sidebar(config, spec),) if config.reference_sidebar_enabled else (),
     )

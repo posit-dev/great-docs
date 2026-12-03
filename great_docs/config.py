@@ -177,14 +177,12 @@ class Config:
                 "must be a non-negative integer."
             )
         reference = config["reference"]
-        if isinstance(reference, dict) and not isinstance(
-            cast("ConfigDict", reference).get("show_bases", False), bool
-        ):
-            raise ConfigError(f"{self.config_path}: reference.show_bases must be true or false.")
         if isinstance(reference, dict):
-            self._validate_reference_output(
-                cast("ConfigDict", reference).get("output"), self.config_path
-            )
+            options = cast("ConfigDict", reference)
+            for key in ("show_bases", "sidebar"):
+                if key in options and not isinstance(options[key], bool):
+                    raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
+            self._validate_reference_output(options.get("output"), self.config_path)
 
         config = self._normalize_shorthands(config)
         self._validate_repository(config)
@@ -1551,6 +1549,14 @@ class Config:
         if isinstance(val, dict):
             return cast("ConfigDict", val).get("desc")
         return None
+
+    @property
+    def reference_sidebar_enabled(self) -> bool:
+        """Whether the site generates a sidebar for the API reference"""
+        reference = self["reference"]
+        return self.reference_enabled and not (
+            isinstance(reference, dict) and cast("ConfigDict", reference).get("sidebar") is False
+        )
 
     @property
     def reference_show_bases(self) -> bool:
