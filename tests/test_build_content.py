@@ -2372,6 +2372,31 @@ def test_notebooks_publish_with_saved_outputs_and_navigation(tmp_path: Path) -> 
     assert {"text": "Root notebook", "href": "root.ipynb"} in website["navbar"]["left"]
 
 
+def test_markdown_page_directories_copy_linked_assets_and_leave_unlisted_files(
+    tmp_path: Path,
+) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Examples\n    dir: examples\n",
+            "examples/01-chapter/01-page.md": "# Page\n\n[Download](values.csv)",
+            "examples/01-chapter/values.csv": "value\n17\n",
+            "examples/01-chapter/unlisted.txt": "A private note",
+            "examples/01-chapter/images/plot.png": "An image",
+        },
+    )
+    run = make_run(docs)
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    apply_contributions(docs, run)
+
+    section = docs.layout.build_dir / "examples"
+    assert not (section / "01-chapter").exists()
+    assert not (section / "chapter/unlisted.txt").exists()
+    assert (section / "chapter/page.md").is_file()
+    assert (section / "chapter/images/plot.png").is_file()
+    assert (section / "chapter/values.csv").read_text() == "value\n17\n"
+
+
 def test_notebook_homepage_renders_at_the_root_without_blending_the_guide(tmp_path: Path) -> None:
     home = _notebook("# Notebook home")
     first_guide = _notebook("# Guide notebook")

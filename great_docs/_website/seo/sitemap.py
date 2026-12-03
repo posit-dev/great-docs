@@ -23,6 +23,11 @@ _NOINDEX = re.compile(
 )
 """A robots `<meta>` element that asks search engines not to index the page"""
 
+_DRAFT_STUB = re.compile(r"\s*<!doctype html>\s*<html\b[^>]*>\s*</html>\s*", re.IGNORECASE)
+"""
+The empty HTML document Quarto leaves at a draft address in `gone` mode
+"""
+
 
 def page_type(path: str, reference_dir: str) -> str:
     """
@@ -69,8 +74,8 @@ def write(
     Write `sitemap.xml` for HTML pages in the rendered site
 
     Exclude site-relative paths that start with `_` or `.`, `404.html`, pages with a
-    `noindex` robots directive, and redirect stubs. In a site with versions, also exclude everything under
-    `v/`: the older versions and the version aliases. Sort entries by descending
+    `noindex` robots directive, and draft and redirect stubs. In a versioned site,
+    exclude the older versions and aliases under `v/`. Sort entries by descending
     priority, then by URL. Use each file's modification time for its page's last modification
     date. Write nothing when the sitemap is disabled, the site directory does not exist, or
     no base URL is known.
@@ -123,7 +128,7 @@ def write(
 
         # `great-docs seo` recognises redirect stubs by the same refresh directive.
         html = html_file.read_text(encoding="utf-8", errors="ignore")
-        if _NOINDEX.search(html) or 'http-equiv="refresh"' in html:
+        if _NOINDEX.search(html) or 'http-equiv="refresh"' in html or _DRAFT_STUB.fullmatch(html):
             continue
 
         kind = page_type(rel_path, config.reference_output)

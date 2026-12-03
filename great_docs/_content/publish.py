@@ -144,8 +144,8 @@ def copy_asset_dirs(
 
     Each copy replaces the previous build's copy. An asset directory keeps its own name
     and lands beside the pages of its parent directory, so the pages' relative
-    references to it resolve. Keep those files even when the directory also contains a
-    notebook that publishes as a page.
+    references to it resolve. Copy supporting files beside notebook pages and list them
+    individually as resources. This keeps the notebook pages out of the resource list.
 
     Parameters
     ----------
@@ -169,7 +169,7 @@ def copy_asset_dirs(
     notebook_pages = {page for page in pages if page.suffix == notebooks.SUFFIX}
     resources: list[str] = []
     directories = walk.find_asset_dirs(
-        source_dir, skip=layout.is_reserved_directory, page_suffixes=(".qmd",)
+        source_dir, skip=layout.is_reserved_directory, page_suffixes=walk.MARKDOWN_PAGE_SUFFIXES
     )
 
     def ignore(directory: str, names: list[str]) -> set[str]:
