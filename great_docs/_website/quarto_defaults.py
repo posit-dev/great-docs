@@ -107,7 +107,8 @@ def register_site(
 
     The user's mapping overrides `format.html` key by key, except that its
     include entries are appended to the existing include lists. Its file paths
-    are relative to `great-docs.yml`.
+    are relative to `great-docs.yml`. Quarto's conventional brand files keep
+    their paths in the build so Quarto can discover them.
 
     Great Docs disables Quarto's code-copy button and lightbox in favour of
     its own scripts, and HTML table processing to preserve styled tables.
@@ -142,6 +143,11 @@ def register_site(
     FileNotFoundError
         If a header include file does not exist.
     """
+    for name in ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml"):
+        source = layout.source_dir / name
+        if source.is_file():
+            _ = publish.copy_asset(layout, source, layout.build_dir / name)
+
     user_html = _user_settings(config, layout)
     settings = {key: value for key, value in user_html.items() if key not in _INCLUDES}
     formats = cast("dict[str, Any]", quarto_config["format"])

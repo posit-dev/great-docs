@@ -123,6 +123,24 @@ class TestRegisterSite:
         assert quarto_config["csl"] == "apa.csl"
         assert reports == ["Using bibliography: a.bib"]
 
+    @pytest.mark.parametrize(
+        "brand_file", ["_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml"]
+    )
+    def test_stages_the_quarto_brand_file(self, tmp_path: Path, brand_file: str) -> None:
+        source = tmp_path / "docs"
+        path = source / brand_file
+        path.parent.mkdir(parents=True)
+        brand = 'color:\n  primary: "#ff6f20"\n'
+        path.write_text(brand, encoding="utf-8")
+
+        quarto_config, _ = _register_site(
+            source, "quarto:\n  format:\n    html:\n      theme: [brand]\n"
+        )
+
+        layout = Layout.make(source)
+        assert (layout.build_dir / brand_file).read_text(encoding="utf-8") == brand
+        assert quarto_config["format"]["html"]["theme"] == ["brand", "great-docs.scss"]
+
     def test_header_include_file_is_staged(self, tmp_path: Path):
         (tmp_path / "head.html").write_text("<meta name='x'>", encoding="utf-8")
         quarto_config, _ = _register_site(tmp_path, "include_in_header:\n  - file: head.html\n")
