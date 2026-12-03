@@ -1,4 +1,5 @@
 import os
+import sys
 from importlib import resources
 from pathlib import Path
 
@@ -156,8 +157,13 @@ class GreatDocs:
         # Reload configuration after generating it
         self._config = self.layout.load_config()
 
-        # Update project root .gitignore to exclude great-docs/
-        update_gitignore(self.layout, report=print, ask=None if force else input)
+        def ask_gitignore(question: str) -> str:
+            try:
+                return input(question if sys.stdin.isatty() else "")
+            except EOFError:
+                return ""
+
+        update_gitignore(self.layout, report=print, ask=None if force else ask_gitignore)
 
         print("\n✅ Great Docs initialization complete!")
         print("\nNext steps:")
