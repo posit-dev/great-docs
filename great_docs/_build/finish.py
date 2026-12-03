@@ -15,6 +15,7 @@ from importlib import metadata
 from typing import TYPE_CHECKING
 
 from .._cliref import click as cli_click
+from .._content import site_root
 from .._website.ai_agents import webmcp_manifest as manifest_file
 from .._website.seo import site_files
 from . import freeze, timings
@@ -130,9 +131,13 @@ def site_root_files(config: Config, layout: Layout) -> Outcome:
     :
         `None`; each missing entry is a warning line.
     """
-    for entry in config.site_root_files:
-        entry = entry.replace("\\", "/")
-        if not any(path.is_file() for path in layout.site_dir.glob(entry)):
+    files = site_root.select_files(config, layout)
+    for entry, destinations in files.resources_by_entry.items():
+        if not any(
+            path.is_file()
+            for destination in destinations
+            for path in layout.site_dir.glob(destination)
+        ):
             print_warning(f"site_root.files: {entry} is not in the rendered site")
     return None
 

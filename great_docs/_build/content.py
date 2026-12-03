@@ -749,9 +749,9 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
         entry names a directory.
     """
     files = site_root.select_files(config, layout)
-    for path in files.copies:
+    for path, source in files.copy_sources.items():
         try:
-            _ = publish.copy_asset(layout, layout.source_dir / path, layout.build_dir / path)
+            _ = publish.copy_asset(layout, layout.source_dir / source, layout.build_dir / path)
         except ValueError as error:
             raise ValueError(
                 f"Cannot publish {path} from site_root.files: the build already wrote a "
