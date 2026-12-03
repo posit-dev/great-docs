@@ -31,6 +31,7 @@ __all__ = [
     "MIN_VERSION",
     "Progress",
     "QuartoNotFoundError",
+    "RenderOutput",
     "QuartoVersionError",
     "RenderResult",
     "ensure_installed",
@@ -52,6 +53,10 @@ _TRANSIENT_ERRORS = ("No such file or directory", "renameSync", "os error 2")
 
 _PROGRESS = re.compile(r"\[\s*(\d+)/(\d+)\]\s+(.+)")
 _ANSI = re.compile(r"\033\[[0-9;]*m")
+_COLOUR_END = re.compile(r"\033\[(?:0|39)?m\s*$")
+_WARNING = re.compile(r"^WARN(?:ING)?\b")
+_WARNING_HEADING = re.compile(r"WARN(?:ING)?(?:\s+\(.*\))?\s*:?")
+_OTHER_MESSAGE = re.compile(r"^(?:(?:error|fatal|info|debug|trace)\s*[:(]|Running script )", re.I)
 
 
 class QuartoNotFoundError(BuildError):
@@ -191,6 +196,95 @@ def parse_progress(line: str) -> Progress | None:
     return Progress(int(match.group(1)), int(match.group(2)), match.group(3).strip())
 
 
+@dataclass
+class _Warning:
+    """A diagnostic in progress and the page being rendered when it began"""
+
+    page: str | None
+    lines: list[str]
+    allows_unindented: bool
+
+
+class RenderOutput:
+    """
+    Read page progress, warnings and the output summary from a Quarto render
+
+    A warning keeps the page active when its heading appeared. Its continuation lines
+    come from the same stream as the heading, even when both streams report progress.
+    Set `page` for a command that renders one input and omits page progress. A render
+    with neither uses Quarto's output filename when available.
+    """
+
+    def __init__(
+        self,
+        on_page: Callable[[Progress], None],
+        on_warning: Callable[[str], None] | None,
+        *,
+        page: str | None = None,
+    ) -> None:
+        self.on_page = on_page
+        self.on_warning = on_warning
+        self.page = page
+        self.output_file: str | None = None
+        self._warnings: dict[str, _Warning] = {}
+        self._completed: list[_Warning] = []
+
+    def feed(self, line: str, *, stream: str) -> None:
+        """
+        Read one line from stdout or stderr
+
+        Quarto spans a multiline warning with a colour sequence and can put unindented
+        paragraphs after a bare warning heading. Ordinary warnings accept indented
+        continuations. A new diagnostic or progress report ends the previous warning.
+        """
+        plain = _ANSI.sub("", line).rstrip()
+        text = plain.lstrip()
+        progress = parse_progress(text) if text.startswith("[") else None
+        if progress is not None:
+            self._flush(stream)
+            self.page = progress.page
+            self.on_page(progress)
+            return
+        if text.startswith("Output created: "):
+            self._flush(stream)
+            self.output_file = text.removeprefix("Output created: ")
+            return
+        if _OTHER_MESSAGE.match(text):
+            self._flush(stream)
+            return
+        if _WARNING.match(text):
+            self._flush(stream)
+            accepts_unindented = bool(
+                _ANSI.match(line.lstrip()) or _WARNING_HEADING.fullmatch(text)
+            )
+            self._warnings[stream] = _Warning(self.page, [text], accepts_unindented)
+        elif (warning := self._warnings.get(stream)) is not None:
+            if not text or plain != text or warning.allows_unindented:
+                warning.lines.append(plain)
+            else:
+                self._flush(stream)
+        if _COLOUR_END.search(line):
+            self._flush(stream)
+
+    def finish(self) -> None:
+        """Report collected warnings after both streams reach EOF"""
+        for stream in tuple(self._warnings):
+            self._flush(stream)
+        if self.on_warning is None:
+            return
+        for warning in self._completed:
+            text = "\n".join(warning.lines).rstrip()
+            page = warning.page
+            if page is None and self.page is None:
+                page = self.output_file
+            self.on_warning(f"{page}: {text}" if page else text)
+
+    def _flush(self, stream: str) -> None:
+        warning = self._warnings.pop(stream, None)
+        if warning is not None:
+            self._completed.append(warning)
+
+
 def page_timings(stamps: Sequence[tuple[str, float]], ended: float) -> list[dict[str, Any]]:
     """
     Compute how long each page took to render
@@ -268,8 +362,9 @@ def render(
     """
     Render a Quarto project once
 
-    Report page starts and warnings through callbacks, and discard other output. Keep
-    standard error in the result. Callbacks run on two threads, one per output stream.
+    Report page starts and multiline warnings through callbacks, and discard other output.
+    Keep standard error in the result. Page callbacks can run on either output thread.
+    Warning callbacks run after the process output has been read.
 
     Parameters
     ----------
@@ -280,7 +375,7 @@ def render(
     on_page
         Called as Quarto starts each page.
     on_warning
-        Called with each `WARN` line, without colour codes.
+        Called with each warning and its page when known, without colour codes.
     no_execute
         Whether to render documentation pages without executing their code cells.
 
@@ -309,35 +404,31 @@ def render(
     )
     stamps: list[tuple[str, float]] = []
     stderr: list[str] = []
-    reported_output = False
 
-    def handle(line: str) -> None:
-        nonlocal reported_output
-        progress = parse_progress(line)
-        if progress is not None:
-            stamps.append((progress.page, time.monotonic()))
-            if on_page is not None:
-                on_page(progress)
-            return
-        plain = _ANSI.sub("", line).strip()
-        if plain.startswith("Output created: "):
-            reported_output = True
-        elif plain.startswith("WARN") and on_warning is not None:
-            on_warning(plain)
+    def record_page(progress: Progress) -> None:
+        stamps.append((progress.page, time.monotonic()))
+        if on_page is not None:
+            on_page(progress)
+
+    output = RenderOutput(record_page, on_warning)
 
     def read_stderr() -> None:
         assert process.stderr is not None
         for line in process.stderr:
             stderr.append(line)
-            handle(line)
+            output.feed(line, stream="stderr")
 
     reader = threading.Thread(target=read_stderr, daemon=True)
     reader.start()
     assert process.stdout is not None
     for line in process.stdout:
-        handle(line)
+        output.feed(line, stream="stdout")
     _ = process.wait()
     reader.join(timeout=5)
+    output.finish()
     return RenderResult(
-        process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()), reported_output
+        process.returncode,
+        "".join(stderr),
+        page_timings(stamps, time.monotonic()),
+        output.output_file is not None,
     )

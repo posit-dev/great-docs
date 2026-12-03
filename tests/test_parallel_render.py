@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -490,6 +491,33 @@ def test_render_falls_back_with_one_process(tmp_path: Path):
     result = pr.render(tmp_path, {}, {}, 1)
 
     assert result.fallback == "one render process requested"
+
+
+def test_a_single_target_names_the_page_when_quarto_omits_progress(tmp_path: Path) -> None:
+    target = pr.Target("index.qmd", ["index.qmd"], cost=1)
+    pages: list[str] = []
+    runner = pr._Runner(tmp_path, {}, [target], 1, {}, False, set(), pages.append)
+    lines = [
+        "WARNING (/quarto/main.lua:10090)\n",
+        "The following string was found in the document: ::::\n",
+        "\n",
+        "Check the fenced div.\n",
+    ]
+    with patch("great_docs._build.parallel_render.subprocess.Popen", autospec=True) as popen:
+        process = popen.return_value
+        process.returncode = 0
+        process.stderr = iter(lines)
+        process.stdout = iter(())
+
+        result = runner._render(0, tmp_path, target)
+
+    assert result.stderr == "".join(lines)
+    assert pages == ["index.qmd"]
+    assert result.warnings == [
+        "index.qmd: WARNING (/quarto/main.lua:10090)\n"
+        "The following string was found in the document: ::::\n\n"
+        "Check the fenced div."
+    ]
 
 
 def test_render_falls_back_for_other_project_types(tmp_path: Path):

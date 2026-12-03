@@ -180,8 +180,7 @@ def _render_in_one_process(
     """
     Render the site with Quarto in one process and show page progress
 
-    Quarto's warnings appear when the bar reaches its last page; warnings reported later
-    are dropped.
+    Show Quarto's warnings after the progress bar, including warnings from the last page.
 
     Parameters
     ----------
@@ -215,17 +214,13 @@ def _render_in_one_process(
         if progress.current >= progress.total:
             finished = True
             bar.finish()
-            for warning in warnings:
-                log.warn(warning)
-
-    def on_warning(warning: str) -> None:
-        if not finished:
-            warnings.append(warning)
 
     result = quarto.render(
-        layout.build_dir, env, on_page=on_page, on_warning=on_warning, no_execute=no_execute
+        layout.build_dir, env, on_page=on_page, on_warning=warnings.append, no_execute=no_execute
     )
     bar.finish()  # The final page may already have finished the bar
+    for warning in warnings:
+        log.warn(warning)
     return result
 
 

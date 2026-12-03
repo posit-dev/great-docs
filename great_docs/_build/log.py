@@ -662,7 +662,10 @@ class BuildLog:
         """Record and display a warning for the current step."""
         self._step.warnings.append(msg)
         self._warning_total += 1
-        self._write(f"   {self._icon_warn} {msg}")
+        heading, *continuation = msg.split("\n")
+        lines = [f"   {self._icon_warn} {heading}"]
+        lines.extend(f"      {line}" if line else "" for line in continuation)
+        self._write("\n".join(lines))
 
     def tree_lines(self, lines: list[str]) -> None:
         """Emit tree-formatted sub-items."""
