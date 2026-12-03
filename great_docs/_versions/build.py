@@ -22,6 +22,7 @@ from great_docs._build.ownership import (
     validate_site_dir,
     validate_tree_symlinks,
 )
+from great_docs._content.naming import is_private_path
 from great_docs._content.pages import section_destination
 from great_docs._subprocess import TEXT_MODE_KWARGS
 from great_docs._versions.model import (
@@ -295,6 +296,13 @@ def _reference_dir(config: Config | None) -> str:
         The directory of the API, CLI and MCP references.
     """
     return config.reference_output if config is not None else "reference"
+
+
+def _is_private_page(path: Path, reference_dir: Path) -> bool:
+    """Identify paths that stay private after an explicit reference directory is enabled"""
+    if path.is_relative_to(reference_dir):
+        return is_private_path(path.relative_to(reference_dir))
+    return path.parts[0].startswith("_")
 
 
 def _prune_cli_pages(
@@ -620,12 +628,12 @@ def preprocess_version(
 
     included_pages: list[str] = []
     upcoming_pages: list[tuple[str, str | None]] = []
+    reference_dir = Path(_reference_dir(config))
 
     for qmd_file in _collect_qmd_files(dest_dir):
         rel = qmd_file.relative_to(dest_dir)
 
-        # Skip internal files
-        if str(rel).startswith("_"):
+        if _is_private_page(rel, reference_dir):
             continue
 
         # 0. Section-level version scoping
@@ -2265,11 +2273,12 @@ def run_versioned_build(
 
     # --- Pre-render sanity check ---
     # Version scoping can remove every page. Stop before rendering an empty site.
+    reference_dir = Path(_reference_dir(config))
     for ver_dir in build_dirs:
-        qmd_count = sum(
-            1 for _ in ver_dir.rglob("*.qmd") if not str(_.relative_to(ver_dir)).startswith("_")
-        )
-        if qmd_count == 0:
+        if not any(
+            not _is_private_page(page.relative_to(ver_dir), reference_dir)
+            for page in ver_dir.rglob("*.qmd")
+        ):
             tag = dir_to_tag_pre.get(str(ver_dir), str(ver_dir))
             errors.append(
                 f"Version {tag}: No .qmd files found in build directory after preprocessing. "

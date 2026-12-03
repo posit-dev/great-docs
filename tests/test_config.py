@@ -441,6 +441,8 @@ class TestReference:
             ("reference:\n  output: api\n", "api"),
             ("reference:\n  output: api_v2-docs\n", "api_v2-docs"),
             ("reference:\n  output: pkg/python/api_v2\n", "pkg/python/api_v2"),
+            ("reference:\n  output: _reference\n", "_reference"),
+            ("reference:\n  output: pkg/_reference\n", "pkg/_reference"),
         ],
     )
     def test_output(self, tmp_project: Path, setting: str, expected: str) -> None:
@@ -450,9 +452,9 @@ class TestReference:
         "value",
         [
             "''",
-            "_api",
+            "-api",
             ".api",
-            "api/_nested",
+            "api/-nested",
             "../api",
             "api/../nested",
             "/api",

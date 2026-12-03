@@ -73,7 +73,8 @@ def write(
     """
     Write `sitemap.xml` for HTML pages in the rendered site
 
-    Exclude site-relative paths that start with `_` or `.`, `404.html`, pages with a
+    Include the reference at its configured address, including an underscore directory.
+    Exclude other site-relative paths that start with `_` or `.`, `404.html`, pages with a
     `noindex` robots directive, and draft and redirect stubs. In a versioned site,
     exclude the older versions and aliases under `v/`. Sort entries by descending
     priority, then by URL. Use each file's modification time for its page's last modification
@@ -116,10 +117,15 @@ def write(
     entries: list[tuple[float, str, str, str]] = []
     for html_file in site_dir.rglob("*.html"):
         rel_path = html_file.relative_to(site_dir).as_posix()
+        kind = page_type(rel_path, config.reference_output)
 
         # Keep internal site files and the page for missing addresses out of search-engine
         # discovery.
-        if rel_path.startswith("_") or rel_path.startswith(".") or rel_path == "404.html":
+        if (
+            (rel_path.startswith("_") and kind != "reference")
+            or rel_path.startswith(".")
+            or rel_path == "404.html"
+        ):
             continue
 
         # Older versions canonicalise to the latest version, which is the site root.
@@ -130,8 +136,6 @@ def write(
         html = html_file.read_text(encoding="utf-8", errors="ignore")
         if _NOINDEX.search(html) or 'http-equiv="refresh"' in html or _DRAFT_STUB.fullmatch(html):
             continue
-
-        kind = page_type(rel_path, config.reference_output)
 
         # A directory's `index.html` is served at the directory's address.
         if rel_path == "index.html":
