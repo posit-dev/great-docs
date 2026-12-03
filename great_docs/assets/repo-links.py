@@ -66,11 +66,10 @@ def _rendered_pages(output_dir):
     return pages or None
 
 
-def _input(page):
+def _input(page: str) -> str | None:
     """Return the input that renders `page`, relative to the project, or `None`"""
-    stem = Path(page).with_suffix("")
     for suffix in _INPUT_SUFFIXES:
-        candidate = stem.with_suffix(suffix)
+        candidate = Path(page).with_suffix(suffix)
         if (build_dir / candidate).is_file():
             return candidate.as_posix()
     return None
