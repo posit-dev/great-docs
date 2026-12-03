@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._content import custom_pages as authored_pages
 from .._content import homepage as homepage_source
-from .._content import publish, site_root
+from .._content import notebooks, publish, site_root
 from .._content import sections as authored_sections
 from .._content import user_guide as authored_guide
 from .._content.naming import title_from_name
@@ -75,9 +75,16 @@ def page_map(config: Config, layout: Layout, guide: UserGuide | None) -> PageMap
         The page map for the current sources and configuration.
     """
     homepage = homepage_source.find(layout)[:1]
-    if guide is not None and config.homepage == "user_guide":
+    homepage_name = "index.qmd"
+    if (
+        guide is not None
+        and config.homepage == "user_guide"
+        and guide["files"][0]["path"].suffix != notebooks.SUFFIX
+    ):
         homepage.append(guide["files"][0]["path"])
-    return PageMap.make(config, layout, guide, homepage)
+    elif homepage and homepage[0].name == homepage_source.NOTEBOOK_INDEX:
+        homepage_name = homepage_source.NOTEBOOK_INDEX
+    return PageMap.make(config, layout, guide, homepage, homepage_name=homepage_name)
 
 
 def homepage(
@@ -94,8 +101,9 @@ def homepage(
 
     Write licence, citation and package information pages when enabled and their sources are
     available. Recreate `index.qmd` from the project's index page or README, or generate a
-    landing page from package metadata. With `homepage: user_guide`, leave the homepage to
-    the user guide step unless `fallback` is `True`.
+    landing page from package metadata. A notebook homepage keeps its native format.
+    With `homepage: user_guide`, leave the homepage to the user guide step unless
+    `fallback` is `True`.
 
     Decide from the API reference configuration whether the homepage links to the
     reference and the text export. Object and docstring hooks run later, when the
@@ -145,13 +153,25 @@ def homepage(
         return
 
     guide = run.user_guide
+    pages = page_map(config, layout, guide)
+    if pages.homepage.name == homepage_source.NOTEBOOK_INDEX:
+        _ = publish.page(
+            layout.source_dir / homepage_source.NOTEBOOK_INDEX,
+            pages.homepage,
+            layout=layout,
+            pages=pages,
+            add_dates=partial(page_dates.add_to_page, config=config, authors=page_authors),
+            strip_prefix=False,
+            show_breadcrumbs=True,
+        )
+        return
     _ = homepage_page.write_readme(
         config,
         layout,
         metadata=metadata,
         repository=run.project.repository,
         package_name=run.project.name,
-        pages=page_map(config, layout, guide),
+        pages=pages,
         page_authors=page_authors,
         has_api_reference=run.api_spec is not None,
         has_user_guide=lambda: guide is not None,
@@ -173,7 +193,7 @@ def user_guide(
 
     With `homepage: user_guide`, publish the guide's first page as the homepage. In that mode,
     warn and fall back to the project's index page, README or generated landing page if the
-    guide has no pages.
+    guide has no pages or starts with a notebook.
 
     Parameters
     ----------
@@ -213,11 +233,20 @@ def user_guide(
 
     print(f"   Found {len(guide['files'])} page(s)")
 
-    copied_files = _publish_guide_pages(config, layout, guide, page_authors=page_authors)
+    blend_homepage = config.homepage == "user_guide"
+    if blend_homepage and guide["files"][0]["path"].suffix == notebooks.SUFFIX:
+        print_warning(
+            "homepage: user_guide needs a Markdown page first. "
+            "Using the project's homepage and publishing the notebook in the guide"
+        )
+        homepage(run, config, layout, page_authors=page_authors, remote=remote, fallback=True)
+        blend_homepage = False
+
+    copied_files, resources = _publish_guide_pages(config, layout, guide, page_authors=page_authors)
     print(f"   Copied {len(copied_files)} file(s) to docs/user-guide/")
 
     blended_first_page = None
-    if config.homepage == "user_guide":
+    if blend_homepage:
         blended_first_page = _promote_first_page(
             config,
             layout,
@@ -228,6 +257,8 @@ def user_guide(
         )
 
     run.contributions.append(_guide_navigation(config, guide, blended_first_page))
+    if resources:
+        run.contributions.append(Contribution(resources=tuple(resources)))
 
     if guide["sections"]:
         print(f"   Sections: {', '.join(guide['sections'])}")
@@ -242,7 +273,7 @@ def _publish_guide_pages(
     guide: UserGuide,
     *,
     page_authors: list[dict[str, Any]],
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
     """
     Publish the user guide's pages, asset directories and directory metadata
 
@@ -260,14 +291,21 @@ def _publish_guide_pages(
     Returns
     -------
     :
-        The copied page paths relative to the build directory, in reading order.
+        The copied pages in reading order, and resource paths for assets beside notebooks.
+        Both are relative to the build directory.
     """
     source_dir = guide["source_dir"]
     target_dir = layout.build_dir / authored_guide.SIDEBAR_ID
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
     # Copy asset directories first so published pages replace their raw copies
-    publish.copy_asset_dirs(layout, source_dir, target_dir, strip_prefix=strip_prefix)
+    resources = publish.copy_asset_dirs(
+        layout,
+        source_dir,
+        target_dir,
+        strip_prefix=strip_prefix,
+        pages=(page["path"] for page in guide["files"]),
+    )
     copied_files = authored_guide.copy_pages(
         guide,
         target_dir,
@@ -286,7 +324,7 @@ def _publish_guide_pages(
         report=print_warning,
     )
 
-    return copied_files
+    return copied_files, resources
 
 
 def _promote_first_page(
@@ -378,12 +416,12 @@ def _guide_navigation(
     sidebar = authored_guide.sidebar(guide)
 
     # The sidebar must link to the homepage after the first guide page moves there.
-    if config.homepage == "user_guide" and blended_first_page:
+    if blended_first_page:
         authored_guide.link_homepage(sidebar, blended_first_page)
 
     # In blended mode, the homepage replaces the guide's navbar link.
     navbar: tuple[NavbarLink, ...] = ()
-    if config.homepage != "user_guide":
+    if not blended_first_page:
         label = nav_navbar.USER_GUIDE.label(config)
         navbar = (NavbarLink(label, authored_guide.entry(guide), kind="user_guide"),)
     return Contribution(navbar=navbar, sidebars=(_sidebar(sidebar),))
@@ -444,8 +482,12 @@ def sections(
     for section in found:
         section.destination.mkdir(parents=True, exist_ok=True)
         # Copy asset directories first so published pages replace their raw copies
-        publish.copy_asset_dirs(
-            layout, section.source, section.destination, strip_prefix=not section.blog
+        resources = publish.copy_asset_dirs(
+            layout,
+            section.source,
+            section.destination,
+            strip_prefix=not section.blog,
+            pages=section.files,
         )
 
         published = authored_sections.publish(
@@ -468,6 +510,7 @@ def sections(
                     NavbarLink(link.text, link.href, kind="authored", after=published.navbar_after),
                 ),
                 sidebars=(_sidebar(published.sidebar),) if published.sidebar is not None else (),
+                resources=tuple(resources),
             )
         )
 
@@ -618,10 +661,11 @@ def site_root_pages(
             strip_prefix=False,
             show_breadcrumbs=True,
         )
-        content = destination.read_text(encoding="utf-8")
-        stripped = site_root.strip_navbar_options(content)
-        if stripped != content:
-            _ = destination.write_text(stripped, encoding="utf-8")
+        if source.suffix != notebooks.SUFFIX:
+            content = destination.read_text(encoding="utf-8")
+            stripped = site_root.strip_navbar_options(content)
+            if stripped != content:
+                _ = destination.write_text(stripped, encoding="utf-8")
 
         if source.stem == site_root.NOT_FOUND_PAGE:
             if not run.identity.url:

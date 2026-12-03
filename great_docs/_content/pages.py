@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import site_root
+from . import notebooks, site_root
 from .naming import published_path, section_slug
 
 if TYPE_CHECKING:
@@ -98,6 +98,9 @@ class PageRoot:
     strip_prefix: bool
     """Whether published paths drop the numeric ordering prefix of every component"""
 
+    prefer_markdown_index: bool = False
+    """Whether a Markdown index takes the published address of a notebook index"""
+
 
 @dataclass(frozen=True)
 class PageMap:
@@ -117,7 +120,13 @@ class PageMap:
 
     @classmethod
     def make(
-        cls, config: Config, layout: Layout, guide: UserGuide | None, homepage: Iterable[Path]
+        cls,
+        config: Config,
+        layout: Layout,
+        guide: UserGuide | None,
+        homepage: Iterable[Path],
+        *,
+        homepage_name: str = "index.qmd",
     ) -> PageMap:
         """
         Map a project's pages to their published paths
@@ -135,6 +144,8 @@ class PageMap:
             The user guide, or `None` when the project has no guide pages.
         homepage
             The sources that publish as the homepage.
+        homepage_name
+            The file name of the published homepage.
 
         Returns
         -------
@@ -163,6 +174,7 @@ class PageMap:
                         (layout.source_dir / str(section["dir"])).resolve(),
                         destination,
                         section.get("type") != "blog",
+                        prefer_markdown_index=True,
                     )
                 )
         for page in config.custom_pages:
@@ -173,7 +185,7 @@ class PageMap:
                 continue
             roots.append(PageRoot((layout.source_dir / page["dir"]).resolve(), destination, False))
         return cls(
-            layout.build_dir / "index.qmd",
+            layout.build_dir / homepage_name,
             frozenset(source.resolve() for source in homepage),
             tuple(roots),
             {
@@ -198,11 +210,15 @@ class PageMap:
         """
         if source in self.homepage_sources:
             return self.homepage
+        markdown_index = notebooks.markdown_index(source)
+        if markdown_index is not None and markdown_index.resolve() in self.homepage_sources:
+            return self.homepage
         if source in self.site_root:
             return self.site_root[source]
         for root in self.roots:
             if source.is_relative_to(root.source):
-                relative = source.relative_to(root.source)
+                canonical = markdown_index if root.prefer_markdown_index else None
+                relative = (canonical or source).relative_to(root.source)
                 return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
         return None
 
@@ -234,6 +250,8 @@ class PageMap:
         found: dict[Path, Path] = {}
         for source in candidates:
             destination = self.destination(source)
-            if destination is not None:
+            if destination is not None and (
+                source.name != notebooks.INDEX or destination.suffix == notebooks.SUFFIX
+            ):
                 _ = found.setdefault(destination, source)
         return found

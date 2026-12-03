@@ -2,7 +2,7 @@
 The user guide: authored pages that the build publishes under `user-guide/`
 
 A list in the `user_guide` setting defines the page and section order and preserves file
-names. Otherwise, discovery collects `.qmd` and `.md` pages from the guide directory,
+names. Otherwise, discovery collects Markdown pages and notebooks from the guide directory,
 orders them by path with the root `index.qmd` first, and groups them by `guide-section`
 front matter or subdirectory. Published paths omit numeric ordering prefixes in this mode.
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from .._yaml import split_front_matter
-from . import publish
+from . import notebooks, publish
 from .naming import published_path, strip_numeric_prefix, title_from_name
 from .sections import source_dirs as section_source_dirs
 
@@ -41,7 +41,7 @@ __all__ = [
 SIDEBAR_ID = "user-guide"
 """The `id` of the guide's sidebar, which is also its directory in the build"""
 
-_PAGE_SUFFIXES = {".qmd", ".md"}
+_PAGE_SUFFIXES = (".qmd", ".md", notebooks.SUFFIX)
 
 
 class GuidePage(TypedDict):
@@ -148,7 +148,7 @@ def discover(config: Config, layout: Layout, *, report: Callable[[str], None]) -
     report
         Receives directory warnings and a warning for each missing page listed in an
         explicit guide. Also receives a warning when automatic discovery finds an empty
-        directory or no `.qmd` or `.md` files.
+        directory without Markdown pages or notebooks.
 
     Returns
     -------
@@ -177,7 +177,7 @@ def discover(config: Config, layout: Layout, *, report: Callable[[str], None]) -
                 guide_files.extend(path for path in item.rglob(f"*{suffix}") if path.is_file())
 
     if not guide_files:
-        report(f"User guide directory '{user_guide_dir}' contains no .qmd or .md files")
+        report(f"User guide directory '{user_guide_dir}' contains no .qmd, .md or .ipynb files")
         return None
 
     # Root pages come before nested pages, and in each group `index.qmd` files come first
@@ -351,16 +351,17 @@ def read_page(path: Path) -> GuidePage | None:
     Returns
     -------
     :
-        The page, with the section from its `guide-section` front matter and a title from
-        its `title` front matter or its file name. `None` when the file cannot be read or
-        decoded.
+        The page, with the section from `guide-section` and a title from page metadata or
+        its file name. `None` when the file cannot be read or decoded.
     """
     try:
-        content = path.read_text(encoding="utf-8")
+        if path.suffix == notebooks.SUFFIX:
+            front_matter = notebooks.Notebook.read(path).front_matter()
+        else:
+            front_matter, _ = split_front_matter(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return None
 
-    front_matter, _ = split_front_matter(content)
     # Titles omit numeric ordering prefixes even when published file names retain them
     title = front_matter.string("title") or title_from_name(strip_numeric_prefix(path.stem))
     # Quarto reserves `section`, so guide grouping uses `guide-section`

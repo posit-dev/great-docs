@@ -107,7 +107,7 @@ def test_read_reports_each_skipped_entry(tmp_path: Path):
         "Section entry must be a dict, skipping: examples",
         "Section missing 'title' or 'dir', skipping: {'title': 'Untitled'}",
         "Section directory 'missing' not found, skipping",
-        "Section 'Empty' directory 'empty' has no .qmd/.md files",
+        "Section 'Empty' directory 'empty' has no .qmd, .md or .ipynb files",
     ]
 
 

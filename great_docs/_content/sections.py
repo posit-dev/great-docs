@@ -19,6 +19,7 @@ from yaml12 import format_yaml
 from .._contribution import NavbarLink
 from .._website.navigation import navbar
 from .._yaml import locate_front_matter, set_front_matter_option
+from . import notebooks
 from . import publish as page_publish
 from .naming import published_path, strip_numeric_prefix, title_from_name
 from .pages import section_destination
@@ -46,7 +47,7 @@ __all__ = [
 ]
 
 _NO_SIDEBAR_CLASS = "gd-section-no-sidebar"
-_CONTENT_SUFFIXES = {".qmd", ".md"}
+_CONTENT_SUFFIXES = {".qmd", ".md", notebooks.SUFFIX}
 
 
 class Page(TypedDict):
@@ -163,8 +164,9 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
     """
     Read the `sections` entries that have pages to publish
 
-    Pages are the `.qmd` and `.md` files at any depth of the section's directory, except
-    `README.md` and files under this project's generated directories.
+    Pages are the `.qmd`, `.md` and `.ipynb` files at any depth of the section's directory,
+    except `README.md` and files under this project's generated directories. Prefer a
+    Markdown index when it shares a notebook index's published address.
 
     Parameters
     ----------
@@ -211,6 +213,7 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
             for file in source.rglob("*")
             if file.suffix in _CONTENT_SUFFIXES
             and file.name != "README.md"
+            and notebooks.markdown_index(file) is None
             and not any(
                 layout.is_reserved_directory(parent)
                 for parent in file.parents
@@ -218,7 +221,7 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
             )
         )
         if not files:
-            report(f"Section '{title}' directory '{directory}' has no .qmd/.md files")
+            report(f"Section '{title}' directory '{directory}' has no .qmd, .md or .ipynb files")
             continue
 
         # Tag and status scanning find pages at the same destination
@@ -256,8 +259,9 @@ def publish(
     Copy a section's pages into the build and write or patch its index
 
     A blog's index is the author's root `index.qmd`, given the blog index's layout, or a
-    generated listing. A default section's index is the author's `index.qmd`, a generated
-    index of cards when `index` is set, or else its first page.
+    generated listing. A default section's index is the author's `index.qmd` or
+    `index.ipynb`, a generated index of cards when `index` is set, or else its first page.
+    A notebook can also serve as a blog index.
 
     A default section has a sidebar when it has more than one page, including its index.
     With at most one page, its pages receive the `gd-section-no-sidebar` body class.
@@ -285,10 +289,12 @@ def publish(
     """
     destination = section.destination
     index = destination / "index.qmd"
-    index_href = f"{section.slug}/index.qmd"
-    # Only a root-level `index.qmd` is the section's index; a blog post may be a
-    # subdirectory's `index.qmd`.
-    has_user_index = (section.source / "index.qmd").exists()
+    has_markdown_index = (section.source / index.name).exists()
+    notebook_index = index.with_suffix(notebooks.SUFFIX)
+    if not has_markdown_index and section.source / notebook_index.name in section.files:
+        index = notebook_index
+    has_user_index = has_markdown_index or index == notebook_index
+    index_href = f"{section.slug}/{index.name}"
     section_sidebar = None
 
     if section.blog:
@@ -300,12 +306,12 @@ def publish(
             pages=pages,
             add_dates=add_dates,
         )
-        if has_user_index:
+        if has_markdown_index:
             content = index.read_text(encoding="utf-8")
             content = set_front_matter_option(content, "toc", False)
             content = set_front_matter_option(content, "body-classes", "gd-blog-index")
             _ = index.write_text(content, encoding="utf-8")
-        else:
+        elif not has_user_index:
             _ = index.write_text(
                 blog_index(section.title, show_breadcrumbs=config.show_breadcrumbs),
                 encoding="utf-8",
@@ -320,7 +326,7 @@ def publish(
             add_dates=add_dates,
             show_breadcrumbs=config.show_breadcrumbs,
         )
-        content_pages = [page for page in copied if page["filename"] != "index.qmd"]
+        content_pages = [page for page in copied if page["filename"] != index.name]
         if not has_user_index and section.index:
             index_source = card_index(
                 section.title,
@@ -341,6 +347,7 @@ def publish(
             section.slug,
             copied,
             has_index=has_index,
+            index_name=index.name,
             dir_titles=section.dir_titles,
             sidebar_groups=section.sidebar_groups,
         )
@@ -905,6 +912,7 @@ def sidebar(
     pages: Sequence[Page],
     *,
     has_index: bool,
+    index_name: str = "index.qmd",
     dir_titles: dict[str, str] | None = None,
     sidebar_groups: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
@@ -927,6 +935,8 @@ def sidebar(
         The section's pages.
     has_index
         Whether the section has an index page.
+    index_name
+        The file name of the section's index, when it has one.
     dir_titles
         Group titles keyed by subdirectory name without its numeric prefix.
     sidebar_groups
@@ -938,7 +948,7 @@ def sidebar(
         The sidebar, with `slug` as its `id`, or `None` if the section has at most one
         page, including its index.
     """
-    by_filename = {page["filename"]: page for page in pages if page["filename"] != "index.qmd"}
+    by_filename = {page["filename"]: page for page in pages if page["filename"] != index_name}
     # Count pages, including the index: one top-level subdirectory can contain
     # several pages that need sidebar navigation.
     if (1 if has_index else 0) + len(by_filename) <= 1:
@@ -946,7 +956,10 @@ def sidebar(
 
     contents: list[dict[str, Any]] = []
     if has_index:
-        contents.append({"text": title, "href": f"{slug}/index.qmd"})
+        label = title
+        if index_name.endswith(notebooks.SUFFIX):
+            label = next(page["title"] for page in pages if page["filename"] == index_name)
+        contents.append({"text": label, "href": f"{slug}/{index_name}"})
 
     def link(page: Page) -> dict[str, Any]:
         return {"text": page["title"], "href": f"{slug}/{page['filename']}"}

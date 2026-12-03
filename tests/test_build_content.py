@@ -4,6 +4,7 @@ Tests for the build steps that publish authored content
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import tempfile
@@ -151,9 +152,10 @@ def _publish(docs: GreatDocs, guide: UserGuide) -> list[str]:
     :
         The copied page paths relative to the build directory.
     """
-    return content._publish_guide_pages(
+    pages, _ = content._publish_guide_pages(
         docs._config, docs.layout, guide, page_authors=make_run(docs).page_authors
     )
+    return pages
 
 
 def _promote(docs: GreatDocs, guide: UserGuide) -> str | None:
@@ -1055,7 +1057,7 @@ def test_user_guide_navbar_link_targets_an_explicit_guide_first_page(tmp_path: P
         (
             "sections:\n  - title: Recipes\n    dir: recipes\n",
             "No sections to process",
-            "has no .qmd/.md files",
+            "has no .qmd, .md or .ipynb files",
         ),
     ],
     ids=["none", "not-a-list", "not-a-mapping", "no-dir", "no-title", "missing-dir", "no-pages"],
@@ -2239,3 +2241,135 @@ def test_the_assets_step_adds_the_recorded_contributions_before_ordering_the_nav
 
     left = run.quarto_config["website"]["navbar"]["left"]
     assert [item["text"] for item in left] == ["Changelog", "Examples"]
+
+
+def _notebook(markdown: str) -> dict[str, Any]:
+    return {
+        "cells": [
+            {"id": "prose", "cell_type": "markdown", "source": markdown, "metadata": {}},
+            {
+                "id": "code",
+                "cell_type": "code",
+                "source": ["print('stored result')"],
+                "metadata": {},
+                "execution_count": 1,
+                "outputs": [
+                    {"output_type": "stream", "name": "stdout", "text": ["stored result\n"]}
+                ],
+            },
+        ],
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {
+            "kernelspec": {"name": "python3", "display_name": "Python", "language": "python"}
+        },
+    }
+
+
+def test_notebooks_publish_with_saved_outputs_and_navigation(tmp_path: Path) -> None:
+    section_notebook = _notebook("# Notebook heading\n[Guide](../../user_guide/01-guide.ipynb)\n")
+    guide_notebook = _notebook("---\ntitle: Guide notebook\n---\n")
+    root_notebook = _notebook("---\ntitle: Root notebook\nnavbar: true\n---\n")
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Examples\n    dir: examples\n    index: true\n",
+            "examples/01-nested/01-demo.ipynb": json.dumps(section_notebook),
+            "examples/01-nested/download.csv": "value\n17\n",
+            "user_guide/extra/page.ipynb": json.dumps(_notebook("# Extra guide page")),
+            "user_guide/extra/outline.txt": "Outline",
+            "user_guide/01-guide.ipynb": json.dumps(guide_notebook),
+            "root.ipynb": json.dumps(root_notebook),
+        },
+    )
+    run = make_run(docs, user_guide=discover_user_guide(docs))
+    content.user_guide(
+        run, docs._config, docs.layout, page_authors=run.page_authors, remote=StubRemote()
+    )
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    content.site_root_pages(run, docs._config, docs.layout, page_authors=run.page_authors)
+    apply_contributions(docs, run)
+
+    build_dir = docs.layout.build_dir
+    assert not (build_dir / "examples/01-nested/01-demo.ipynb").exists()
+    assert (build_dir / "examples/01-nested/download.csv").read_text() == "value\n17\n"
+    assert (build_dir / "user-guide/extra/outline.txt").read_text() == "Outline"
+    resources = read_quarto_yml(build_dir)["project"]["resources"]
+    assert "examples/01-nested/download.csv" in resources
+    assert "user-guide/extra/outline.txt" in resources
+    built_notebook = json.loads((build_dir / "examples/nested/demo.ipynb").read_text())
+    assert built_notebook["cells"][0]["source"][1] == "[Guide](../../user-guide/guide.ipynb)\n"
+    assert built_notebook["cells"][1] == section_notebook["cells"][1]
+    assert json.loads((build_dir / "user-guide/guide.ipynb").read_text()) == guide_notebook
+    assert json.loads((build_dir / "root.ipynb").read_text()) == root_notebook
+
+    website = read_quarto_yml(build_dir)["website"]
+    sidebars = {sidebar["id"]: sidebar["contents"] for sidebar in website["sidebar"]}
+    assert {"text": "Guide notebook", "href": "user-guide/guide.ipynb"} in sidebars["user-guide"]
+    assert sidebars["examples"][1]["contents"] == [
+        {"text": "Notebook heading", "href": "examples/nested/demo.ipynb"}
+    ]
+    index = (build_dir / "examples/index.qmd").read_text()
+    assert 'href="nested/demo.ipynb"' in index
+    assert "Notebook heading" in index
+    assert {"text": "Root notebook", "href": "root.ipynb"} in website["navbar"]["left"]
+
+
+def test_notebook_homepage_renders_at_the_root_without_blending_the_guide(tmp_path: Path) -> None:
+    home = _notebook("# Notebook home")
+    first_guide = _notebook("# Guide notebook")
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "homepage: user_guide\n",
+            "index.ipynb": json.dumps(home),
+            "README.md": "# Fallback home\n",
+            "user_guide/page.ipynb": json.dumps(first_guide),
+        },
+    )
+    run = make_run(docs, user_guide=discover_user_guide(docs))
+
+    content.user_guide(
+        run, docs._config, docs.layout, page_authors=run.page_authors, remote=StubRemote()
+    )
+    apply_contributions(docs, run)
+
+    build_dir = docs.layout.build_dir
+    assert not (build_dir / "index.qmd").exists()
+    assert json.loads((build_dir / "index.ipynb").read_text()) == home
+    assert json.loads((build_dir / "user-guide/page.ipynb").read_text()) == first_guide
+    assert read_quarto_yml(build_dir)["website"]["navbar"]["left"] == [
+        {"text": "User Guide", "href": "user-guide/page.ipynb"}
+    ]
+
+
+def test_markdown_indexes_win_when_they_share_the_notebook_index_address(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Examples\n    dir: examples\n    index: true\n",
+            "index.qmd": "# Markdown home",
+            "index.ipynb": json.dumps(_notebook("# Notebook home")),
+            "examples/index.qmd": "# Examples Markdown index",
+            "examples/index.ipynb": json.dumps(_notebook("# Examples notebook index")),
+            "examples/next.qmd": "[Section](index.ipynb) and [Home](../index.ipynb)\n",
+        },
+    )
+    run = make_run(docs)
+    content.homepage(
+        run, docs._config, docs.layout, page_authors=run.page_authors, remote=StubRemote()
+    )
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    content.site_root_pages(run, docs._config, docs.layout, page_authors=run.page_authors)
+
+    build_dir = docs.layout.build_dir
+    assert not (build_dir / "index.ipynb").exists()
+    assert not (build_dir / "examples/index.ipynb").exists()
+    assert "Examples Markdown index" in (build_dir / "examples/index.qmd").read_text()
+    assert (
+        "[Section](index.qmd) and [Home](../index.qmd)"
+        in (build_dir / "examples/next.qmd").read_text()
+    )
+    sources = content.page_map(docs._config, docs.layout, None).sources()
+    assert sources[build_dir / "examples/index.qmd"] == tmp_path / "examples/index.qmd"
+    assert sources[build_dir / "index.qmd"] == tmp_path / "index.qmd"

@@ -6,6 +6,10 @@ import os
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from .notebooks import SUFFIX as NOTEBOOK_SUFFIX
+
+_RENDERED_ASSET_PAGE_SUFFIXES = (".qmd", NOTEBOOK_SUFFIX)
+
 # Directories in a root-layout project that hold no documentation pages but
 # may contain `.qmd` files or other files resembling documentation sources
 # (virtual environments, installed packages and test fixtures)
@@ -67,12 +71,14 @@ def find_files(
     return sorted(found)
 
 
-def is_asset_dir(directory: Path) -> bool:
+def is_asset_dir(
+    directory: Path, *, page_suffixes: tuple[str, ...] = _RENDERED_ASSET_PAGE_SUFFIXES
+) -> bool:
     """
     Decide whether a directory holds supporting files rather than pages
 
     Asset directories are copied whole rather than published as pages. A directory
-    qualifies if its name starts with `_` or it contains no `.qmd` files at any depth.
+    qualifies if its name starts with `_` or it contains no pages at any depth.
     The `_` prefix lets authors keep `.qmd` snippets for `code-include` alongside
     images and data.
 
@@ -80,6 +86,8 @@ def is_asset_dir(directory: Path) -> bool:
     ----------
     directory
         The directory to classify.
+    page_suffixes
+        The suffixes that classify a file as a page.
 
     Returns
     -------
@@ -88,10 +96,15 @@ def is_asset_dir(directory: Path) -> bool:
     """
     if directory.name.startswith("_"):
         return True
-    return not any(f.suffix == ".qmd" for f in directory.rglob("*"))
+    return not any(f.suffix in page_suffixes for f in directory.rglob("*"))
 
 
-def find_asset_dirs(root: Path, *, skip: Callable[[Path], bool] | None = None) -> list[Path]:
+def find_asset_dirs(
+    root: Path,
+    *,
+    skip: Callable[[Path], bool] | None = None,
+    page_suffixes: tuple[str, ...] = _RENDERED_ASSET_PAGE_SUFFIXES,
+) -> list[Path]:
     """
     Find the asset directories at every depth below `root`
 
@@ -104,6 +117,8 @@ def find_asset_dirs(root: Path, *, skip: Callable[[Path], bool] | None = None) -
         A directory of pages.
     skip
         Whether to exclude a directory with all its contents, such as the build directory.
+    page_suffixes
+        The suffixes that classify a file as a page.
 
     Returns
     -------
@@ -114,8 +129,8 @@ def find_asset_dirs(root: Path, *, skip: Callable[[Path], bool] | None = None) -
     for item in sorted(root.iterdir()):
         if not item.is_dir() or (skip is not None and skip(item)):
             continue
-        if is_asset_dir(item):
+        if is_asset_dir(item, page_suffixes=page_suffixes):
             found.append(item)
         else:
-            found.extend(find_asset_dirs(item, skip=skip))
+            found.extend(find_asset_dirs(item, skip=skip, page_suffixes=page_suffixes))
     return found
