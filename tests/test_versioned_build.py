@@ -2874,8 +2874,13 @@ class TestRebuildApiFromSnapshotInventory:
         assert "pkg.removed_func" in by_name
         assert (dest_dir / "_inv" / "index.lua").exists()
 
-    def test_rebuild_publishes_under_the_reference_output(self, tmp_path: Path):
-        """A version's pages, sidebar and inventory stay in `reference.output`."""
+    @pytest.mark.parametrize("directory", ["api", "pkg/python"])
+    def test_rebuild_publishes_under_the_reference_output(
+        self, tmp_path: Path, directory: str
+    ) -> None:
+        """
+        Keep a version's pages, sidebar and inventory in its configured reference directory
+        """
         from great_docs._interlinks.sphinx_inventory import decode
         from tests.support import write_config
 
@@ -2886,28 +2891,33 @@ class TestRebuildApiFromSnapshotInventory:
             symbols={"Pipeline": SymbolInfo(name="Pipeline", kind="class")},
         ).save(snap_path)
         dest_dir = tmp_path / "build"
-        (dest_dir / "api" / "cli").mkdir(parents=True)
-        (dest_dir / "api" / "added_later.qmd").write_text("---\ntitle: added_later\n---\n")
-        (dest_dir / "api" / "cli" / "tool.qmd").write_text("---\ntitle: tool\n---\n")
-        sidebar = ["api/index.qmd", "api/Pipeline.qmd", "api/added_later.qmd", "api/cli/tool.qmd"]
+        (dest_dir / directory / "cli").mkdir(parents=True)
+        (dest_dir / directory / "added_later.qmd").write_text("---\ntitle: added_later\n---\n")
+        (dest_dir / directory / "cli" / "tool.qmd").write_text("---\ntitle: tool\n---\n")
+        sidebar = [
+            f"{directory}/index.qmd",
+            f"{directory}/Pipeline.qmd",
+            f"{directory}/added_later.qmd",
+            f"{directory}/cli/tool.qmd",
+        ]
         quarto_config: dict[str, Any] = {"website": {"sidebar": [{"contents": sidebar}]}}
-        config = write_config(tmp_path, "reference:\n  output: api\n")
+        config = write_config(tmp_path, f"reference:\n  output: {directory}\n")
 
         pages = _rebuild_api_from_snapshot(
             dest_dir, snap_path, _make_entry("0.2"), config, quarto_config=quarto_config
         )
 
-        assert pages == ["api/Pipeline.html", "api/index.html"]
-        assert (dest_dir / "api" / "Pipeline.qmd").exists()
-        assert not (dest_dir / "api" / "added_later.qmd").exists()
+        assert pages == [f"{directory}/Pipeline.html", f"{directory}/index.html"]
+        assert (dest_dir / directory / "Pipeline.qmd").exists()
+        assert not (dest_dir / directory / "added_later.qmd").exists()
         assert not (dest_dir / "reference").exists()
         assert quarto_config["website"]["sidebar"][0]["contents"] == [
-            "api/index.qmd",
-            "api/Pipeline.qmd",
-            "api/cli/tool.qmd",
+            f"{directory}/index.qmd",
+            f"{directory}/Pipeline.qmd",
+            f"{directory}/cli/tool.qmd",
         ]
         inv = decode((dest_dir / "objects.inv").read_bytes())
-        assert [e.uri for e in inv.entries] == ["api/Pipeline.html"]
+        assert [e.uri for e in inv.entries] == [f"{directory}/Pipeline.html"]
 
     def test_no_config_leaves_the_inventory_untouched(self, tmp_path: Path):
         """Without a config, the copied (stale) inventory is left as-is."""

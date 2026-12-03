@@ -11,6 +11,7 @@ import shutil
 from typing import TYPE_CHECKING
 
 from .._content import sections, site_root
+from .._content.naming import strip_numeric_prefix
 from .._content.pages import output_destination, section_destination
 from .._website import quarto_extensions
 from .._website.ai_agents import llms_txt
@@ -86,40 +87,70 @@ def _validate_reference_output(config: Config, layout: Layout) -> None:
     Raises
     ------
     ValueError
-        If a `sections` destination or a `custom_pages` output is the reference directory
-        or lies inside it, or if Great Docs writes other pages or files into the directory
-        that `reference.output` names.
+        If a section or custom page directory publishes into the reference path,
+        any of its parent directories would be a file, or the path lies in a
+        directory reserved for other generated output.
     """
     reference_dir = output_destination(layout, config.reference_output)
     destinations = [
-        (f"sections ({section.get('title') or section.get('dir')})", destination)
+        (
+            f"sections ({section.get('title') or section.get('dir')})",
+            destination,
+            layout.source_dir / section["dir"],
+            section.get("type") != "blog",
+        )
         for section in config.sections
         if (destination := section_destination(layout, section)) is not None
     ]
-    # An omitted `custom_pages` publishes nothing unless the conventional directory exists.
     explicit = config["custom_pages"] is not None
     for entry in config.custom_pages:
-        if not explicit and not (layout.source_dir / entry["dir"]).is_dir():
+        source = layout.source_dir / entry["dir"]
+        if not explicit and not source.is_dir():
             continue
         try:
             destination = output_destination(layout, entry["output"])
         except ValueError:
             # The custom pages step reports an output outside the build directory.
             continue
-        destinations.append((f"custom_pages ({entry['dir']})", destination))
-    for key, destination in destinations:
-        if destination.is_relative_to(reference_dir):
+        destinations.append((f"custom_pages ({entry['dir']})", destination, source, False))
+    for key, destination, source, strip_prefix in destinations:
+        if destination.is_relative_to(reference_dir) or (
+            reference_dir.is_relative_to(destination)
+            and _content_occupies(source, reference_dir.relative_to(destination), strip_prefix)
+        ):
             raise ValueError(
                 f"`{key}` publishes into '{config.reference_output}/', the API reference "
                 "directory; change its directory or `reference.output`"
             )
     reference = site_root.reference_name(config)
-    others = [name for name in site_root.generated_names(config, layout) if name != reference]
-    if (clash := site_root.find_generated(f"{reference.path}index.html", others)) is not None:
+    generated = site_root.generated_names(config, layout, include_content_directories=False)
+    other_names = (name for name in generated if name != reference)
+    if (clash := site_root.find_generated(config.reference_output, other_names)) is not None:
         raise ValueError(
             f"`reference.output` is '{config.reference_output}', but Great Docs {clash.writer}; "
             "choose another name"
         )
+
+
+def _content_occupies(source: Path, relative: Path, strip_prefix: bool) -> bool:
+    """
+    Check if authored content occupies a relative output directory or a parent file
+
+    A section may publish a directory under its original name when it is an asset or
+    under its unprefixed name when it contains pages. Reserve both possibilities.
+    """
+    candidates = [source]
+    for part in relative.parts:
+        candidates = [
+            child
+            for directory in candidates
+            if directory.is_dir()
+            for child in directory.iterdir()
+            if child.name == part or (strip_prefix and strip_numeric_prefix(child.name) == part)
+        ]
+        if any(path.is_file() for path in candidates):
+            return True
+    return bool(candidates)
 
 
 def _validate_section_claims(config: Config, layout: Layout) -> None:

@@ -440,25 +440,32 @@ class TestReference:
             ("reference:\n  output:\n", "reference"),
             ("reference:\n  output: api\n", "api"),
             ("reference:\n  output: api_v2-docs\n", "api_v2-docs"),
+            ("reference:\n  output: pkg/python/api_v2\n", "pkg/python/api_v2"),
         ],
     )
-    def test_output(self, tmp_project: Path, setting: str, expected: str):
+    def test_output(self, tmp_project: Path, setting: str, expected: str) -> None:
         assert write_config(tmp_project, setting).reference_output == expected
 
     @pytest.mark.parametrize(
-        ("value", "message"),
+        "value",
         [
-            ("''", "one directory name"),
-            ("docs/api", "one directory name"),
-            ("_api", "one directory name"),
-            (".api", "one directory name"),
-            ("../api", "one directory name"),
-            ("3", "one directory name"),
-            ("[api]", "one directory name"),
+            "''",
+            "_api",
+            ".api",
+            "api/_nested",
+            "../api",
+            "api/../nested",
+            "/api",
+            "api//nested",
+            "api/",
+            "api/./nested",
+            r"api\nested",
+            "3",
+            "[api]",
         ],
     )
-    def test_output_rejects_unusable_directories(self, tmp_project: Path, value: str, message: str):
-        with pytest.raises(ConfigError, match=rf"reference\.output: .*{message}"):
+    def test_output_rejects_unusable_directories(self, tmp_project: Path, value: str) -> None:
+        with pytest.raises(ConfigError, match=r"reference\.output: .*relative directory path"):
             write_config(tmp_project, f"reference:\n  output: {value}\n")
 
 

@@ -138,7 +138,9 @@ The API reference directory is left out because `reference.output` names it.
 """
 
 
-def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
+def generated_names(
+    config: Config, layout: Layout, *, include_content_directories: bool = True
+) -> list[GeneratedName]:
     """
     List the files and directories that Great Docs writes at the site root in this build
 
@@ -149,6 +151,9 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
         directories that the API reference, sections and custom pages publish into.
     layout
         The project's directories.
+    include_content_directories
+        Whether to reserve the full destination of each section and custom page
+        directory, including paths where the content writes nothing.
 
     Returns
     -------
@@ -191,6 +196,8 @@ def generated_names(config: Config, layout: Layout) -> list[GeneratedName]:
 
     names.append(reference_name(config))
     names.extend(GeneratedName(f"{name}/", writer) for name, writer in _DIRECTORIES.items())
+    if not include_content_directories:
+        return names
     build_dir = layout.build_dir.resolve()
     for entry in cast("list[object]", config.sections or []):
         if isinstance(entry, dict):
@@ -281,14 +288,14 @@ def find_generated(path: str, names: Iterable[GeneratedName]) -> GeneratedName |
     Returns
     -------
     :
-        The generated file at `path`, or the generated directory that contains it, or
-        `None` when Great Docs writes nothing there.
+        The generated file at `path`, or a generated directory that contains it
+        or needs it as a parent. Return `None` when Great Docs needs neither.
     """
     parts = PurePosixPath(path).parts
     for name in names:
         if name.path.endswith("/"):
             directory = PurePosixPath(name.path).parts
-            if parts[: len(directory)] == directory:
+            if parts[: len(directory)] == directory or directory[: len(parts)] == parts:
                 return name
         elif name.path == path:
             return name
