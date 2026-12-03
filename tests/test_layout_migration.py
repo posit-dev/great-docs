@@ -2009,6 +2009,48 @@ def test_llms_txt_reference_does_not_block_analysis(project: Path, name: str) ->
     assert not result.blockers
 
 
+def test_migration_preserves_authored_llms_files(project: Path) -> None:
+    from great_docs._website.ai_agents.llms_txt import project_files
+
+    put(
+        project,
+        "great-docs.yml",
+        "module: sample\nllms_txt:\n  index: llms.txt # Authored\n  full: agent-text/long.txt\n",
+    )
+    files = {"llms.txt": b"# Index\r\n", "llms-full.txt": b"# Complete\r\n"}
+    put(project, "llms.txt", files["llms.txt"])
+    put(project, "agent-text/long.txt", files["llms-full.txt"])
+
+    result = CliRunner().invoke(cli, ["migrate-layout", "--project-path", str(project), "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "index: ../llms.txt # Authored" in (project / "docs/great-docs.yml").read_text()
+    layout = Layout.make(project)
+    assert {
+        name: path.read_bytes()
+        for name, path in project_files(layout.load_config(), layout).items()
+    } == files
+
+
+def test_migration_rebases_disabled_llms_inputs_even_if_missing(project: Path) -> None:
+    put(
+        project,
+        "great-docs.yml",
+        "module: sample\nllms_txt: {enabled: false, index: data/llms.txt, full: null}\n",
+    )
+    put(project, "data/unrelated.csv", "x\n1\n")
+
+    result = CliRunner().invoke(cli, ["migrate-layout", "--project-path", str(project), "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert read_yaml(project / "docs/great-docs.yml")["llms_txt"] == {
+        "enabled": False,
+        "index": "../data/llms.txt",
+        "full": None,
+    }
+    assert (project / "data/unrelated.csv").is_file()
+
+
 def test_move_contents_flag_package_metadata_and_dynamic_files(project: Path) -> None:
     put(project, "great-docs.yml", "sections: [{dir: essays}]\n")
     put(project, "essays/__init__.py", "")
