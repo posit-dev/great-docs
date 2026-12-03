@@ -201,6 +201,7 @@ def test_render_reports_quarto_2_pages_and_warnings_when_it_ends(
 
     assert result.returncode == 0
     assert result.page_timings == []
+    assert result.reported_output
     assert events == [
         "WARN [Q-2-9] naked HTML in a.qmd (and 1 more like it)",
         "WARN no code here",
