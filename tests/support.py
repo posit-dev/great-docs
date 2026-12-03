@@ -646,7 +646,7 @@ class BuildStubs:
         Function stubs keyed by path relative to `great_docs._build`. Set `side_effect`
         to an exception to make a step fail.
     render
-        The `quarto render` process, which defaults to exit status 0 and no output. Set
+        The `quarto render` process, which defaults to a successful render summary. Set
         `returncode` and `stderr` to simulate a render failure.
     """
 
@@ -666,8 +666,8 @@ def stubbed_build(
 
     Within the block, the Quarto installation check passes and the render environment is
     empty. The stubbed preparation starts from the test's `_quarto.yml`, the stubbed
-    configuration step applies recorded contributions to it, and the build writes it back. Stubbed processes, including `quarto render`, exit successfully without
-    output.
+    configuration step applies recorded contributions to it, and the build writes it back.
+    Stubbed processes exit successfully. Quarto reports a rendered page.
     Build calls are stubbed except those listed in `run`. Stubs enforce the real call
     signatures and return empty values of their declared return types unless `returns`
     overrides them. Calls returning `Outcome` report a skip, which counts as a completed
@@ -726,7 +726,7 @@ def stubbed_build(
         )
         render = stack.enter_context(patch("subprocess.Popen", autospec=True)).return_value
         render.stdout = iter(())
-        render.stderr = iter(())
+        render.stderr = ["Output created: _site/index.html\n"]
         render.returncode = 0
         # Waiting for a process, including the Git lookup, must yield a successful exit.
         render.__enter__.return_value = render
