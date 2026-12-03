@@ -381,6 +381,24 @@ or `resources` front matter. Use the exact path to each file. When the page's fr
 matches its source, Great Docs restores those files that the build published alongside the page.
 If the project supplies a file at the same path, it takes precedence over the cached copy.
 
+### Project File Paths
+
+Pre-render scripts and page code can read project files using two absolute paths that
+Great Docs provides to Quarto.
+
+- Use `GREAT_DOCS_SOURCE_DIR` for the directory containing the selected configuration file.
+- Use `GREAT_DOCS_PACKAGE_ROOT` for the package root, such as the directory containing `pyproject.toml`.
+
+Read an input from `data/` at the package root without copying it into the published site.
+
+```python
+import os
+from pathlib import Path
+
+package_root = Path(os.environ["GREAT_DOCS_PACKAGE_ROOT"])
+measurements = (package_root / "data" / "measurements.csv").read_text(encoding="utf-8")
+```
+
 ### Additional Pre-Render Scripts
 
 Pre-render scripts run once before any page rendering occurs. They are useful for tasks that prepare
