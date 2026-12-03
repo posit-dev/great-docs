@@ -21,7 +21,7 @@ from .._website.navigation import navbar
 from .._yaml import locate_front_matter, set_front_matter_option
 from . import notebooks
 from . import publish as page_publish
-from .naming import published_path, strip_numeric_prefix, title_from_name
+from .naming import is_private_path, published_path, strip_numeric_prefix, title_from_name
 from .pages import section_destination
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ class Section:
     """Whether the section is a blog, whose posts keep their names and front matter"""
 
     files: tuple[Path, ...]
-    """The `.qmd` and `.md` pages, in sorted order"""
+    """The published pages, in sorted order"""
 
     destination: Path
     """The section's directory in the build"""
@@ -164,9 +164,10 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
     """
     Read the `sections` entries that have pages to publish
 
-    Pages are the `.qmd`, `.md` and `.ipynb` files at any depth of the section's directory,
-    except `README.md` and files under this project's generated directories. Prefer a
-    Markdown index when it shares a notebook index's published address.
+    Pages are visible `.qmd`, `.md` and `.ipynb` files at any depth of the section's
+    directory. Paths with dot-prefixed or underscore-prefixed components are private
+    to the section. Prefer a Markdown index when it shares a notebook index's
+    published address.
 
     Parameters
     ----------
@@ -208,12 +209,14 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
 
         # Only ancestors within the section directory are consulted, since a hidden
         # directory above the project says nothing about the content inside.
+        blog = options.get("type") == "blog"
         files = sorted(
             file
             for file in source.rglob("*")
             if file.suffix in _CONTENT_SUFFIXES
             and file.name != "README.md"
             and notebooks.markdown_index(file) is None
+            and not is_private_path(published_path(file.relative_to(source), strip_prefix=not blog))
             and not any(
                 layout.is_reserved_directory(parent)
                 for parent in file.parents
@@ -232,7 +235,7 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
                 title=title,
                 dir=directory,
                 source=source,
-                blog=options.get("type", "default") == "blog",
+                blog=blog,
                 files=tuple(files),
                 destination=destination,
                 slug=destination.relative_to(layout.build_dir).as_posix(),

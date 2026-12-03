@@ -272,9 +272,9 @@ def rebase_references(
     paths and references to missing files are left as written; queries and fragments are
     kept.
 
-    In a Markdown page, an include that names a file relative to the source page points
-    at that file from the published path, or at the published copy of an authored page.
-    Includes are not copied, so a file outside the build directory stays where it is.
+    A relative include points at its original source or the published copy of an
+    authored page. A project-root include of a private section fragment points to
+    its original source.
 
     Parameters
     ----------
@@ -324,15 +324,19 @@ def rebase_references(
         return _relative_url(copied, destination, url.query, url.fragment)
 
     def rebase_include(path: str) -> str:
-        # Quarto resolves an include that starts with `/` from the project root
         if path.startswith("/"):
-            return path
-        target = (source.parent / path).resolve()
-        if not target.is_file():
-            return path
-        page = pages.destination(target)
-        if page is not None:
-            return Path(os.path.relpath(page.resolve(), destination.resolve().parent)).as_posix()
+            target = pages.private_include((build_dir / path.lstrip("/")).resolve())
+            if target is None:
+                return path
+        else:
+            target = (source.parent / path).resolve()
+            if not target.is_file():
+                return path
+            page = pages.destination(target)
+            if page is not None:
+                return Path(
+                    os.path.relpath(page.resolve(), destination.resolve().parent)
+                ).as_posix()
         rendered = layout.rendered_path(destination)
         return Path(os.path.relpath(target, rendered.parent)).as_posix()
 
