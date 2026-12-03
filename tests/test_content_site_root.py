@@ -355,6 +355,108 @@ def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
     assert "!raw.md" in project["render"]
 
 
+def test_listed_support_files_follow_their_section_pages(tmp_path: Path, capsys):
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: Worked_Examples\n"
+        "site_root:\n  files: ['Worked_Examples/**/settings.yml']\n",
+        {
+            "Worked_Examples/01-setup/intro.qmd": "# Setup\n",
+            "Worked_Examples/01-setup/settings.yml": "colour: red\n",
+            "Worked_Examples/01-setup/03-data/settings.yml": "colour: blue\n",
+        },
+    )
+    validate(docs._config, docs.layout)
+    run = make_run(docs, quarto_config={"project": {"type": "website"}})
+
+    content.site_root_files(run, docs._config, docs.layout)
+
+    build = docs.layout.build_dir
+    setup = "worked-examples/setup"
+    original_setup = "Worked_Examples/01-setup"
+    assert (build / setup / "settings.yml").read_bytes() == b"colour: red\n"
+    assert (build / setup / "03-data/settings.yml").read_bytes() == b"colour: blue\n"
+    assert (build / original_setup / "settings.yml").read_bytes() == b"colour: red\n"
+    assert run.quarto_config["project"]["resources"] == [
+        f"/{original_setup}/03-data/settings.yml",
+        f"/{setup}/03-data/settings.yml",
+        f"/{original_setup}/settings.yml",
+        f"/{setup}/settings.yml",
+    ]
+    _write(docs.layout.site_dir, {f"{setup}/settings.yml": "colour: red\n"})
+    finish.site_root_files(docs._config, docs.layout)
+    assert "is not in the rendered site" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("intro.qmd", r"intro.qmd in section `examples`"),
+        ("intro.html", r"intro.qmd in section `examples`"),
+        ("index.html", r"the index of section `examples`"),
+    ],
+)
+def test_listed_resources_cannot_replace_section_pages(tmp_path: Path, path: str, message: str):
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: examples\n    index: true\n"
+        f"site_root:\n  files: [examples/{path}]\n",
+        {"examples/intro.qmd": "# Introduction\n", f"examples/{path}": ""},
+    )
+
+    with pytest.raises(ValueError, match=message):
+        validate(docs._config, docs.layout)
+
+
+def test_listed_resources_cannot_share_a_normalised_path(tmp_path: Path):
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: examples\n"
+        "site_root:\n  files: ['examples/*/settings.yml']\n",
+        {
+            "examples/01-setup/intro.qmd": "# Introduction\n",
+            "examples/01-setup/settings.yml": "colour: red\n",
+            "examples/02-setup/run.qmd": "# Run\n",
+            "examples/02-setup/settings.yml": "colour: blue\n",
+        },
+    )
+
+    with pytest.raises(ValueError, match=r"Cannot publish .* as examples/setup/settings.yml"):
+        validate(docs._config, docs.layout)
+
+
+def test_listed_resource_cannot_replace_a_section_page_directory(tmp_path: Path):
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: examples\n"
+        "site_root:\n  files: [examples/01-setup/data]\n",
+        {
+            "examples/01-setup/intro.qmd": "# Introduction\n",
+            "examples/01-setup/data": "This file is not a directory\n",
+            "examples/02-setup/data/run.qmd": "# Run\n",
+        },
+    )
+    with pytest.raises(
+        ValueError, match=r"Cannot publish examples/setup/data from site_root.files"
+    ):
+        validate(docs._config, docs.layout)
+
+
+def test_listed_file_with_its_own_published_address_keeps_it(tmp_path: Path):
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: Worked_Examples\n"
+        "site_root:\n  files: [Worked_Examples/intro.html]\n",
+        {"Worked_Examples/intro.qmd": "# Introduction\n", "Worked_Examples/intro.html": "Raw"},
+    )
+    validate(docs._config, docs.layout)
+    run = make_run(docs, quarto_config={"project": {"type": "website"}})
+
+    content.site_root_files(run, docs._config, docs.layout)
+
+    assert run.quarto_config["project"]["resources"] == ["/Worked_Examples/intro.html"]
+
+
 def test_a_listed_directory_is_rejected(tmp_path: Path):
     docs = _docs_project(tmp_path, "site_root:\n  files: [data]\n", {"data/a.csv": ""})
 

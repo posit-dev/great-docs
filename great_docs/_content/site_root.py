@@ -21,12 +21,14 @@ from .._yaml import locate_front_matter
 from . import homepage as homepage_source
 from . import notebooks
 from . import pages as page_paths
+from .naming import published_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from .._project.layout import Layout
     from ..config import Config
+    from .sections import Section
 
 __all__ = [
     "NOT_FOUND_PAGE",
@@ -68,6 +70,9 @@ class GeneratedName:
 
     replaceable: bool = False
     """Whether a page beside the configuration with the same stem replaces the generated page"""
+
+    section_source: Path | None = None
+    """The source directory whose files may share this section's output"""
 
 
 _PROJECT_PAGES: dict[str, str | None] = {
@@ -207,7 +212,9 @@ def generated_names(
                 directory = destination.relative_to(build_dir).as_posix()
                 names.append(
                     GeneratedName(
-                        f"{directory}/", f"publishes the section `{section['dir']}` there"
+                        f"{directory}/",
+                        f"publishes the section `{section['dir']}` there",
+                        section_source=(layout.source_dir / str(section["dir"])).resolve(),
                     )
                 )
     for page in config.custom_pages:
@@ -274,7 +281,9 @@ def _llms_txt_names(config: Config) -> list[GeneratedName]:
     return names
 
 
-def find_generated(path: str, names: Iterable[GeneratedName]) -> GeneratedName | None:
+def find_generated(
+    path: str, names: Iterable[GeneratedName], *, source: Path | None = None
+) -> GeneratedName | None:
     """
     Find what Great Docs writes at a path relative to the site root
 
@@ -284,6 +293,9 @@ def find_generated(path: str, names: Iterable[GeneratedName]) -> GeneratedName |
         The path, in POSIX form.
     names
         The names Great Docs writes, from `generated_names`.
+    source
+        The resolved source of a listed file. A section's files may share that section's
+        output directory.
 
     Returns
     -------
@@ -293,6 +305,12 @@ def find_generated(path: str, names: Iterable[GeneratedName]) -> GeneratedName |
     """
     parts = PurePosixPath(path).parts
     for name in names:
+        if (
+            source is not None
+            and name.section_source is not None
+            and source.is_relative_to(name.section_source)
+        ):
+            continue
         if name.path.endswith("/"):
             directory = PurePosixPath(name.path).parts
             if parts[: len(directory)] == directory or directory[: len(parts)] == parts:
@@ -408,14 +426,30 @@ def _candidates(config: Config, layout: Layout) -> list[Path]:
 class Files:
     """The files that `site_root.files` publishes, relative to the configuration"""
 
-    copies: list[str]
-    """The existing files, copied to the same paths in the build"""
+    copy_sources: dict[str, str]
+    """The source files to copy, keyed by their build paths"""
 
-    resources: list[str]
-    """The paths and globs for Quarto to publish unchanged, including names no file matches"""
+    resources_by_entry: dict[str, list[str]]
+    """The paths and globs for Quarto to publish, keyed by the configured entry"""
 
-    render_excludes: list[str]
-    """The listed Markdown and notebook files, which Quarto must publish without rendering"""
+    @property
+    def copies(self) -> list[str]:
+        """List the source paths of the files to copy"""
+        return list(dict.fromkeys(self.copy_sources.values()))
+
+    @property
+    def resources(self) -> list[str]:
+        """List the paths and globs Quarto publishes, in configured order"""
+        return list(
+            dict.fromkeys(path for paths in self.resources_by_entry.values() for path in paths)
+        )
+
+    @property
+    def render_excludes(self) -> list[str]:
+        """List the copied files Quarto publishes without rendering"""
+        return [
+            path for path in self.copy_sources if Path(path).suffix.lower() in _RENDERED_SUFFIXES
+        ]
 
 
 def select_files(config: Config, layout: Layout) -> Files:
@@ -423,7 +457,9 @@ def select_files(config: Config, layout: Layout) -> Files:
     Resolve the `site_root.files` entries against the files beside the configuration
 
     An entry that matches no file stays in the resources unchanged, so Quarto publishes
-    the file a `pre_render` script writes into the build under that name.
+    the file a `pre_render` script writes into the build under that name. Files in a
+    section follow its page directories to their published paths and retain an original
+    path where the site already published them.
 
     Parameters
     ----------
@@ -440,10 +476,36 @@ def select_files(config: Config, layout: Layout) -> Files:
     Raises
     ------
     ValueError
-        If an entry names a directory.
+        If an entry names a directory or would replace another file or a section page.
     """
-    copies: list[str] = []
-    resources: list[str] = []
+    return _select_files(config, layout)
+
+
+def _select_files(
+    config: Config, layout: Layout, names: list[GeneratedName] | None = None
+) -> Files:
+    copies: dict[str, str] = {}
+    resources: dict[str, list[str]] = {}
+    if not config.site_root_files:
+        return Files(copies, resources)
+
+    from . import sections as section_pages
+
+    sections = section_pages.read(config, layout, report=lambda _: None)
+    if names is None:
+        names = generated_names(config, layout)
+    section_directories: dict[Path, Path] = {}
+    for section in sections:
+        directories = {
+            parent for page in section.files for parent in page.relative_to(section.source).parents
+        }
+        for directory in directories:
+            published = section.destination / published_path(
+                directory, strip_prefix=not section.blog
+            )
+            _ = section_directories.setdefault((section.source / directory).resolve(), published)
+    section_outputs = _section_page_outputs(sections, layout)
+
     generated_dirs = layout.generated_dirs()
     for entry in config.site_root_files:
         entry = entry.replace("\\", "/")
@@ -461,10 +523,62 @@ def select_files(config: Config, layout: Layout) -> Files:
             )
         else:
             matches = [entry] if (layout.source_dir / entry).is_file() else []
-        copies.extend(path for path in matches if path not in copies)
-        resources.extend(path for path in matches or [entry] if path not in resources)
-    render_excludes = [path for path in copies if Path(path).suffix.lower() in _RENDERED_SUFFIXES]
-    return Files(copies, resources, render_excludes)
+        destinations: list[str] = []
+        for source in matches:
+            path = _support_file_path(source, layout, section_directories)
+            # A section's source spelling may already be in use as a resource URL.
+            keep_original = path != source and find_generated(source, names) is None
+            writer = section_outputs.get(path)
+            if writer is not None and not keep_original:
+                raise ValueError(
+                    f"Cannot publish {path} from site_root.files: {writer} publishes there"
+                )
+            paths = [source] if keep_original else []
+            if writer is None:
+                paths.append(path)
+            for target in paths:
+                previous = copies.setdefault(target, source)
+                if previous != source and (
+                    (layout.source_dir / previous).resolve()
+                    != (layout.source_dir / source).resolve()
+                ):
+                    raise ValueError(
+                        f"Cannot publish {previous} and {source} from site_root.files as {target}"
+                    )
+            destinations.extend(paths)
+        resources[entry] = destinations or [entry]
+    return Files(copies, resources)
+
+
+def _support_file_path(source_path: str, layout: Layout, directories: Mapping[Path, Path]) -> str:
+    source = layout.source_dir / source_path
+    for directory in source.parents:
+        destination = directories.get(directory.resolve())
+        if destination is not None:
+            published = destination / source.relative_to(directory)
+            return published.relative_to(layout.build_dir).as_posix()
+    return source_path
+
+
+def _section_page_outputs(sections: list[Section], layout: Layout) -> dict[str, str]:
+    outputs: dict[str, str] = {}
+    for section in sections:
+        for page in section.files:
+            relative = published_path(
+                page.relative_to(section.source), strip_prefix=not section.blog
+            )
+            path = (section.destination / relative).relative_to(layout.build_dir)
+            for output in (path, path.with_suffix(".html")):
+                outputs[output.as_posix()] = f"{page.name} in section `{section.dir}`"
+            for directory in path.parents:
+                _ = outputs.setdefault(
+                    directory.as_posix(), f"a page directory of section `{section.dir}`"
+                )
+        if section.index or section.blog:
+            index = section.destination.relative_to(layout.build_dir) / "index.qmd"
+            for output in (index, index.with_suffix(".html")):
+                _ = outputs.setdefault(output.as_posix(), f"the index of section `{section.dir}`")
+    return outputs
 
 
 def validate(config: Config, layout: Layout) -> None:
@@ -507,11 +621,13 @@ def validate(config: Config, layout: Layout) -> None:
                 f"{generated.writer}. Rename the page or start its name with `_`"
             )
 
-    files = select_files(config, layout)
-    for path in dict.fromkeys([*files.copies, *files.resources]):
-        if _GLOB.search(path):
+    files = _select_files(config, layout, names)
+    for path in files.resources:
+        source_path = files.copy_sources.get(path)
+        if source_path is None and _GLOB.search(path):
             continue
-        generated = find_generated(path, names)
+        source = (layout.source_dir / source_path).resolve() if source_path is not None else None
+        generated = find_generated(path, names, source=source)
         if generated is not None:
             raise ValueError(
                 f"Cannot publish {path} from site_root.files: Great Docs {generated.writer}. "
