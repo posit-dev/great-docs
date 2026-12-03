@@ -124,6 +124,9 @@ class PageMap:
     navbar: Mapping[Path, Path]
     """Nested pages published at their source paths because a navbar entry links to them"""
 
+    generated: tuple[site_root.GeneratedName, ...]
+    """Paths reserved for generated files and configured content directories"""
+
     @classmethod
     def make(
         cls,
@@ -218,6 +221,7 @@ class PageMap:
                 for source, relative in navbar_paths.items()
                 if relative.as_posix() not in raw_paths
             },
+            tuple(site_root.generated_names(config, layout)),
         )
 
     def destination(self, source: Path) -> Path | None:

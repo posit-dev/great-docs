@@ -89,6 +89,62 @@ def test_urls_anchors_and_missing_files_are_left_alone(
     assert result == markup
 
 
+def test_site_root_asset_is_copied_from_the_configuration_directory(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\n')
+    docs = tmp_path / "docs"
+    guide = docs / "user_guide"
+    guide.mkdir(parents=True)
+    (guide / "app logo.svg").write_bytes(b"guide asset")
+    (tmp_path / "app logo.svg").write_bytes(b"package asset")
+    (docs / "app logo.svg").write_bytes(b"documentation asset")
+    config = docs / "great-docs.yml"
+    config.touch()
+    layout = Layout.make(tmp_path, config)
+    pages = page_map(docs, layout)
+
+    result = publish.rebase_references(
+        "![Logo](/app%20logo.svg?palette=warm#icon)",
+        guide / "page.qmd",
+        layout.build_dir / "user-guide/page.qmd",
+        layout=layout,
+        pages=pages,
+    )
+
+    assert result == "![Logo](../app%20logo.svg?palette=warm#icon)"
+    assert (layout.build_dir / "app logo.svg").read_bytes() == b"documentation asset"
+
+
+def test_missing_site_root_file_warns_without_guessing_site_routes(
+    tmp_path: Path, layout: Layout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    content = "\n".join(
+        [
+            "![Missing](/missing.svg)",
+            "[Route](/guide/start)",
+            "[Generated](/search.json)",
+            "[Version directory](/v/1.0/)",
+            "[External](//example.test/logo.svg)",
+        ]
+    )
+    source = tmp_path / "index.qmd"
+    (tmp_path / "search.json").write_text('{"source": "authored"}')
+
+    result = publish.rebase_references(
+        content,
+        source,
+        layout.build_dir / source.name,
+        layout=layout,
+        pages=page_map(tmp_path, layout),
+    )
+
+    assert result == content
+    assert not (layout.build_dir / "search.json").exists()
+    output = capsys.readouterr().out
+    assert source.name in output
+    assert "file reference `/missing.svg`" in output
+    assert len(output.splitlines()) == 1
+
+
 def test_a_link_to_a_page_points_at_its_published_path(tmp_path: Path, layout: Layout):
     guide = tmp_path / "user_guide"
     guide.mkdir()
@@ -138,6 +194,42 @@ def test_an_include_of_a_page_names_its_published_copy(tmp_path: Path, layout: L
     )
 
     assert result == "{{< include next.qmd >}}\n"
+
+
+def test_page_resolves_project_root_code_includes_inside_and_outside_fences(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\n')
+    example = tmp_path / "snippet.py"
+    example.write_text("answer = 42\n")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    config = docs / "great-docs.yml"
+    config.touch()
+    layout = Layout.make(tmp_path, config)
+    source = docs / "examples.qmd"
+    source.write_text(
+        "{{< include /../snippet.py >}}\n"
+        "\n```python\n{{< include /../snippet.py >}}\n```\n"
+        "\n{{< include /missing.py >}}\n"
+    )
+    destination = layout.build_dir / "examples.qmd"
+
+    _ = publish.page(
+        source,
+        destination,
+        layout=layout,
+        pages=page_map(docs, layout),
+        add_dates=stamp,
+        strip_prefix=False,
+        show_breadcrumbs=True,
+    )
+
+    published = destination.read_text()
+    assert "```python\nanswer = 42\n```" in published
+    assert "```python\n{{< include ../../../snippet.py >}}\n```" in published
+    assert "<!-- include error: file not found: /missing.py -->" in published
+    assert "code include `/missing.py`" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("path", ["/notes.md", "missing.md"])
