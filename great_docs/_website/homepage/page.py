@@ -137,10 +137,10 @@ def write_readme(
     """
     Write the homepage from the project's index page or README
 
-    Use the first available source, or generate a landing page from package metadata if no
-    source exists. Preserve the source's front matter and lower its headings by one level.
-    Honour an explicit `toc` setting; otherwise, disable the table of contents. Add
-    `gd-homepage` to the source's `body-classes`.
+    Preserve an index page's title and headings, and let it inherit an explicit site
+    table of contents setting. Lower README headings to fit the homepage layout.
+    Generate a landing page from package metadata when there is no source. Add
+    `gd-homepage` to the page's `body-classes`.
 
     Parameters
     ----------
@@ -178,6 +178,7 @@ def write_readme(
     """
     index_qmd = layout.build_dir / "index.qmd"
     sources = source.find(layout)
+    authored_index = bool(sources and sources[0].name in source.INDEX_NAMES)
     if len(sources) > 1:
         others = ", ".join(path.name for path in sources[1:])
         report(
@@ -222,7 +223,7 @@ def write_readme(
 
     # Test that the hero rendered, not `hero.enabled`: a logo-hero file or a README hero
     # block also turns the hero on.
-    if hero_html:
+    if hero_html and not authored_index:
         hero_name = config.hero_name
         if hero_name is None:
             hero_name = metadata.get("name") or package_name
@@ -240,8 +241,8 @@ def write_readme(
         if opening:
             page_description = {"description-meta": text_metadata.as_metadata(opening)}
 
-    if sources:
-        # The README's headings sit one level below the homepage's
+    if sources and not authored_index:
+        # README headings sit below the homepage title.
         body = readme.bump_heading_levels(body)
 
     sidebar = _sidebar(
@@ -254,9 +255,15 @@ def write_readme(
         llms_txt=llms_txt,
     )
 
-    # An explicit `toc` setting overrides the homepage's default of no table of contents.
     page_keys: dict[str, YamlValue] = {"title": title, **page_description, **options}
-    _ = page_keys.setdefault("toc", False)
+    site_settings = YamlMapping(config.user_settings)
+    site_html = site_settings.mapping("quarto").mapping("format").mapping("html")
+    toc_configured = "toc" in site_html or "toc" in site_settings.mapping("site")
+    if not authored_index or not toc_configured:
+        _ = page_keys.setdefault("toc", False)
+    if authored_index and "shift-heading-level-by" not in config.quarto_html:
+        # Cancel the site default shift used to render title-first documentation pages.
+        _ = page_keys.setdefault("shift-heading-level-by", 0)
 
     # Homepage styles require `gd-homepage` alongside any classes the source sets.
     authored_classes = page_keys.pop("body-classes", None)
