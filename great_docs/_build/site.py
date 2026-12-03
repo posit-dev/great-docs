@@ -95,8 +95,8 @@ def default_description(config: Config, project: Project) -> str | None:
     Returns
     -------
     :
-        The plain text of `seo.default_description`, or the package description when no
-        default is configured. Return `None` when the selected description has no text.
+        The plain text of the SEO default, Quarto website description or package
+        description, in that order. Return `None` when the selected description has no text.
     """
     return metadata.default_description(config, project.manifest["description"])
 
