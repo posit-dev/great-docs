@@ -467,7 +467,7 @@ class TestDiscoverMcpServer:
 class TestBuildMcpReference:
     def test_passes_metadata_and_language(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         gd = _make_gd(tmp_path)
-        gd._config._config["site"]["lang"] = "fr"
+        gd._config._config["quarto"]["format"]["html"]["lang"] = "fr"
         gd._config._config["site_url"] = "https://example.org"
         pages: dict[str, object] = {}
         manifest: dict[str, object] = {}
@@ -1719,7 +1719,7 @@ class TestCanonicalIntegration:
 
     def test_raw_custom_page_gets_the_translation_bundle(self, tmp_path):
         (tmp_path / "great-docs.yml").write_text(
-            "module: mypkg\nsite:\n  lang: fr\n", encoding="utf-8"
+            "module: mypkg\nquarto:\n  format:\n    html:\n      lang: fr\n", encoding="utf-8"
         )
         gd = GreatDocs(project_path=str(tmp_path))
         gd.layout.build_dir.mkdir(parents=True, exist_ok=True)

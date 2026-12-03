@@ -27,7 +27,8 @@ def collect(config: Config, layout: Layout) -> dict[str, str]:
     """
     Map published authored pages to their declared status
 
-    Scan user-guide, recipe and custom section pages, excluding index pages.
+    Scan user-guide, recipe and custom section pages, excluding each directory's own
+    `index.qmd` (those of its subdirectories are kept).
     Unknown statuses produce a warning and are omitted.
 
     Parameters

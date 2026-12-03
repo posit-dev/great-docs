@@ -13,7 +13,7 @@ from yaml12 import format_yaml
 
 from .._source_refs import source_reference_spans
 from .._yaml import YamlMapping, locate_front_matter, set_front_matter_option, split_front_matter
-from . import code_includes, walk
+from . import code_includes, notebooks, walk
 from .naming import fix_numeric_prefix_links, published_path
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .._project.layout import Layout
     from .pages import PageMap
 
-_PAGE_SUFFIXES = {".qmd", ".md", ".rst", ".html", ".htm"}
+_PAGE_SUFFIXES = {".qmd", ".md", ".rst", ".html", ".htm", notebooks.SUFFIX}
 
 
 def page(
@@ -37,10 +37,11 @@ def page(
     published: Path | None = None,
 ) -> YamlMapping:
     """
-    Write an authored Markdown page to the build directory
+    Write an authored Markdown page or notebook to the build directory
 
     The page's code includes are expanded and its references are rewritten for its
-    published path. Dates are added unless a later step moves the page to the homepage.
+    published path. Markdown pages gain dates unless they move to the homepage.
+    Notebooks retain their cells and saved outputs.
 
     Parameters
     ----------
@@ -72,6 +73,14 @@ def page(
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
     target = destination if published is None else published
+    if source.suffix == notebooks.SUFFIX:
+        notebook = notebooks.Notebook.read(source)
+        front_matter = notebook.front_matter()
+        notebook.publish(
+            destination,
+            lambda text: rebase_references(text, source, target, layout=layout, pages=pages),
+        )
+        return front_matter
     content = source.read_text(encoding="utf-8")
     content = code_includes.expand(content, source.parent, layout)
     if strip_prefix:
@@ -123,14 +132,20 @@ def copy_asset(layout: Layout, source: Path, destination: Path) -> Path:
 
 
 def copy_asset_dirs(
-    layout: Layout, source_dir: Path, dest_dir: Path, *, strip_prefix: bool
-) -> None:
+    layout: Layout,
+    source_dir: Path,
+    dest_dir: Path,
+    *,
+    strip_prefix: bool,
+    pages: Iterable[Path],
+) -> list[str]:
     """
     Copy the asset directories at every depth below `source_dir` into the build
 
     Each copy replaces the previous build's copy. An asset directory keeps its own name
     and lands beside the pages of its parent directory, so the pages' relative
-    references to it resolve.
+    references to it resolve. Keep those files even when the directory also contains a
+    notebook that publishes as a page.
 
     Parameters
     ----------
@@ -143,18 +158,38 @@ def copy_asset_dirs(
     strip_prefix
         Whether to strip numeric prefixes from the names of the directories above each
         asset directory, to match the published page paths.
+    pages
+        The source pages. Notebooks published individually are omitted from the asset copy.
 
     Returns
     -------
     :
+        Resource paths for assets in directories that will also contain notebook pages.
     """
-    for directory in walk.find_asset_dirs(source_dir, skip=layout.is_reserved_directory):
+    notebook_pages = {page for page in pages if page.suffix == notebooks.SUFFIX}
+    resources: list[str] = []
+    directories = walk.find_asset_dirs(
+        source_dir, skip=layout.is_reserved_directory, page_suffixes=(".qmd",)
+    )
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        return {name for name in names if Path(directory) / name in notebook_pages}
+
+    for directory in directories:
         relative = directory.relative_to(source_dir)
         parent = published_path(relative.parent, strip_prefix=strip_prefix)
         destination = dest_dir / parent / relative.name
         if destination.exists():
             shutil.rmtree(destination)
-        _ = shutil.copytree(directory, destination)
+        _ = shutil.copytree(directory, destination, ignore=ignore)
+        # Resource discovery excludes directories that contain notebook pages.
+        if not walk.is_asset_dir(directory):
+            resources.extend(
+                file.relative_to(layout.build_dir).as_posix()
+                for file in sorted(destination.rglob("*"))
+                if file.is_file()
+            )
+    return resources
 
 
 def copy_directory_metadata(
@@ -275,9 +310,10 @@ def rebase_references(
             return reference
         if target.suffix.lower() in _PAGE_SUFFIXES:
             page = pages.destination(target)
-            if page is None:
+            if page is not None:
+                return _relative_url(page, destination, url.query, url.fragment)
+            if target.suffix.lower() != notebooks.SUFFIX:
                 return reference
-            return _relative_url(page, destination, url.query, url.fragment)
         copy = (destination.parent / unquote(url.path)).resolve()
         if not copy.is_relative_to(build_dir) or (
             layout.source_dir != layout.package_root

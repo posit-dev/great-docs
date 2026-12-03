@@ -11,7 +11,7 @@ from great_docs._builtin.directives import DIRECTIVES
 from great_docs._checks.lint import (
     LintIssue,
     LintResult,
-    _check_config_keys,
+    check_config_keys,
     _check_cross_references,
     _check_directive_consistency,
     _check_docstring_style,
@@ -307,6 +307,7 @@ def _make_documented_item(name, aliases, docstring):
     item = MagicMock()
     item.name = name
     item.aliases = aliases
+    item.package_reexport = False
     item.obj = _make_griffe_obj(docstring=docstring)
     item.uri = f"reference/{name}.html"
     item.dispname = name
@@ -750,6 +751,27 @@ class TestSeealsoAgainstArbitration:
         assert "mypkg.NetCache.flush" in result.issues[0].message
         assert "mypkg.StoreCache.flush" in result.issues[0].message
 
+    def test_a_seealso_to_a_name_reexported_from_a_submodule_passes(self):
+        """The package's `findinds` outranks the method's claim, as in the build."""
+        reexport = _make_documented_item("mypkg.findinds", (), "Find indices.")
+        reexport.package_reexport = True
+        documented = [
+            _make_documented_item("mypkg.maths.findinds", ("findinds",), "Find indices."),
+            reexport,
+            _make_documented_item("mypkg.Frame", ("Frame",), "A frame."),
+            _make_documented_item(
+                "mypkg.Frame.findinds", ("findinds", "Frame.findinds"), "Find in a frame."
+            ),
+        ]
+        pkg = _make_pkg(
+            {"Frame": _make_griffe_obj(kind="class", docstring="A frame.\n\n%seealso findinds")}
+        )
+        result = LintResult()
+
+        _check_cross_references(pkg, "mypkg", ["Frame"], documented, _index(documented), (), result)
+
+        assert result.issues == []
+
     def test_a_seealso_to_an_unambiguous_short_name_passes(self):
         documented = _documented("Thing", "run")
         pkg = _make_pkg(
@@ -964,7 +986,7 @@ class TestCheckDirectiveConsistency:
 class TestCheckConfigKeys:
     def _issues(self, user_config: dict) -> list[LintIssue]:
         result = LintResult()
-        _check_config_keys(user_config, result)
+        check_config_keys(user_config, result)
         return result.issues
 
     @pytest.mark.parametrize(
@@ -1006,27 +1028,50 @@ class TestCheckConfigKeys:
         """
         assert self._issues({"members_on_same_page": True, "max_members_on_same_page": 2}) == []
 
-    def test_site_language_names_site_lang(self):
-        [issue] = self._issues({"site": {"language": "fr"}})
+    def test_site_is_reported_as_deprecated(self):
+        [issue] = self._issues({"site": {"toc-depth": 3}})
+        assert (issue.check, issue.severity, issue.symbol) == ("config-key", "warning", "site")
+        assert issue.message == "`site` is deprecated; move it under `quarto.format.html`."
+
+    def test_empty_site_is_not_reported(self):
+        assert self._issues({"site": {}}) == []
+
+    def test_site_language_names_quarto_lang(self):
+        issues = self._issues({"site": {"language": "fr"}})
+        assert [(i.check, i.severity, i.symbol) for i in issues] == [
+            ("config-key", "warning", "site"),
+            ("config-key", "warning", "site.language"),
+        ]
+        assert "quarto.format.html.lang" in issues[1].message
+
+    def test_site_top_level_keys_are_reported(self):
+        issues = self._issues({"site": {"show_dates": True, "theme": "flatly"}})
+        assert [(i.symbol, i.message) for i in issues] == [
+            ("site", "`site` is deprecated; move it under `quarto.format.html`."),
+            ("site.show_dates", "Move `site.show_dates` to the top-level `show_dates`."),
+        ]
+
+    def test_github_style_is_reported(self):
+        [issue] = self._issues({"github_style": "icon"})
         assert (issue.check, issue.severity, issue.symbol) == (
             "config-key",
             "warning",
-            "site.language",
+            "github_style",
         )
-        assert "site.lang" in issue.message
+        assert issue.message == "Rename `github_style` to `repo_style`."
 
     def test_top_level_language_is_reported_as_ignored(self):
         [issue] = self._issues({"language": "fr"})
         assert (issue.check, issue.severity, issue.symbol) == ("config-key", "warning", "language")
         assert "ignored" in issue.message
-        assert "site.lang" in issue.message
+        assert "quarto.format.html.lang" in issue.message
 
     def test_top_level_language_mapping_is_not_reported(self):
         # A mapping is Quarto's `language` (string overrides), not a language tag.
         assert self._issues({"language": {"fr": {"toc-title-document": "Sommaire"}}}) == []
 
-    def test_site_lang_is_not_reported(self):
-        assert self._issues({"site": {"lang": "fr"}}) == []
+    def test_quarto_lang_is_not_reported(self):
+        assert self._issues({"quarto": {"format": {"html": {"lang": "fr"}}}}) == []
 
 
 class TestRunLint:
@@ -1195,7 +1240,7 @@ class TestRunLint:
         write_pyproject(tmp_path, "mypkg")
         mock_exports.names.return_value = ["func_a"]
         mock_exports.config.__getitem__.return_value = "numpy"
-        mock_exports.config.user_settings = {"site": {"language": "fr"}}
+        mock_exports.config.user_settings = {"language": "fr"}
         mock_exports_cls.make.side_effect = _made_from(mock_exports)
 
         # func_a has no docstring, so the docstrings check would report it.
@@ -1209,7 +1254,7 @@ class TestRunLint:
 
     def test_config_check_needs_no_python_package(self, tmp_path):
         (tmp_path / "go.mod").write_text("module example.com/foo\n\ngo 1.22\n")
-        (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+        (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
 
         result = run_lint(tmp_path, checks={"config"})
 
@@ -2229,6 +2274,21 @@ class TestCheckPageDescriptions:
 
     def test_nothing_is_flagged_when_seo_is_disabled(self, tmp_path: Path):
         assert self._issues(tmp_path, seo=False) == []
+
+    def test_judges_the_paragraph_with_its_shortcode_values(self, tmp_path: Path):
+        from great_docs._checks.lint import _check_page_descriptions
+
+        config, layout = self._project(tmp_path)
+        (tmp_path / "_variables.yml").write_text(f"intro: {self.LONG}\n")
+        (tmp_path / "user_guide" / "04-var.qmd").write_text("{{< var intro >}}\n")
+        (tmp_path / "user_guide" / "05-unknown.qmd").write_text("{{< var nope >}} Short.\n")
+        result = LintResult()
+
+        _check_page_descriptions(config, layout, tmp_path, result)
+
+        symbols = {issue.symbol for issue in result.issues}
+        assert "user_guide/04-var.qmd" not in symbols
+        assert "user_guide/05-unknown.qmd" in symbols
 
     def test_homepage_is_described_without_its_badges(self, tmp_path: Path):
         from great_docs._checks.lint import _check_page_descriptions

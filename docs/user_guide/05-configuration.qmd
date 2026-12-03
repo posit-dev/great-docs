@@ -358,16 +358,25 @@ documentation for complex packages with re-exports and aliases.
 dynamic: true   # Default: true
 ```
 
-Some packages have internal attributes that cause errors during dynamic introspection. If this
-happens, Great Docs will **automatically retry the build with static analysis** (`dynamic: false`).
-You'll see a message like:
+Some members cannot be imported, such as a method defined only under `if TYPE_CHECKING:`. Great
+Docs documents such a member, with any members it contains, from static analysis and keeps
+introspecting everything else. The build warns once for each one:
 
 ```
-⚠️  API reference build failed with dynamic introspection.
-   Retrying with static analysis (dynamic: false)...
+⚠ Could not import mypackage:Widget.checked; documented it from static analysis
+   No attribute named `checked` in the path `mypackage:Widget.checked`.
 ```
 
-To skip the retry and always use static analysis, set it explicitly:
+If introspection fails anywhere else, for example for an object listed in your `reference`
+configuration, Great Docs **retries the whole API reference with static analysis**
+(`dynamic: false`) and warns, naming the object when it knows which one failed:
+
+```
+⚠ Could not import mypackage:typed_helper; documenting the whole API reference from static analysis
+   No attribute named `typed_helper` in the path `mypackage:typed_helper`.
+```
+
+To skip dynamic introspection and always use static analysis, set it explicitly:
 
 ```{.yaml filename="docs/great-docs.yml"}
 dynamic: false
@@ -461,8 +470,8 @@ repo_style: widget
 repo_style: icon
 ```
 
-Keep existing `github_style` settings as a legacy input if needed. An explicit
-`repo_style` wins when both settings appear. GitLab counts are fetched during the build;
+An existing `github_style` setting still works as a deprecated spelling of `repo_style`, which
+wins when both settings appear. `great-docs lint --fix` renames it. GitLab counts are fetched during the build;
 the browser receives only navigation destinations and available counts. Unknown counts
 stay hidden. GitHub retains its anonymous browser fallback for missing public counts.
 
@@ -638,19 +647,15 @@ See [Theming & Appearance](theming.qmd) for full details on all visual customiza
 
 ## HTML Math Renderer
 
-Great Docs forwards `site.html-math-method` to Quarto's HTML configuration. It defaults to
-KaTeX, which renders mathematical notation without a browser-side MathJax dependency:
+Great Docs sets Quarto's `html-math-method` to KaTeX, which renders mathematical notation without
+a browser-side MathJax dependency. To use MathJax instead, set the method under
+`quarto.format.html`:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  html-math-method: katex
-```
-
-To use MathJax instead, set the method explicitly:
-
-```{.yaml filename="docs/great-docs.yml"}
-site:
-  html-math-method: mathjax
+quarto:
+  format:
+    html:
+      html-math-method: mathjax
 ```
 
 Other Quarto-supported HTML math methods can also be selected with this setting. Configure it in
@@ -861,9 +866,10 @@ site_root:
   files: [CNAME, api.json] # published unchanged, including files a pre_render script writes
 ```
 
-`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration. See
-[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page and
-replacing generated pages.
+`{{{< var >}}}` shortcodes read a `_variables.yml` beside the configuration, and Quarto extensions in
+`_extensions/` beside it join Great Docs' own. See
+[Pages Beside the Configuration](custom-sections.qmd#root-pages) for the rules, the 404 page,
+replacing generated pages and [Quarto extensions](custom-sections.qmd#quarto-extensions).
 
 ## Navbar Order
 
@@ -880,9 +886,57 @@ navbar_order:
 
 Items match their display text. Great Docs' own items (User Guide, Recipes, Reference, Changelog
 and Tags) accept either their English or translated label, so the list above works for any
-`site.lang`. `navbar_after` follows the same matching rule. Items not listed follow the listed
+`quarto.format.html.lang`. `navbar_after` follows the same matching rule. Items not listed follow the listed
 items in their original order. Use `navbar_order` to put a specific item, such as the User Guide,
 first.
+
+## Quarto HTML Settings
+
+Great Docs writes the `format.html` block of the generated `_quarto.yml`. To change it, write
+Quarto's own [HTML options](https://quarto.org/docs/reference/formats/html.html) under
+`quarto.format.html`, the same path as in `_quarto.yml`. A `format: html:` block from an existing
+Quarto project copies over unchanged:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  format:
+    html:
+      theme: cosmo
+      toc-depth: 3
+      toc-title: Contents
+      grid:
+        sidebar-width: 300px
+```
+
+Your settings merge key by key over the defaults Great Docs generates (`theme: flatly`, `toc: true`,
+`toc-depth: 2`, `html-math-method: katex` and `lang: en`), and your value wins. Great Docs reads
+some of these keys itself and manages others:
+
+| Key | What Great Docs does |
+|-----|----------------------|
+| `lang` | Translates its labels and widgets into the [site language](23-internationalization.qmd) |
+| `toc-depth` | Raises it to 3 on API reference pages, so their members appear in the table of contents |
+| `toc-title` | Defaults to "On this page" in the site language |
+| `dir` | Defaults to `rtl` for right-to-left languages |
+| `css` | Copies each file, relative to `great-docs.yml`, into the build and references it by name |
+| `theme` | Inserts its stylesheet before your first `.scss` or `.css` entry, or last if there is none |
+| `syntax-definitions` | Appends its grammar for function signatures |
+| `include-in-header`, `include-before-body`, `include-after-body` | Puts your entries after its own |
+| `filters` | Runs its own filters first, then yours (see [Quarto Extensions](custom-sections.qmd#quarto-extensions)) |
+| `tbl-colwidths`, `shift-heading-level-by` | Sets `false` and `-1` unless you set them |
+| `code-copy`, `html-table-processing`, `mermaid` | Always overrides them with its own values |
+
+File paths under `theme`, the three include keys, `syntax-definitions`, `template`,
+`template-partials` and `highlight-style` are also relative to `great-docs.yml`. Theme and style
+names such as `cosmo` or `github` stay as they are.
+
+Great Docs owns the rest of `_quarto.yml`, so `quarto` accepts only `format.html` and `website`.
+
+Earlier versions took these settings under a top-level `site` key. `site` still works as a
+deprecated spelling of `quarto.format.html`: the build warns and `great-docs lint` reports it.
+When both are set, they merge key by key and `quarto.format.html` wins. Run
+`great-docs lint --fix` to move `site` under `quarto.format.html` (see
+[Docs Linting](linting.qmd#fixing-issues)).
 
 ## Navigation and Footer
 
@@ -958,9 +1012,50 @@ quarto:
 A link can name an authored page by its source path, relative to `great-docs.yml`, as
 `user_guide/01-overview.qmd`, or by its published path, as `user-guide/overview.qmd`, with or
 without a `#fragment`. Generated pages, such as the API reference, have only published paths:
-`reference/index.qmd`, for example. Of Quarto's `repo-actions`, only `issue` works: the `edit`
-and `source` actions don't link to your source files. Only the `website` block is merged. Put
-`format.html` settings under `site`.
+`reference/index.qmd`, for example. Put `format.html` settings under `quarto.format.html`
+([Quarto HTML Settings](#quarto-html-settings)).
+
+Quarto's `repo-actions` add links beside the table of contents. The `edit` and `source` links
+open the file you wrote, such as `docs/user_guide/01-overview.qmd`, with its path taken from
+the package root (the directory with `pyproject.toml`). If the package root isn't the
+repository's root, set `repo-subdir` to its path within the repository. Generated pages have no file of your own to
+open, so the API reference, the CLI and MCP references, the changelog and the pages made from
+files such as `LICENSE` show only the `issue` link. Each documented object on a reference
+page links to its own source code instead ([Source Links](#source-links)).
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+    repo-branch: main
+    repo-actions: [edit, source, issue]
+```
+
+The code-tools button beside the page title follows the same rule when
+`quarto.format.html.code-tools` sets `source: repo`. The button opens the file you wrote, or
+on a page with folded code, its menu's "View Source" item does. Generated pages don't offer
+the source.
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  website:
+    repo-url: https://github.com/owner/pkg
+  format:
+    html:
+      code-tools:
+        source: repo
+```
+
+A page can turn the button on for itself, or a directory's `_metadata.yml` for its pages,
+and gets the same link as long as the site sets `repo-url`:
+
+```{.yaml filename="docs/user_guide/01-overview.qmd"}
+---
+title: Overview
+code-tools:
+  source: repo
+---
+```
 
 ## Breadcrumbs
 
@@ -1196,8 +1291,7 @@ sense of content freshness.
 ### Enabling Page Metadata
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  show_dates: true
+show_dates: true
 ```
 
 When enabled, pages display timestamps in a compact horizontal format:
@@ -1302,10 +1396,9 @@ The timestamp records the site's last build.
 ### Configuration Options
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  show_dates: true       # Enable/disable page metadata (default: false)
-  show_author: true      # Show author attribution when enabled (default: true)
-  show_security: true    # Show security policy page from SECURITY.md (default: true)
+show_dates: true       # Enable/disable page metadata (default: false)
+show_author: true      # Show author attribution when enabled (default: true)
+show_security: true    # Show security policy page from SECURITY.md (default: true)
 ```
 
 ### Author Attribution
@@ -1381,10 +1474,9 @@ sidebar_filter:
   enabled: true
   min_items: 15
 
-# Site Settings
-site:
-  show_dates: true       # Show page timestamps
-  show_author: true      # Show author avatars
+# Page Metadata
+show_dates: true         # Show page timestamps
+show_author: true        # Show author avatars
 
 # Markdown Pages
 markdown_pages: true

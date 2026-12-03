@@ -9,6 +9,10 @@ Tests without the `network` marker fail on lookups or socket connections to
 non-local hosts. The guard applies only to the test process; subprocesses can
 still access the network.
 
+Git commands run by the session, its subprocesses and its xdist workers find
+their repository from their working directory, even when the session runs
+inside a git command such as `git rebase --exec`.
+
 `write_extension` writes extension entry files. `make_reference` configures API
 references and closes each one when the test ends, even when the test fails.
 """
@@ -16,6 +20,7 @@ references and closes each one when the test ends, even when the test fails.
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 import sys
 import warnings
@@ -31,6 +36,41 @@ from great_docs._apiref._extension_loading import _ExtensionSource
 from great_docs._apiref.api_reference import APIReference
 from tests.gauntlet_sites import RENDERED_DIR
 from tests.support import MakeReference, WriteExtension, reference_from_options
+
+# The variables that `git rev-parse --local-env-vars` lists, and `GIT_NAMESPACE`.
+# Each ties git to the invoking repository or carries settings meant for it.
+# `git rebase --exec` exports `GIT_DIR`, so a test that inherits it initialises,
+# configures, commits and tags in the repository being rebased instead of in its
+# temporary directory.
+_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_WORK_TREE",
+)
+
+
+def _unset_repository_variables() -> None:
+    """
+    Remove the variables that tie git to the invoking repository
+
+    The change applies to the whole process, so subprocesses and xdist workers
+    inherit it.
+    """
+    for name in _REPOSITORY_VARIABLES:
+        os.environ.pop(name, None)
 
 
 def _is_local(host: str | bytes | None) -> bool:
@@ -215,6 +255,9 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     Prepare the citation Gauntlet sites before collection
 
+    Building the sites runs git, so git is first detached from the invoking
+    repository for the rest of the session.
+
     The rendered-output tests determine their parameters during import, before
     a fixture could build the required sites. Existing sites remain unchanged.
 
@@ -231,6 +274,7 @@ def pytest_configure(config: pytest.Config) -> None:
         The pytest config object. Unused.
 
     """
+    _unset_repository_variables()
     try:
         from tests import gauntlet_sites
 

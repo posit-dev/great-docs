@@ -182,7 +182,7 @@ def test_user_guide_warns_on_no_guide_files(capsys):
 
         captured = capsys.readouterr()
 
-        assert "contains no .qmd or .md files" in captured.out
+        assert "contains no .qmd, .md or .ipynb files" in captured.out
 
 
 def test_user_guide_discovery_ignores_reserved_build_directory():

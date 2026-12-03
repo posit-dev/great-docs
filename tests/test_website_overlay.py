@@ -289,8 +289,9 @@ class TestValidation:
         ("settings", "message"),
         [
             ("quarto: [website]", "must be a mapping"),
-            ("quarto:\n  format:\n    html: {}", "Put `format.html` settings under `site`"),
-            ("quarto:\n  project: {}", "Only `quarto.website`"),
+            ("quarto:\n  format:\n    pdf: {}", "Only `quarto.format.html` and `quarto.website`"),
+            ("quarto:\n  format: [html]", "quarto.format: .* must be a mapping"),
+            ("quarto:\n  project: {}", "Only `quarto.format.html` and `quarto.website`"),
             ("quarto:\n  website:\n    navbar: [a]", "navbar"),
             ("quarto:\n  website:\n    sidebar: [main]", "must be a mapping"),
             ("quarto:\n  website:\n    sidebar:\n      - id: gd-full-reference", "reserves"),

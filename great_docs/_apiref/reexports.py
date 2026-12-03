@@ -31,8 +31,9 @@ def reexport_items(
     Returns
     -------
     :
-        The new items. Each shows its documented path and claims no short names, since
-        the documented item already claims them.
+        The new items, each showing its documented path. The item for a re-exported
+        object outranks other claims on its package-level name when a submodule defines
+        the object. The documented item makes every other claim.
     """
     published = {item.name for item in items}
     # An item with a display name is a secondary path of an object documented
@@ -42,14 +43,16 @@ def reexport_items(
         if item.dispname is None:
             _ = documented.setdefault(_canonical_path(item.obj) or item.name, item)
 
-    exported: dict[str, list[str]] = {}
+    exported: dict[str, list[tuple[str, bool]]] = {}
     for name, member in package.members.items():
         path = f"{package.path}.{name}"
         if not member.is_alias or path in published or not _is_exported(package, name):
             continue
         target = documented.get(_canonical_path(member) or "")
         if target is not None:
-            exported.setdefault(target.name, []).append(path)
+            exported.setdefault(target.name, []).append(
+                (path, is_submodule_reexport(package, member))
+            )
 
     new: list[InventoryItem] = []
     for item in items:
@@ -58,11 +61,45 @@ def reexport_items(
         head = item.name
         while head and head not in exported:
             head = head.rpartition(".")[0]
-        for path in exported.get(head, ()):
+        for path, from_submodule in exported.get(head, ()):
             name = path + item.name[len(head) :]
             if name not in published:
-                new.append(InventoryItem(name=name, obj=item.obj, uri=item.uri, dispname=item.name))
+                new.append(
+                    InventoryItem(
+                        name=name,
+                        obj=item.obj,
+                        uri=item.uri,
+                        dispname=item.name,
+                        package_reexport=from_submodule and name == path,
+                    )
+                )
     return new
+
+
+def is_submodule_reexport(package: gf.Object | gf.Alias, member: gf.Object | gf.Alias) -> bool:
+    """
+    Report whether a package member is an object that one of its submodules defines
+
+    Parameters
+    ----------
+    package
+        The package.
+    member
+        A member of the package.
+
+    Returns
+    -------
+    :
+        Whether the member is an alias to an object defined below the package. An object
+        the package defines itself, or imports from elsewhere, is not.
+    """
+    if not isinstance(member, gf.Alias):
+        return False
+    try:
+        module = member.final_target.module
+    except (gf.AliasResolutionError, gf.CyclicAliasError):
+        return False
+    return module.path.startswith(f"{package.path}.")
 
 
 def _is_exported(package: gf.Object | gf.Alias, name: str) -> bool:

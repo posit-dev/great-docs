@@ -356,8 +356,10 @@ documentation targets a non-English audience, or if you ship a multilingual site
 participate automatically. When you set a language in `great-docs.yml`:
 
 ```{.yaml filename="docs/great-docs.yml"}
-site:
-  lang: ja
+quarto:
+  format:
+    html:
+      lang: ja
 ```
 
 All UI labels on MCP pages (section headings like "Parameters", "Arguments", badges like

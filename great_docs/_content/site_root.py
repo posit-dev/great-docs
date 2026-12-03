@@ -19,6 +19,7 @@ from yaml12 import format_yaml
 
 from .._yaml import locate_front_matter
 from . import homepage as homepage_source
+from . import notebooks
 from . import pages as page_paths
 
 if TYPE_CHECKING:
@@ -29,7 +30,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NOT_FOUND_PAGE",
-    "VARIABLES_FILE",
     "Files",
     "GeneratedName",
     "find_generated",
@@ -47,10 +47,7 @@ __all__ = [
 NOT_FOUND_PAGE = "404"
 """The stem of the page a web host serves for a missing address"""
 
-VARIABLES_FILE = "_variables.yml"
-"""The Quarto file of `{{< var >}}` values, copied into the build whenever it exists"""
-
-_PAGE_SUFFIXES = (".qmd", ".md")
+_PAGE_SUFFIXES = (".qmd", ".md", notebooks.SUFFIX)
 _RENDERED_SUFFIXES = {".qmd", ".md", ".markdown", ".rmd", ".rmarkdown", ".ipynb"}
 _NAVBAR_OPTIONS = ("navbar", "navbar_after")
 _GLOB = re.compile(r"[*?[]")
@@ -92,6 +89,7 @@ _FILES = {
     "_quarto.yml": "writes the Quarto project configuration `_quarto.yml`",
     "index.qmd": "writes the homepage",
     "index.md": "writes the homepage",
+    homepage_source.NOTEBOOK_INDEX: "writes the homepage",
     "index.html": "writes the homepage",
     "search.json": "has Quarto write the search index `search.json`",
     "objects.inv": "writes the interlinks inventory `objects.inv`",
@@ -104,6 +102,7 @@ _FILES = {
     "reference-switcher.js": "writes `reference-switcher.js`",
     ".gitignore": "writes the build directory's `.gitignore`",
     "_gd_options.json": "writes `_gd_options.json`",
+    "_gd_page_sources.json": "writes `_gd_page_sources.json`",
     "_gd_sidebars.json": "writes `_gd_sidebars.json`",
     "_gd_webmcp_pages.json": "writes `_gd_webmcp_pages.json`",
     "_page_status.json": "writes `_page_status.json`",
@@ -120,7 +119,10 @@ _DIRECTORIES = {
     "notebooks": "writes marimo notebooks under `notebooks/`",
     "_shared": "writes files that pages share under `_shared/`",
     "_marimo_islands": "writes marimo islands under `_marimo_islands/`",
-    "_extensions": "writes its Quarto extensions under `_extensions/`",
+    "_extensions": (
+        "writes Quarto extensions under `_extensions/`, its own and those in `_extensions/` "
+        "beside the configuration"
+    ),
     "_includes": "writes header includes under `_includes/`",
     "_gd_sidebars": "writes shared sidebars under `_gd_sidebars/`",
     "_freeze": "keeps Quarto's freeze cache under `_freeze/`",
@@ -297,9 +299,8 @@ def find_pages(config: Config, layout: Layout) -> list[Path]:
     """
     Find the pages beside the configuration that publish at the site root
 
-    With `site_root.pages: null`, every `.qmd` and `.md` page publishes, or only `.qmd`
-    pages when the configuration is at the package root, where `.md` files are written
-    for the repository. A list publishes the pages that match its names or globs, and
+    With `site_root.pages: null`, every `.qmd`, `.md` and `.ipynb` page publishes.
+    At the package root, `.md` files are treated as repository documents. A list publishes the pages that match its names or globs, and
     `false` publishes none. Homepage sources, names starting with `_` or `.`, files that
     `site_root.files` lists, and files another setting reads, such as `skill.file`, are
     never pages.
@@ -322,7 +323,9 @@ def find_pages(config: Config, layout: Layout) -> list[Path]:
     candidates = _candidates(config, layout)
     if isinstance(patterns, list):
         return [path for path in candidates if any(fnmatch.fnmatch(path.name, p) for p in patterns)]
-    suffixes = (".qmd",) if layout.source_dir == layout.package_root else _PAGE_SUFFIXES
+    suffixes = (
+        (".qmd", notebooks.SUFFIX) if layout.source_dir == layout.package_root else _PAGE_SUFFIXES
+    )
     return [path for path in candidates if path.suffix in suffixes]
 
 
@@ -352,7 +355,7 @@ def unmatched_page_patterns(config: Config, layout: Layout) -> list[str]:
 
 def _candidates(config: Config, layout: Layout) -> list[Path]:
     """
-    List the Markdown files beside the configuration that may publish as pages
+    List the Markdown pages and notebooks beside the configuration that may publish
 
     Parameters
     ----------
@@ -364,8 +367,7 @@ def _candidates(config: Config, layout: Layout) -> list[Path]:
     Returns
     -------
     :
-        The `.qmd` and `.md` files, sorted by name, without the files that can never be
-        pages.
+        The candidate pages, sorted by name.
     """
     source_dir = layout.source_dir
     if not source_dir.is_dir():

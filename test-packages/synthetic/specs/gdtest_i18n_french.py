@@ -33,8 +33,12 @@ SPEC = {
         },
     },
     "config": {
-        "site": {
-            "lang": "fr",
+        "quarto": {
+            "format": {
+                "html": {
+                    "lang": "fr",
+                }
+            }
         },
         "announcement": "Bienvenue ! Consultez notre nouveau guide de d\u00e9marrage rapide.",
         "github_url": "https://github.com/test-org/gdtest-i18n-french",

@@ -555,6 +555,12 @@ def preparation_steps(
             listed=False,
         ),
         Step(
+            "Point repository links at page sources",
+            lambda: passes.repository_links(run, config, layout, log),
+            quiet=False,
+            listed=False,
+        ),
+        Step(
             "Share sidebars",
             lambda: passes.shared_sidebars(run, config, layout, log),
             quiet=False,

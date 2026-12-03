@@ -203,8 +203,7 @@ To detect `SECURITY.md` but not generate a page for it, set `show_security: fals
 `great-docs.yml`:
 
 ```yaml
-site:
-  show_security: false
+show_security: false
 ```
 
 ## CODE_OF_CONDUCT.md

@@ -21,7 +21,7 @@ SPEC = {
         },
     },
     "config": {
-        "site": {"theme": "cosmo"},
+        "quarto": {"format": {"html": {"theme": "cosmo"}}},
     },
     "files": {
         "gdtest_theme_cosmo/__init__.py": '''\

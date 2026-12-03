@@ -39,8 +39,8 @@ PREVIEW_DIRECTORY_VARIABLE = "GREAT_DOCS_QUARTO_PROJECT_DIFF_PREVIEW_DIRECTORY"
 _STUB_TEMPLATE = """\
 #!/bin/sh
 # Quarto stand-in written by the great-docs Quarto project diff. `render` and `preview`
-# succeed without output; every other subcommand runs the real Quarto. When ${pages} is
-# set, `render` writes a placeholder `_site/` page for each page that Quarto would render.
+# succeed; every other subcommand runs the real Quarto. When ${pages} is set, `render`
+# writes a placeholder `_site/` page for each page that Quarto would render.
 # When ${served} is set, `preview` writes its working directory, the project it serves, to
 # that file. When ${hold} is set, `preview` runs for that many seconds, as a server would.
 if [ -n "${log}" ]; then
@@ -49,6 +49,7 @@ fi
 case "$1" in
   --version) echo "{version}"; exit 0 ;;
   render)
+    printf 'Output created: _site/index.html\\n' >&2
     if [ -n "${pages}" ]; then
       find . -name '*.qmd' ! -path '*/_*' | while IFS= read -r page; do
         target="_site/${{page#./}}"

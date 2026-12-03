@@ -430,6 +430,30 @@ def test_creation_selects_docs_or_custom_config(
     assert not (tmp_path / "great-docs.yml").exists()
 
 
+@pytest.mark.parametrize(
+    ("selection", "ignore_entry"),
+    [("great-docs.yml", "/great-docs/"), ("docs/great-docs.yml", "/docs/_quarto/")],
+)
+@pytest.mark.parametrize("stdin", ["", "n\n"], ids=["closed", "piped-decline"])
+def test_init_accepts_closed_stdin_or_a_piped_answer(
+    tmp_path: Path, selection: str, ignore_entry: str, stdin: str
+) -> None:
+    config = tmp_path / selection
+
+    result = CliRunner().invoke(
+        cli, ["init", "--project-path", str(tmp_path), "--config", str(config)], input=stdin
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "[Y/n]" not in result.output
+    assert config.is_file()
+    gitignore = tmp_path / ".gitignore"
+    if stdin:
+        assert not gitignore.exists()
+    else:
+        assert ignore_entry in gitignore.read_text().splitlines()
+
+
 def test_creation_refuses_second_conventional_config(tmp_path: Path) -> None:
     (tmp_path / "great-docs.yml").write_text("name: existing\n")
     result = CliRunner().invoke(

@@ -343,8 +343,10 @@ versions:
 freeze: auto
 
 # Internationalization
-site:
-  language: fr
+quarto:
+  format:
+    html:
+      lang: fr
 
 # Custom sections
 sections:

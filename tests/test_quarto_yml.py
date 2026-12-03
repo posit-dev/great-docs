@@ -43,7 +43,7 @@ def test_write_initial_marks_build_directory_as_generated(tmp_path: Path):
     quarto_yml.write_initial(tmp_path)
 
     assert quarto_yml.read(tmp_path) == {
-        "project": {"type": "website"},
+        "project": {"type": "website", "render": list(quarto_yml.RENDER_GLOBS)},
         "format": {"html": {"theme": "flatly"}},
     }
     validate_build_dir(tmp_path)
@@ -425,7 +425,7 @@ def test_apply_places_an_authored_link_as_add_link_does(
     tmp_path: Path, left: list[dict[str, str]], after: str | None, lang: str
 ):
     """Skip an authored link under `recipes/` only when its exact `href` is present"""
-    config = write_config(tmp_path, {"site": {"lang": lang}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": lang}}}})
     link = NavbarLink("Cookbook", "recipes/cookbook.qmd", kind="authored", after=after)
     quarto_config = {"website": {"navbar": {"left": copy.deepcopy(left)}}}
     expected = copy.deepcopy(quarto_config)
@@ -452,7 +452,7 @@ def test_apply_places_the_user_guide_as_the_user_guide_step_does(
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
     (tmp_path / "user_guide").mkdir()
     (tmp_path / "user_guide" / "intro.qmd").write_text("---\ntitle: Intro\n---\n")
-    config = write_config(tmp_path, {"site": {"lang": lang}})
+    config = write_config(tmp_path, {"quarto": {"format": {"html": {"lang": lang}}}})
     docs = GreatDocs(project_path=str(tmp_path))
     guide = discover_user_guide(docs)
     assert guide is not None

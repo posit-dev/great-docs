@@ -69,6 +69,7 @@ def site(
     Render a single-version site with Quarto and show its progress
 
     Retry a transient failure once in one process, including failures from parallel renders.
+    Warn if a successful render produces no pages.
 
     Parameters
     ----------
@@ -159,6 +160,14 @@ def site(
 
     if result.returncode != 0:
         raise StepError("Quarto render failed", detail=result.stderr)
+    # Quarto omits progress for one-page sites and omits the summary when its logs are muted.
+    if (
+        isinstance(result, quarto.RenderResult)
+        and not result.page_timings
+        and not result.reported_output
+        and not any(path.is_file() for path in (layout.build_dir / "_site").rglob("*.html"))
+    ):
+        log.warn("Quarto rendered no pages. Check the project's render inputs.")
     return result, render_stats
 
 

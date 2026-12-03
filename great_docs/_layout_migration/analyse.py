@@ -5,21 +5,24 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from great_docs._build.ownership import is_great_docs_build_dir, recognised_build_dirs
 from great_docs._content import homepage as homepage_source
+from great_docs._content import site_root
 from great_docs._content.naming import section_slug
 from great_docs._project import manifest as _manifest
 from great_docs._project.layout import CONVENTIONAL_DOC_DIRS, Layout
 from great_docs._project.manifest import ManifestError
 from great_docs._project.model import package_name
-from great_docs._website import branding
+from great_docs._website import branding, quarto_defaults
 from great_docs._yaml import YamlMapping, YamlValue
 
 from .content import (
+    QUARTO_HTML_SETTINGS,
     ConfigMapping,
     ConfigPath,
     ContentDirectory,
@@ -33,6 +36,7 @@ from .content import (
 from .model import (
     DuplicateYAMLKey,
     Edit,
+    Link,
     Migration,
     MigrationError,
     Move,
@@ -593,6 +597,9 @@ def _fold_in_static_directories(
             if not any(_overlaps(candidate, path) for path in protected)
             and not any(_overlaps(candidate, path) for path in never_fold_in)
             and not _overlaps(candidate, destination)
+            # A page that moves on its own keeps its directory from moving as a whole,
+            # which would overlap that move.
+            and not any(move.source.is_relative_to(candidate) for move in moves)
         ]
         if not to_fold:
             break
@@ -644,6 +651,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     config_path = layout.config_path
     moves: list[Move] = []
     edits: list[Edit] = []
+    links: list[Link] = []
     fingerprints: dict[Path, str] = {}
     blockers: list[Note] = []
     follow_up: list[Note] = []
@@ -657,6 +665,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             tuple(sorted(fingerprints.items())),
             tuple(dict.fromkeys(blockers)),
             tuple(dict.fromkeys(follow_up)),
+            tuple(links),
         )
 
     def retained(path: Path) -> bool:
@@ -818,10 +827,10 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         blockers.append(Note(str(error), category="Inputs That Could Not Be Inspected"))
         selected = []
     content_directories = _content_directories(config, root)
-    # ("index",) and ("config",) are sentinel tags, not real YAML config paths: neither
-    # names a field in `content._PATH_FIELDS`, so `exact_match`'s two-entry allowlist
-    # below isn't the only thing keeping them out of `pinned_values`/`pinned_fields`.
-    # `rewrite_config` never even considers rewriting a path under either tag. The same
+    # ("index",), ("config",), ("extensions",) and ("site_root",) are sentinel tags, not real
+    # YAML config paths: none names a field in `content._PATH_FIELDS`, so `exact_match`'s two-entry
+    # allowlist below isn't the only thing keeping them out of `pinned_values`/`pinned_fields`.
+    # `rewrite_config` never even considers rewriting a path under these tags. The same
     # is not true of ("custom_pages",), which does name a rewritable field and is kept
     # out of the allowlist deliberately.
     for name in homepage_source.INDEX_NAMES:
@@ -829,6 +838,56 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             selected.append((root / name, ("index",)))
             break
     selected.append((config_path, ("config",)))
+    # The build merges the user's Quarto extensions from `_extensions/` beside the
+    # configuration, so the whole directory moves with it.
+    extensions = root / "_extensions"
+    if extensions.is_dir():
+        selected.append((extensions, ("extensions",)))
+    # Pages and `site_root.files` matches beside the configuration publish at the site
+    # root. The build's own selection decides which those are. Pages move with the
+    # configuration to keep their addresses. Listed files are often repository files
+    # such as `CITATION.cff` that other tools read where they are, so they stay and
+    # get a symlink beside the moved configuration instead (see `_site_root_links`).
+    # A `site_root.files` entry stays as written: it is an address relative to the
+    # configuration, not a path to rebase.
+    site_root_files: list[Path] = []
+    try:
+        build_config = layout.load_config()
+        site_root_files = [
+            absolute_path(root / path)
+            for path in site_root.select_files(build_config, layout).copies
+        ]
+        site_root_sources = [*site_root.find_pages(build_config, layout), *site_root_files]
+    except (OSError, ValueError) as error:
+        blockers.append(
+            Note(
+                f"Cannot inspect the pages and files published at the site root: {error}",
+                category="Inputs That Could Not Be Inspected",
+                path=config_path,
+            )
+        )
+        site_root_sources = []
+    for source in map(absolute_path, site_root_sources):
+        if any(source.is_relative_to(other) for other, _ in selected):
+            continue
+        if source.is_relative_to(destination):
+            blockers.append(
+                Note(
+                    f"A file that site_root.files publishes is inside the destination: "
+                    f"{source}. Its address would change once the configuration moves there.",
+                    category="Documentation Sources to Resolve",
+                    path=source,
+                )
+            )
+            continue
+        if source not in site_root_files:
+            selected.append((source, ("site_root",)))
+    site_root_files = [
+        source
+        for source in site_root_files
+        if not source.is_relative_to(destination)
+        and not any(source.is_relative_to(other) for other, _ in selected)
+    ]
     in_place_sources: dict[Path, ConfigPath] = {}
     pinned_values: dict[ConfigPath, str] = {}
     pinned_fields: set[ConfigPath] = set()
@@ -1042,7 +1101,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     # place absolutely, or because an executable script path (`pre_render`) references
     # them and a directory-level move wouldn't safely update that reference.
     never_fold_in: set[Path] = set()
-    for option, value in config_paths(amended):
+    for option, value in config_paths(amended, root):
         try:
             source = local_path(value, root)
             if source is None:
@@ -1107,7 +1166,9 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             )
 
     for source in [move.source for move in moves] + list(in_place_sources):
-        if not retained(source):
+        # Quarto reads extension files relative to their own directory, which moves whole,
+        # so they are not documentation whose references the move would break.
+        if not retained(source) or source == extensions:
             continue
         _categorize_move_contents(source, config_path, documents, blockers, follow_up)
     for name in (*homepage_source.README_NAMES, *homepage_source.INDEX_NAMES):
@@ -1134,7 +1195,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             protected,
             content_directories,
             config_referenced,
-            never_fold_in,
+            # A listed site root file stays where it is, so its directory stays too.
+            never_fold_in | set(site_root_files),
             retained,
             generated,
             blockers,
@@ -1511,31 +1573,59 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                     category="Configuration Paths and URLs to Resolve",
                 )
             )
-    site = config.get("site")
-    if isinstance(site, dict):
-        for name, value in site.items():
+    for prefix in QUARTO_HTML_SETTINGS:
+        settings = YamlMapping(config)
+        for key in prefix:
+            settings = settings.mapping(key)
+        for name, value in settings.data.items():
             if (
                 name != "css"
+                and name not in quarto_defaults.PATH_KEYS
                 and isinstance(value, str)
                 and re.search(r"[/\\]|\.(?:html|qmd|css|js|png|svg)$", value)
                 and local_path(value, root) is not None
             ):
                 follow_up.append(
                     Note(
-                        f"Review unsupported Quarto path option site.{name}: {value}",
+                        f"Review unsupported Quarto path option {'.'.join(prefix)}.{name}: {value}",
                         category="Configuration Paths and URLs to Resolve",
                     )
                 )
+        # A value that looks like a path but names no file beside the configuration
+        # is left as written by both the migration and the build, so it may have
+        # been written for the old build directory.
+        for path, value in quarto_defaults.file_settings(settings.data):
+            if (
+                (re.search(r"[/\\]", value) or Path(value).suffix)
+                and local_path(value, root) is not None
+                and not Path(value).is_absolute()
+                and quarto_defaults.named_file(value, root) is None
+            ):
+                option = ".".join(map(str, (*prefix, *path)))
+                follow_up.append(
+                    Note(
+                        f"Review Quarto path option {option}: {value} names no file "
+                        "relative to the configuration and is left as written",
+                        category="Configuration Paths and URLs to Resolve",
+                    )
+                )
+    links.extend(
+        _site_root_links(root, destination, site_root_files, tuple(moves), retained, follow_up)
+    )
     targets = [move.destination for move in moves]
     targets.extend(edit.path for edit in edits if edit.before is None)
+    targets.extend(link.path for link in links)
     for target in targets:
         try:
             check_symlinks(target)
             if target.exists() or target.is_symlink():
                 source = next((move.source for move in moves if move.destination == target), None)
+                linked = next((link.target for link in links if link.path == target), None)
                 detail = (
                     f" Proposed source: {source}. Compare both files before reconciling content."
                     if source is not None
+                    else f" Proposed symlink to: {linked}. Remove one of the two files."
+                    if linked is not None
                     else " Compare the existing file with the proposed new file before reconciling content."
                 )
                 blockers.append(
@@ -1557,6 +1647,80 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         except (OSError, MigrationError) as error:
             blockers.append(Note(str(error), category="Destination Paths to Resolve", path=target))
     return result()
+
+
+def _site_root_links(
+    root: Path,
+    destination: Path,
+    files: list[Path],
+    moves: tuple[Move, ...],
+    retained: Callable[[Path], bool],
+    follow_up: list[Note],
+) -> list[Link]:
+    """
+    Link the files that `site_root.files` publishes from beside the moved configuration
+
+    A listed file is often one that other tools read where it is, such as `CITATION.cff`
+    or `LICENSE`, so it neither moves nor is copied, which would leave two copies to keep
+    in step. A relative symlink at the same path beside the moved configuration keeps the
+    entry naming a file there, and the build publishes the file it points to. A file
+    inside a directory the migration moves travels with that directory instead.
+
+    Parameters
+    ----------
+    root
+        The package root, which holds the configuration before the migration.
+    destination
+        The directory the configuration moves into.
+    files
+        The listed files that stay beside the package root, as absolute paths.
+    moves
+        The migration's moves.
+    retained
+        Fingerprints a path for the reviewed inventory, reporting whether it could.
+    follow_up
+        Notes for the user, extended with each file that cannot be linked.
+
+    Returns
+    -------
+    :
+        One symlink for each listed file that stays where it is. Where symlinks cannot
+        be created, none: each file is then reported instead.
+    """
+    staying = [path for path in files if moved_path(path, moves) == path and retained(path)]
+    if not staying:
+        return []
+    if not _symlinks_supported():
+        follow_up.extend(
+            Note(
+                f"Link or copy {path.relative_to(root)} beside the moved configuration to keep "
+                f"publishing it; this system cannot create symlinks, so it stays at {path}",
+                category="Site Root Files to Link",
+                path=path,
+            )
+            for path in staying
+        )
+        return []
+    return [Link(destination / path.relative_to(root), path) for path in staying]
+
+
+def _symlinks_supported() -> bool:
+    """
+    Check whether this process can create symlinks
+
+    Windows allows them only with a privilege or developer mode.
+
+    Returns
+    -------
+    :
+        Whether a test symlink could be created in a temporary directory.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        try:
+            os.symlink("target", Path(directory) / "probe")
+        except (OSError, NotImplementedError):
+            return False
+    return True
 
 
 def select_destination(layout: Layout) -> Path:

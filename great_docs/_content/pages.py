@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from . import site_root
+from . import notebooks, site_root
 from .naming import published_path, section_slug
 
 if TYPE_CHECKING:
@@ -97,6 +98,9 @@ class PageRoot:
     strip_prefix: bool
     """Whether published paths drop the numeric ordering prefix of every component"""
 
+    prefer_markdown_index: bool = False
+    """Whether a Markdown index takes the published address of a notebook index"""
+
 
 @dataclass(frozen=True)
 class PageMap:
@@ -114,15 +118,25 @@ class PageMap:
     site_root: Mapping[Path, Path]
     """The destination of each page beside the configuration, by its resolved source"""
 
+    navbar: Mapping[Path, Path]
+    """Nested pages published at their source paths because a navbar entry links to them"""
+
     @classmethod
     def make(
-        cls, config: Config, layout: Layout, guide: UserGuide | None, homepage: Iterable[Path]
+        cls,
+        config: Config,
+        layout: Layout,
+        guide: UserGuide | None,
+        homepage: Iterable[Path],
+        *,
+        homepage_name: str = "index.qmd",
+        navbar_sources: Iterable[Path] = (),
     ) -> PageMap:
         """
         Map a project's pages to their published paths
 
-        The map covers the user guide, sections, custom pages and the pages beside the
-        configuration that publish at the site root.
+        The map covers the user guide, sections, custom pages, pages beside the
+        configuration and nested pages named by navbar links.
 
         Parameters
         ----------
@@ -134,6 +148,10 @@ class PageMap:
             The user guide, or `None` when the project has no guide pages.
         homepage
             The sources that publish as the homepage.
+        homepage_name
+            The file name of the published homepage.
+        navbar_sources
+            Existing nested pages named in navbar links.
 
         Returns
         -------
@@ -162,6 +180,7 @@ class PageMap:
                         (layout.source_dir / str(section["dir"])).resolve(),
                         destination,
                         section.get("type") != "blog",
+                        prefer_markdown_index=True,
                     )
                 )
         for page in config.custom_pages:
@@ -171,13 +190,29 @@ class PageMap:
                 # Publishing the custom pages reports the escaping output as the build's failure
                 continue
             roots.append(PageRoot((layout.source_dir / page["dir"]).resolve(), destination, False))
+        source_dir = layout.source_dir.resolve()
+        navbar_paths = {
+            source: source.relative_to(source_dir)
+            for source in navbar_sources
+            if not any(source.is_relative_to(root.source) for root in roots)
+        }
+        raw_paths: set[str] = (
+            set(site_root.select_files(config, layout).copies)
+            if navbar_paths and config.site_root_files
+            else set()
+        )
         return cls(
-            layout.build_dir / "index.qmd",
+            layout.build_dir / homepage_name,
             frozenset(source.resolve() for source in homepage),
             tuple(roots),
             {
                 page.resolve(): layout.build_dir / page.name
                 for page in site_root.find_pages(config, layout)
+            },
+            {
+                source: layout.build_dir / relative
+                for source, relative in navbar_paths.items()
+                if relative.as_posix() not in raw_paths
             },
         )
 
@@ -197,10 +232,49 @@ class PageMap:
         """
         if source in self.homepage_sources:
             return self.homepage
+        markdown_index = notebooks.markdown_index(source)
+        if markdown_index is not None and markdown_index.resolve() in self.homepage_sources:
+            return self.homepage
         if source in self.site_root:
             return self.site_root[source]
         for root in self.roots:
             if source.is_relative_to(root.source):
-                relative = source.relative_to(root.source)
+                canonical = markdown_index if root.prefer_markdown_index else None
+                relative = (canonical or source).relative_to(root.source)
                 return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
-        return None
+        return self.navbar.get(source)
+
+    def sources(self) -> dict[Path, Path]:
+        """
+        Find the authored source of each published file
+
+        Files and directories whose names start with `_` or `.` are left out, as Quarto
+        renders none of them.
+
+        Returns
+        -------
+        :
+            The resolved source of each file, by its destination in the build tree. When
+            several sources publish to one destination, a homepage source wins, then a page
+            beside the configuration, then the first in path order.
+        """
+        candidates = [*sorted(self.homepage_sources), *self.site_root]
+        for root in self.roots:
+            for directory, subdirectories, files in os.walk(root.source):
+                subdirectories[:] = sorted(
+                    d for d in subdirectories if not d.startswith(("_", "."))
+                )
+                candidates.extend(
+                    Path(directory, name)
+                    for name in sorted(files)
+                    if not name.startswith(("_", "."))
+                )
+        candidates.extend(self.navbar)
+        found: dict[Path, Path] = {}
+        for source in candidates:
+            destination = self.destination(source)
+            if destination is not None and (
+                source.name != notebooks.INDEX or destination.suffix == notebooks.SUFFIX
+            ):
+                _ = found.setdefault(destination, source)
+        return found

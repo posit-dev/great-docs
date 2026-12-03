@@ -94,6 +94,12 @@ You can reference an object by a short name, writing `` [](`Cache`) `` rather th
 neither claims it: the reference renders unlinked rather than pointing at whichever object came
 first. Qualify the reference to fix it.
 
+A name your package re-exports from a submodule outranks the other claims on it. If
+`mypkg/__init__.py` imports `findinds` from `mypkg.maths`, then `` [](`findinds`) `` links to that
+function even when a method `Frame.findinds` also claims the name, and the method stays reachable
+as `` [](`Frame.findinds`) ``. A function defined in `mypkg/__init__.py` itself gets no such
+precedence: it ties with a method of the same name.
+
 The build reports how many ambiguous names it drops, and `great-docs lint` reports each reference
 and code span that hits one, so you do not have to find them by reading the built pages.
 
@@ -432,7 +438,7 @@ csl: nature.csl
 ### Localized headings
 
 If your site sets a [language](internationalization.qmd), the auto-generated references heading is
-localized automatically. So a French site (`site.lang: fr`) renders **Les références**, with the
+localized automatically. So a French site (`quarto.format.html.lang: fr`) renders **Les références**, with the
 entries themselves formatted for that language too.
 
 ::: {.callout-note}

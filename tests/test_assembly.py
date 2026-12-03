@@ -123,7 +123,11 @@ def test_reference_navbar_opens_the_first_available_index(
     lang: str,
     label: str,
 ) -> None:
-    settings = f"site:\n  lang: {lang}\nref_section_order: [" + ", ".join(order) + "]\n"
+    settings = (
+        f"quarto:\n  format:\n    html:\n      lang: {lang}\nref_section_order: ["
+        + ", ".join(order)
+        + "]\n"
+    )
     quarto_config = _assemble(tmp_path, settings, references=references)
 
     links = quarto_config["website"]["navbar"]["left"]

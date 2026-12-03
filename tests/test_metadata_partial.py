@@ -191,7 +191,8 @@ def _write_partial(tmp_path: Path, yaml: str) -> tuple[GreatDocs, dict]:
 def test_partial_carries_translations_without_seo(tmp_path: Path):
     """Include translations when SEO is disabled"""
     docs, config = _write_partial(
-        tmp_path, "site:\n  lang: fr\nseo:\n  enabled: false\nsocial_cards: false\n"
+        tmp_path,
+        "quarto:\n  format:\n    html:\n      lang: fr\nseo:\n  enabled: false\nsocial_cards: false\n",
     )
 
     partial = (docs.layout.build_dir / "metadata.html").read_text(encoding="utf-8")
@@ -218,7 +219,8 @@ def test_bundled_partial_registered_without_options(tmp_path: Path) -> None:
 def test_partial_carries_title_and_translations(tmp_path: Path):
     """Combine the title template with the translation bundle"""
     docs, _ = _write_partial(
-        tmp_path, "site:\n  lang: fr\nseo:\n  title_template: '{site_name} - {page_title}'\n"
+        tmp_path,
+        "quarto:\n  format:\n    html:\n      lang: fr\nseo:\n  title_template: '{site_name} - {page_title}'\n",
     )
 
     partial = (docs.layout.build_dir / "metadata.html").read_text(encoding="utf-8")

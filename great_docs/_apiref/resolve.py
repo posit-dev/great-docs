@@ -13,6 +13,7 @@ import logging
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from textwrap import indent
 from typing import TYPE_CHECKING, Any, Callable, cast
@@ -78,6 +79,48 @@ _GetObject = Callable[..., gf.Object | gf.Alias]
 
 class ObjectNotFoundError(Exception):
     """A configured object path that the loaded package does not contain"""
+
+
+# What importing a member can raise: errors from the project's code or its dependencies,
+# a missing runtime attribute, and a lookup that the loaded package cannot satisfy. An
+# extension's errors are not among them, so a failing extension still stops the build.
+_MEMBER_IMPORT_ERRORS = (
+    ImportError,
+    SyntaxError,
+    AttributeError,
+    RuntimeError,
+    OSError,
+    gf.GriffeError,
+    ObjectNotFoundError,
+)
+
+
+@dataclass(frozen=True)
+class StaticFallback:
+    """A member documented from static analysis because importing it failed"""
+
+    path: str
+    """The member's lookup path, such as `package.module:Class.member`"""
+
+    reason: str
+    """The error that importing the member raised"""
+
+
+@dataclass(frozen=True)
+class _SelectedMember:
+    """A member chosen for documentation, with the node to document it from"""
+
+    name: str
+    """The member's name within its parent"""
+
+    static_node: gf.Object | gf.Alias | None = None
+    """
+    The node that static analysis models for the member, or `None` to look the member up
+    by its path
+    """
+
+    import_error: Exception | None = None
+    """The error that importing the member raised, or `None` when it was not imported"""
 
 
 def _is_external_alias(obj: gf.Alias | gf.Object, mod: gf.Module) -> bool:
@@ -270,9 +313,10 @@ class Resolver:
 
     Each configured object is loaded, prepared and rebuilt as a documentation node with
     its selected members. Objects nested under a section or member inherit its package
-    and options. A reference passes in its extension; without one, the resolver prepares
-    objects with a new extension that holds only the settings and the handlers registered
-    through `great_docs.hooks`.
+    and options. In dynamic mode, a selected member that cannot be imported is documented,
+    with its own members, from static analysis. A reference passes in its extension;
+    without one, the resolver prepares objects with a new extension that holds only the
+    settings and the handlers registered through `great_docs.hooks`.
     """
 
     def __init__(
@@ -336,6 +380,10 @@ class Resolver:
         self.max_members_on_same_page = (
             settings.max_members_on_same_page if settings is not None else 5
         )
+        self.static_fallbacks: list[StaticFallback] = []
+        """The documented members that fell back to static analysis, in resolution order"""
+        self.failed_import: str | None = None
+        """The lookup path of the object whose failed import stopped resolution, if any"""
 
     def prepare(self, obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias | None:
         """
@@ -520,7 +568,9 @@ class Resolver:
         """
         return Text(kind=el.kind, contents=el.contents)
 
-    def _resolve_object(self, el: SpecObject) -> Doc | None:
+    def _resolve_object(
+        self, el: SpecObject, static_node: gf.Object | gf.Alias | None = None
+    ) -> Doc | None:
         """
         Resolve a `SpecObject` to a concrete `Doc`, or skip it
 
@@ -528,6 +578,9 @@ class Resolver:
         ----------
         el
             The configured object.
+        static_node
+            The node to document the object and its members from with static analysis,
+            or `None` to look the object up by its path.
 
         Returns
         -------
@@ -537,7 +590,7 @@ class Resolver:
         # A member `SpecObject` carries its parent's path as `package`; adopt it
         # so the member's full path is computed relative to the parent.
         with self._scoped(package=el.package):
-            return self._resolve_documented_object(el)
+            return self._resolve_documented_object(el, static_node)
 
     def entry_object(self, section: SpecSection, el: SpecObject) -> gf.Object | gf.Alias:
         """
@@ -593,7 +646,9 @@ class Resolver:
         dynamic = el.dynamic if el.dynamic is not None else self.dynamic
         return path, el, dynamic
 
-    def _resolve_documented_object(self, el: SpecObject) -> Doc | None:
+    def _resolve_documented_object(
+        self, el: SpecObject, static_node: gf.Object | gf.Alias | None = None
+    ) -> Doc | None:
         """
         Locate the subject object in griffe and rebuild it with its resolved members
 
@@ -601,6 +656,9 @@ class Resolver:
         ----------
         el
             The configured object, before it inherits the enclosing section's options.
+        static_node
+            The node to document the object and its members from with static analysis,
+            or `None` to look the object up by its path.
 
         Returns
         -------
@@ -618,10 +676,22 @@ class Resolver:
         _log.info(f"Getting object for {path}")
 
         # The subject object being documented (the class/module/function itself).
-        obj = self.prepare(self.get_object_or_raise(path, dynamic=dynamic))
+        if static_node is None:
+            try:
+                loaded = self.get_object_or_raise(path, dynamic=dynamic)
+            except _MEMBER_IMPORT_ERRORS:
+                if dynamic:
+                    self.failed_import = path
+                raise
+            obj = self.prepare(loaded)
+        else:
+            obj = self.prepare(static_node)
+            dynamic = False
         if obj is None:
             return None
-        children, fields = self._resolve_members(el, obj, path=path, dynamic=dynamic)
+        children, fields = self._resolve_members(
+            el, obj, path=path, dynamic=dynamic, from_static_nodes=static_node is not None
+        )
 
         return Doc.from_griffe(
             el.name,
@@ -638,9 +708,12 @@ class Resolver:
         *,
         path: str,
         dynamic: bool,
+        from_static_nodes: bool,
     ) -> tuple[list[object], list[DocAttribute]]:
         """
         Resolve selected members on their parent page or separate pages
+
+        Record each kept member that falls back to static analysis in `static_fallbacks`.
 
         Parameters
         ----------
@@ -652,6 +725,9 @@ class Resolver:
             The parent's lookup path.
         dynamic
             Whether to load each member by importing it.
+        from_static_nodes
+            Whether to document each member from the parent's static node for it rather
+            than look it up by its path.
 
         Returns
         -------
@@ -667,13 +743,16 @@ class Resolver:
         member_defaults = SpecOptions(dynamic=dynamic, package=path, members_on_same_page=True)
 
         children: list[Doc] = []
-        for entry in self._fetch_members(el, obj, path=path, dynamic=dynamic):
+        members = self._fetch_members(
+            el, obj, path=path, dynamic=dynamic, from_static_nodes=from_static_nodes
+        )
+        for member in members:
             member_spec = (
-                SpecObject(name=entry)
+                SpecObject(name=member.name)
                 .with_defaults(el.member_options)
                 .with_defaults(member_defaults)
             )
-            member_doc = self._resolve_object(member_spec)
+            member_doc = self._resolve_object(member_spec, member.static_node)
             if member_doc is None:
                 continue
             # A doc resolved from griffe always carries its object.
@@ -682,6 +761,10 @@ class Resolver:
             if member_obj.kind.value == "module":
                 continue
 
+            if member.import_error is not None:
+                self.static_fallbacks.append(
+                    StaticFallback(_join_path(path, member.name), str(member.import_error))
+                )
             children.append(member_doc)
 
         children, fields = DataclassFields.make(obj).separate(children)
@@ -704,14 +787,16 @@ class Resolver:
         *,
         path: str,
         dynamic: bool,
-    ) -> list[str]:
+        from_static_nodes: bool,
+    ) -> list[_SelectedMember]:
         """
-        Select the names of the members to document
+        Select the members to document
 
         Use an explicit member list as it is. Otherwise filter candidates by name and
         origin, then load and prepare the rest, importing each one in dynamic mode before
         the object and docstring hooks run. Filters that read documentation see the
-        prepared members.
+        prepared members. A member that fails to import keeps the node that static
+        analysis models for it.
 
         Parameters
         ----------
@@ -723,14 +808,18 @@ class Resolver:
             The parent's lookup path, which prefixes each dynamic member lookup.
         dynamic
             Whether to load each candidate by importing it.
+        from_static_nodes
+            Whether every member keeps the node that static analysis models for it.
 
         Returns
         -------
         :
-            The selected member names in the entry's member order.
+            The selected members in the entry's member order.
         """
         if el.members is not None:
-            return el.members
+            if not from_static_nodes:
+                return [_SelectedMember(name) for name in el.members]
+            return [_SelectedMember(name, obj.all_members.get(name)) for name in el.members]
 
         candidates: dict[str, gf.Object | gf.Alias] = (
             dict(obj.all_members) if el.include_inherited else dict(obj.members)
@@ -763,9 +852,19 @@ class Resolver:
         # Filtering by name and origin first keeps the dropped imports and private names
         # from being loaded or passed to hooks.
         prepared_candidates: dict[str, gf.Object | gf.Alias] = {}
+        static_nodes: dict[str, gf.Object | gf.Alias] = {}
+        import_errors: dict[str, Exception] = {}
         for name, member in candidates.items():
-            if dynamic:
-                member = self.get_object_or_raise(_join_path(path, name), dynamic=True)
+            if from_static_nodes:
+                static_nodes[name] = member
+            elif dynamic:
+                try:
+                    member = self.get_object_or_raise(_join_path(path, name), dynamic=True)
+                except _MEMBER_IMPORT_ERRORS as error:
+                    # Looking the member up again by its path would fail the same way, so
+                    # it carries the node that it falls back to.
+                    static_nodes[name] = member
+                    import_errors[name] = error
             prepared = self.prepare(member)
             if prepared is not None:
                 prepared_candidates[name] = prepared
@@ -799,11 +898,14 @@ class Resolver:
             candidates = {k: v for k, v in candidates.items() if k not in el.exclude}
 
         if el.member_order == "alphabetical":
-            return sorted(candidates)
+            names = sorted(candidates)
         elif el.member_order == "source":
-            return list(candidates)
+            names = list(candidates)
         else:
             raise ValueError(f"Unsupported value of member_order: {el.member_order}")
+        return [
+            _SelectedMember(name, static_nodes.get(name), import_errors.get(name)) for name in names
+        ]
 
     def autogenerate_sections(self, package: str | None) -> list[SpecSection]:
         """

@@ -32,6 +32,22 @@ def test_includes_each_shortcode_in_a_page(tmp_path: Path, layout: Layout):
     assert result == "```python\nalpha\n```\n\n```yaml\nkey: value\n```\n"
 
 
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [("```{python}", "```"), ("~~~~python", "~~~~"), ("````python", "````")],
+)
+def test_leaves_code_block_includes_for_quarto(
+    tmp_path: Path, layout: Layout, opening: str, closing: str
+) -> None:
+    (tmp_path / "demo.py").write_text("print(42)\n")
+    include = "{{< include demo.py >}}"
+    cell = f"{opening}\r\n{include}\r\n{closing}\r\n\r\n"
+
+    result = code_includes.expand(f"{cell}{include}\r\n", tmp_path, layout)
+
+    assert result == f"{cell}```python\nprint(42)\n```\r\n"
+
+
 def test_lang_overrides_the_language_of_the_suffix(tmp_path: Path, layout: Layout):
     (tmp_path / "script.py").write_text("x = 1\n")
 

@@ -9,13 +9,17 @@ the latest version's results at its root and historical results in a subdirector
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from .._content.naming import strip_numeric_prefix
 from .._subprocess import TEXT_MODE_KWARGS
+from .._website import page_metadata
+from .._yaml import split_front_matter
 from . import quarto
 from .ownership import recognised_build_dirs, validate_tree_symlinks
 from .steps import count_listed, run_steps
@@ -24,14 +28,135 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from .._project.layout import Layout
+    from .._website.seo.structured_data import StructuredData
     from ..config import Config
     from .log import BuildLog
     from .steps import Step
 
-__all__ = ["find_page", "merge", "prepare", "render_page", "save"]
+__all__ = ["find_page", "merge", "prepare", "render_page", "save", "write_page_metadata"]
 
-# Keep this directory name in sync with the restore script copied into Quarto projects.
+# Keep these names in sync with the restore script copied into Quarto projects.
 _VERSIONS_DIR = "_versions"
+_OPTIONS = "_gd_options.json"
+_PRESENTATION_KEYS = {"author", "body-classes", "bread-crumbs", "date", "date-modified"}
+
+
+class _PageInput(TypedDict):
+    """Hashes and source front matter before and after adding page metadata"""
+
+    prepared: str
+    rendered: str
+    authored: str | None
+    prepared_yaml: str
+    rendered_yaml: str
+
+
+def _quarto_hash(source: str) -> str:
+    """Hash UTF-8 source with LF line endings, as Quarto does"""
+    return hashlib.md5(source.replace("\r\n", "\n").encode(), usedforsecurity=False).hexdigest()
+
+
+def _authored_hash(path: Path, page: page_metadata.Page) -> str | None:
+    """Find the hash of an authored file with the same body and execution settings"""
+    if not path.is_file():
+        return None
+    authored = path.read_bytes().decode("utf-8")
+    metadata, body = split_front_matter(authored.replace("\r\n", "\n"))
+    if body != page.body:
+        return None
+    original = {k: v for k, v in metadata.data.items() if k not in _PRESENTATION_KEYS}
+    prepared = {k: v for k, v in page.front_matter.data.items() if k not in _PRESENTATION_KEYS}
+    return _quarto_hash(authored) if original == prepared else None
+
+
+def write_page_metadata(
+    project_dir: Path,
+    quarto_config: dict[str, Any],
+    config: Config,
+    default: str | None,
+    structured_data: StructuredData | None,
+    *,
+    authored_dir: Path | None = None,
+) -> None:
+    """
+    Write page metadata and record the source hashes used to reuse frozen results
+
+    Keep the hash from before adding metadata as the cache identity, so changes to
+    generated descriptions and social cards do not execute the page again.
+
+    Parameters
+    ----------
+    project_dir
+        The Quarto project to render.
+    quarto_config
+        Its Quarto configuration.
+    config
+        The Great Docs configuration.
+    default
+        The default description for pages with none of their own.
+    structured_data
+        The JSON-LD to add to eligible pages.
+    authored_dir
+        Documentation sources beside a native Quarto cache, when available.
+    """
+    inputs: dict[str, _PageInput] = {}
+
+    def record(page: page_metadata.Page, content: str) -> None:
+        relative = page.path.relative_to(project_dir)
+        stem = relative.with_suffix("")
+        authored = None
+        if authored_dir and (authored_dir / "_freeze" / stem / "execute-results").is_dir():
+            authored = _authored_hash(authored_dir / relative, page)
+        if content == page.content and authored is None:
+            return
+        prepared = _quarto_hash(page.content)
+        inputs[stem.as_posix()] = {
+            "prepared": prepared,
+            "rendered": _quarto_hash(content),
+            "authored": authored,
+            "prepared_yaml": page.content.removesuffix(page.body),
+            "rendered_yaml": content.removesuffix(page.body),
+        }
+
+    _ = page_metadata.write_to_pages(
+        project_dir, quarto_config, config, default, structured_data, record=record
+    )
+    if inputs:
+        options_path = project_dir / _OPTIONS
+        options = _restore_options(project_dir)
+        options["freeze_inputs"] = inputs
+        _ = options_path.write_text(json.dumps(options), encoding="utf-8")
+
+
+def _restore_options(project_dir: Path) -> dict[str, Any]:
+    """Read the options for restoring this build's freeze cache"""
+    path = project_dir / _OPTIONS
+    if not path.is_file():
+        return {}
+    return cast("dict[str, Any]", json.loads(path.read_text(encoding="utf-8")))
+
+
+def _persist_result(source: Path, target: Path, page: _PageInput) -> bool:
+    """Persist a matching result with its stable hash and authored front matter"""
+    try:
+        decoded: object = json.loads(source.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(decoded, dict):
+        return False
+    result = cast("dict[str, Any]", decoded)
+    if result.get("hash") != page["rendered"]:
+        return False
+    result["hash"] = page["prepared"]
+    execution: object = result.get("result")
+    front_matter = page["rendered_yaml"]
+    if front_matter and isinstance(execution, dict):
+        output = cast("dict[str, Any]", execution)
+        markdown: object = output.get("markdown")
+        if isinstance(markdown, str) and markdown.startswith(front_matter):
+            output["markdown"] = page["prepared_yaml"] + markdown[len(front_matter) :]
+    _ = target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
 
 
 def prepare(steps: Iterable[Step], log: BuildLog, build_dir: Path) -> None:
@@ -141,13 +266,22 @@ def merge(source: Path, destination: Path) -> int:
     :
         The number of files copied.
     """
+    inputs = cast("dict[str, _PageInput]", _restore_options(source.parent).get("freeze_inputs", {}))
     copied = 0
     for item in source.rglob("*"):
         if not item.is_file():
             continue
-        target = destination / item.relative_to(source)
+        relative = item.relative_to(source)
+        target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        _ = shutil.copy2(item, target)
+        page = inputs.get(relative.parent.parent.as_posix())
+        if (
+            page is None
+            or relative.parent.name != "execute-results"
+            or item.suffix != ".json"
+            or not _persist_result(item, target, page)
+        ):
+            _ = shutil.copy2(item, target)
         if target.suffix == ".js":
             data = target.read_bytes()
             if data and not data.endswith(b"\n"):

@@ -358,9 +358,11 @@ Docs discovers. Items that appear in the scan output but not in the reference ma
 
 ### Dynamic Introspection Failures
 
-If Great Docs reports an error during dynamic introspection, it will automatically retry with static
-analysis. If you see this retry message frequently, you can set `dynamic: false` in `docs/great-docs.yml`
-to skip the dynamic pass entirely. See [Configuration](configuration.qmd) for details.
+When a member cannot be imported, Great Docs documents that member from static analysis and warns,
+naming it. Any other failure during dynamic introspection makes Great Docs retry the whole API
+reference with static analysis. If you see this retry message frequently, you can set
+`dynamic: false` in `docs/great-docs.yml` to skip the dynamic pass entirely. See
+[Configuration](configuration.qmd) for details.
 
 ### Stale Output
 

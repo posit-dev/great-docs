@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from great_docs._content import metadata
+from great_docs._content.shortcodes import Shortcodes
 from great_docs._content.metadata import (
     FirstParagraph,
     as_metadata,
@@ -197,3 +198,91 @@ def test_add_to_raw_page():
 
     described = page.replace("</head>", '<meta name="description" content="x"></head>')
     assert add_to_raw_page(described, "Default") == described
+
+
+# ---------------------------------------------------------------------------
+# Shortcodes in the opening paragraph
+# ---------------------------------------------------------------------------
+
+TAIL = "is what this page documents."
+
+
+@pytest.fixture
+def shortcodes(tmp_path: Path) -> Shortcodes:
+    (tmp_path / "_variables.yml").write_text(
+        "version: 1.10\nrelease:\n  name: Ruby\nplatforms: [Linux]\nstable: true\n"
+    )
+    quarto_config = {
+        "project": {"type": "website"},
+        "website": {"title": "Site"},
+        "format": {"html": {"lang": "fr"}},
+        "audience": "everyone",
+        "title": "Site title",
+    }
+    front_matter = YamlMapping({"title": "Install", "product": {"name": "Widget"}})
+    return Shortcodes.make(tmp_path, quarto_config).for_page(front_matter)
+
+
+@pytest.mark.parametrize(
+    ("paragraph", "expected"),
+    [
+        ("Version {{< var version >}} " + TAIL, "Version 1.1 " + TAIL),
+        ("The {{< var release.name >}} release " + TAIL, "The Ruby release " + TAIL),
+        ("{{< var platforms >}}, {{< var stable >}} " + TAIL, "Linux, true " + TAIL),
+        ("Code `{{< var version >}}` " + TAIL, "Code 1.1 " + TAIL),
+        (
+            '{{< meta "title" >}} for {{< meta product.name >}} ' + TAIL,
+            "Install for Widget " + TAIL,
+        ),
+        ("{{< meta lang >}} for {{< meta audience >}} " + TAIL, "fr for everyone " + TAIL),
+        ("Press {{< kbd Ctrl-C >}} or {{< var missing >}}, then " + TAIL, "Press or, then " + TAIL),
+        ("Not {{< meta website.title >}} or {{< meta project.type >}}. " + TAIL, "Not or. " + TAIL),
+        ("Write {{{< var version >}}} " + TAIL, "Write {{< var version >}} " + TAIL),
+        ("Write {{</* var version */>}} " + TAIL, "Write {{< var version >}} " + TAIL),
+    ],
+)
+def test_first_paragraph_shows_what_quarto_renders_for_shortcodes(
+    shortcodes: Shortcodes, paragraph: str, expected: str
+):
+    assert first_paragraph(f"{paragraph}\n", shortcodes=shortcodes).text == expected
+
+
+def test_first_paragraph_drops_shortcodes_without_values():
+    assert first_paragraph("Version {{< var version >}}. " + TAIL).text == "Version. " + TAIL
+
+
+def test_a_line_holding_only_a_variable_opens_a_paragraph(shortcodes: Shortcodes):
+    body = "{{< var release.name >}}\n" + TAIL + "\n"
+    assert first_paragraph(body, shortcodes=shortcodes).text == "Ruby " + TAIL
+    assert first_paragraph("{{< include _intro.qmd >}}\n" + TAIL, shortcodes=shortcodes) == (
+        FirstParagraph(fallback="starts with a shortcode")
+    )
+
+
+def test_page_description_resolves_shortcodes(shortcodes: Shortcodes):
+    body = "Version {{< var version >}} " + TAIL + "\n"
+    assert page_description(YamlMapping(), body, None, shortcodes=shortcodes) == (
+        "Version 1.1 " + TAIL
+    )
+
+
+def test_page_description_keeps_an_escaped_shortcode_literal(shortcodes: Shortcodes):
+    # Quarto runs shortcodes in `description-meta`, so a literal one stays escaped
+    body = "Write {{{< var my_version >}}} " + TAIL + "\n"
+    assert page_description(YamlMapping(), body, None, shortcodes=shortcodes) == (
+        "Write {{{< var my_version >}}} " + TAIL
+    )
+
+
+def test_page_description_leaves_an_authored_description(shortcodes: Shortcodes):
+    front_matter = YamlMapping({"description": "Version {{< var version >}}"})
+    body = "Version {{< var version >}} " + TAIL + "\n"
+    assert page_description(front_matter, body, "Site default", shortcodes=shortcodes) is None
+
+
+def test_shortcodes_ignore_an_invalid_variables_file(tmp_path: Path):
+    (tmp_path / "_variables.yml").write_text("version: [\n")
+    shortcodes = Shortcodes.make(tmp_path, {})
+    assert first_paragraph("Version {{< var version >}} " + TAIL, shortcodes=shortcodes).text == (
+        "Version " + TAIL
+    )

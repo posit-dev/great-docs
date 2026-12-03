@@ -24,7 +24,7 @@ from .._project.layout import Layout
 from .._reference.exports import Exports
 from .._source_refs import fenced_lines
 from .._yaml import YamlMapping, YamlValue, split_front_matter
-from ..config import _PARSERS
+from ..config import _PARSERS, LEGACY_SITE_KEYS
 
 if TYPE_CHECKING:
     from .._apiref.inventory import InventoryItem
@@ -52,6 +52,8 @@ class LintResult:
     issues: list[LintIssue] = field(default_factory=list)
     package_name: str = ""
     exports_count: int = 0
+    fixed: list[LintIssue] | None = None
+    """Findings rewritten by `--fix`, each saying what changed; `None` when fixing was not asked for"""
 
     @property
     def errors(self) -> list[LintIssue]:
@@ -74,7 +76,7 @@ class LintResult:
         return "pass"
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "status": self.status,
             "package": self.package_name,
             "exports_checked": self.exports_count,
@@ -85,6 +87,9 @@ class LintResult:
             },
             "issues": [i.to_dict() for i in self.issues],
         }
+        if self.fixed is not None:
+            result["fixed"] = [i.to_dict() for i in self.fixed]
+        return result
 
 
 def run_lint(
@@ -93,6 +98,7 @@ def run_lint(
     quiet: bool = False,
     *,
     config_path: str | None = None,
+    fix: bool = False,
 ) -> LintResult:
     """
     Run documentation lint checks on a package
@@ -109,11 +115,14 @@ def run_lint(
         If True, suppress discovery/introspection print output.
     config_path
         Configuration file, resolved from the current working directory.
+    fix
+        Whether to rewrite the findings that have a safe rewrite before checking. Only
+        the `config` check has any, the deprecated key spellings in `great-docs.yml`.
 
     Returns
     -------
     :
-        Aggregated lint results.
+        Aggregated lint results. The issues are those that remain after fixing.
     """
     result = LintResult()
     all_checks = {
@@ -145,13 +154,17 @@ def run_lint(
     # Discovery and introspection print their progress; quiet mode discards it.
     with contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext():
         layout = Layout.make(project_root, Path(config_path) if config_path else None)
+        if fix:
+            from .config_fix import fix_config_file
+
+            result.fixed = fix_config_file(layout.config_path) if "config" in checks else []
         package_exports = Exports.make(layout)
         config = package_exports.config
         project = package_exports.project
 
         # Configuration problems are reported even if the package cannot be loaded.
         if "config" in checks:
-            _check_config_keys(config.user_settings, result)
+            check_config_keys(config.user_settings, result)
 
         # The config check reads only great-docs.yml, so it also works on projects
         # without a Python package.
@@ -249,12 +262,14 @@ def run_lint(
     return result
 
 
-def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
+def check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
     """
     Report deprecated or ignored configuration keys
 
-    `site.language` still works but is spelled `site.lang`, Quarto's key. A
-    top-level `language` string is ignored. A top-level `language` mapping is
+    `site` still works but is the deprecated spelling of `quarto.format.html`,
+    its `language` is spelled `lang`, Quarto's key, and the Great Docs keys
+    written under it are top-level keys. `github_style` is spelled `repo_style`.
+    A top-level `language` string is ignored. A top-level `language` mapping is
     left alone, since that is the shape of Quarto's own `language` key.
 
     Parameters
@@ -281,13 +296,41 @@ def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
             )
         )
     site = user_config.get("site")
+    if isinstance(site, dict) and site:
+        result.issues.append(
+            LintIssue(
+                check="config-key",
+                severity="warning",
+                symbol="site",
+                message="`site` is deprecated; move it under `quarto.format.html`.",
+            )
+        )
     if isinstance(site, dict) and "language" in site:
         result.issues.append(
             LintIssue(
                 check="config-key",
                 severity="warning",
                 symbol="site.language",
-                message="Rename `site.language` to `site.lang`.",
+                message="Rename `site.language` to `quarto.format.html.lang`.",
+            )
+        )
+    for key in LEGACY_SITE_KEYS:
+        if isinstance(site, dict) and key in site:
+            result.issues.append(
+                LintIssue(
+                    check="config-key",
+                    severity="warning",
+                    symbol=f"site.{key}",
+                    message=f"Move `site.{key}` to the top-level `{key}`.",
+                )
+            )
+    if "github_style" in user_config:
+        result.issues.append(
+            LintIssue(
+                check="config-key",
+                severity="warning",
+                symbol="github_style",
+                message="Rename `github_style` to `repo_style`.",
             )
         )
     if isinstance(user_config.get("language"), str):
@@ -296,7 +339,7 @@ def _check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
                 check="config-key",
                 severity="warning",
                 symbol="language",
-                message="The top-level `language` key is ignored. Set the site language with `site.lang`.",
+                message="The top-level `language` key is ignored. Set the site language with `quarto.format.html.lang`.",
             )
         )
 
@@ -1277,10 +1320,13 @@ def _check_page_descriptions(
         Aggregated results to append to.
     """
     from .._content import metadata
+    from .._content.shortcodes import Shortcodes
     from .._website.homepage import hero
 
     if not config.seo_enabled:
         return
+
+    site_shortcodes = Shortcodes.from_config(layout.source_dir, config)
 
     homepage = next(iter(homepage_source.find(layout)), None)
     manifest = Project.make(config, layout).manifest
@@ -1295,7 +1341,10 @@ def _check_page_descriptions(
             if found is not None and found.body is not None:
                 body = found.body
         citations = metadata.resolves_citations(front_matter, config)
-        fallback = metadata.first_paragraph(body, citations=citations).fallback
+        shortcodes = site_shortcodes.for_page(front_matter)
+        fallback = metadata.first_paragraph(
+            body, citations=citations, shortcodes=shortcodes
+        ).fallback
         if fallback is None:
             continue
 

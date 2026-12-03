@@ -8,7 +8,7 @@ The author's existing front matter, including comments, is preserved.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from yaml12 import format_yaml
 
 from .._content import metadata
+from .._content.shortcodes import Shortcodes
 from .._yaml import FRONT_MATTER_OPENING, YamlMapping, split_front_matter
 from . import head, scale_to_fit, social_cards
 from .seo import description
@@ -132,6 +133,8 @@ def write_to_pages(
     config: Config,
     default: str | None,
     structured_data: StructuredData | None = None,
+    *,
+    record: Callable[[Page, str], None] | None = None,
 ) -> list[Path]:
     """
     Write search descriptions and social card options into rendered pages
@@ -159,6 +162,8 @@ def write_to_pages(
         The site's default description as plain text.
     structured_data
         The JSON-LD to add, or `None` when structured data is disabled.
+    record
+        Receives each page and its resulting source, before any changes are written.
 
     Returns
     -------
@@ -170,12 +175,14 @@ def write_to_pages(
     site_name = quarto_config.get("website", {}).get("title")
     header_description = description.header_description(quarto_config, project_dir)
     overrides = scale_to_fit.Overrides.make(project_dir)
+    site_shortcodes = Shortcodes.make(project_dir, quarto_config)
     if structured_data and not structured_data.applies(quarto_config, project_dir):
         structured_data = None
 
     changed: list[Path] = []
     for path in rendered_pages(project_dir, quarto_config):
         page = Page.make(path, project_dir)
+        shortcodes = site_shortcodes.for_page(page.front_matter)
         entries: dict[str, Any] = {}
         if write_descriptions and (
             value := metadata.page_description(
@@ -183,6 +190,7 @@ def write_to_pages(
                 page.body,
                 default,
                 citations=metadata.resolves_citations(page.front_matter, config),
+                shortcodes=shortcodes,
             )
         ):
             entries["description-meta"] = value
@@ -196,6 +204,7 @@ def write_to_pages(
                     config,
                     default,
                     header_description,
+                    shortcodes,
                 )
             )
         tags: list[str] = []
@@ -206,6 +215,8 @@ def write_to_pages(
         content = add_to_page(page.content, entries) if entries else page.content
         if tags:
             content = head.add_tags(content, tags)
+        if record is not None:
+            record(page, content)
         if content == page.content:
             continue
         _ = path.write_text(content, encoding="utf-8")

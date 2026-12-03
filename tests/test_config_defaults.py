@@ -50,15 +50,20 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "dark_mode_toggle": True,
     "authors": [],
     "funding": None,
-    "site": {
-        "theme": "flatly",
-        "toc": True,
-        "toc-depth": 2,
-        "html-math-method": "katex",
-        "lang": "en",
+    # Changed after the snapshot: settings merged over the generated `_quarto.yml`.
+    # `format.html` holds the defaults that the snapshot kept under `site`.
+    "quarto": {
+        "format": {
+            "html": {
+                "theme": "flatly",
+                "toc": True,
+                "toc-depth": 2,
+                "html-math-method": "katex",
+                "lang": "en",
+            }
+        },
+        "website": {},
     },
-    # Added after the snapshot: settings merged over the generated `website` block.
-    "quarto": {"website": {}},
     "show_dates": False,
     "show_author": True,
     "show_security": True,
@@ -342,10 +347,10 @@ def test_create_default_config_override_swallows_block_body():
 
     from yaml12 import read_yaml
 
-    output = create_default_config({"site": "site:\n  theme: cosmo"})
-    assert "\nsite:\n  theme: cosmo\n" in output
+    output = create_default_config({"changelog": "changelog:\n  enabled: false"})
+    assert "\nchangelog:\n  enabled: false\n" in output
     cfg = read_yaml(io.StringIO(output))
-    assert cfg["site"] == {"theme": "cosmo"}
+    assert cfg["changelog"] == {"enabled": False}
 
 
 def test_create_default_config_no_args_still_fully_commented():

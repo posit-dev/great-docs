@@ -312,6 +312,9 @@ class RenderResult:
     page_timings: list[dict[str, Any]]
     """Each rendered page and its duration in seconds, as `page_timings` computes them"""
 
+    reported_output: bool = False
+    """Whether Quarto reported a final output file"""
+
     @property
     def failed_transiently(self) -> bool:
         """Whether the render failed in a way that a second attempt is likely to fix"""
@@ -350,7 +353,8 @@ def render(
     Returns
     -------
     :
-        Quarto's exit status, standard error and page timings.
+        Quarto's exit status, standard error, page timings and whether it reported
+        an output file.
 
     Raises
     ------
@@ -378,6 +382,7 @@ def render(
     )
     stamps: list[tuple[str, float]] = []
     stderr: list[str] = []
+    reported_output = False
     q2_outputs: list[str] = []
     q2_warnings: dict[str, list[str]] = {}
 
@@ -389,9 +394,11 @@ def render(
         q2_warnings.clear()
 
     def handle_q2(line: str) -> None:
+        nonlocal reported_output
         plain = _ANSI.sub("", line).strip()
         output = _Q2_OUTPUT.search(plain)
         if output is not None:
+            reported_output = True
             q2_outputs.append(os.path.relpath(output.group(1).strip(), project))
         elif warning := _Q2_WARNING.match(plain):
             code, message = warning.group(1) or "", warning.group(2).strip()
@@ -404,6 +411,7 @@ def render(
                     on_page(Progress(current, len(q2_outputs), page))
 
     def handle(line: str) -> None:
+        nonlocal reported_output
         if q2:
             handle_q2(line)
             return
@@ -414,7 +422,9 @@ def render(
                 on_page(progress)
             return
         plain = _ANSI.sub("", line).strip()
-        if plain.startswith("WARN") and on_warning is not None:
+        if plain.startswith("Output created: "):
+            reported_output = True
+        elif plain.startswith("WARN") and on_warning is not None:
             on_warning(plain)
 
     def read_stderr() -> None:
@@ -431,4 +441,6 @@ def render(
     _ = process.wait()
     reader.join(timeout=5)
     report_q2_warnings()
-    return RenderResult(process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()))
+    return RenderResult(
+        process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()), reported_output
+    )

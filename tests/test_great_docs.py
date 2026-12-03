@@ -3121,6 +3121,32 @@ def test_resolve_members_on_separate_pages():
     assert isinstance(doc.members[0], MemberPage)
 
 
+def _fetched_names(
+    resolver: Resolver, el: SpecObject, obj: gf.Object | gf.Alias, *, path: str
+) -> list[str]:
+    """
+    Select the names of an object's members to document with static analysis
+
+    Parameters
+    ----------
+    resolver
+        The resolver that selects the members.
+    el
+        The entry whose options select the members.
+    obj
+        The parent object.
+    path
+        The parent's lookup path.
+
+    Returns
+    -------
+    :
+        The selected names in the entry's member order.
+    """
+    members = resolver._fetch_members(el, obj, path=path, dynamic=False, from_static_nodes=False)
+    return [member.name for member in members]
+
+
 def test_fetch_members_module_with_exports_filters_unexported():
     """obj.is_module and obj.exports is not None filters to exported only"""
     import griffe as gf
@@ -3138,7 +3164,7 @@ def test_fetch_members_module_with_exports_filters_unexported():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod").with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert result == ["pub_func"]
     assert "priv_func" not in result
 
@@ -3158,7 +3184,7 @@ def test_fetch_members_module_exclude_imports():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_imports=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "imported_name" not in result
 
@@ -3179,7 +3205,7 @@ def test_fetch_members_exclude_attributes():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_attributes=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "my_attr" not in result
 
@@ -3200,7 +3226,7 @@ def test_fetch_members_exclude_classes():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_classes=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_func" in result
     assert "MyClass" not in result
 
@@ -3221,7 +3247,7 @@ def test_fetch_members_exclude_functions():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_functions=False).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "my_attr" in result
     assert "my_func" not in result
 
@@ -3242,7 +3268,7 @@ def test_fetch_members_exclude_list():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", exclude=["exclude_me"]).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "keep_me" in result
     assert "exclude_me" not in result
 
@@ -3261,7 +3287,7 @@ def test_fetch_members_source_order():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", member_order="source").with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert result == ["b_func", "a_func", "c_func"]
 
 
@@ -3281,7 +3307,7 @@ def test_fetch_members_invalid_order_raises():
     el = el.replace(member_order="bad_order")
 
     with pytest.raises(ValueError, match="Unsupported value of member_order"):
-        resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+        _fetched_names(resolver, el, mod, path="mymod")
 
 
 def test_fetch_members_include_private_skips_private_filter():
@@ -3297,7 +3323,7 @@ def test_fetch_members_include_private_skips_private_filter():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_private=True).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "_private_func" in result
 
 
@@ -3316,7 +3342,7 @@ def test_fetch_members_include_empty_skips_docstring_filter():
 
     resolver = Resolver(Settings(parser="numpy"))
     el = SpecObject(name="mymod", include_empty=True).with_defaults(SpecOptions())
-    result = resolver._fetch_members(el, mod, path="mymod", dynamic=False)
+    result = _fetched_names(resolver, el, mod, path="mymod")
     assert "documented" in result
     assert "undocumented" in result
 
@@ -3337,8 +3363,8 @@ def test_fetch_members_keeps_undocumented_members_of_an_enum():
     with gf.temporary_visited_package("pkg", {"__init__.py": source}) as pkg:
         resolver = Resolver(Settings(parser="numpy"))
         el = SpecObject(name="Color").with_defaults(SpecOptions())
-        assert resolver._fetch_members(el, pkg["Color"], path="pkg:Color", dynamic=False) == ["RED"]
-        assert resolver._fetch_members(el, pkg["Point"], path="pkg:Point", dynamic=False) == []
+        assert _fetched_names(resolver, el, pkg["Color"], path="pkg:Color") == ["RED"]
+        assert _fetched_names(resolver, el, pkg["Point"], path="pkg:Point") == []
 
 
 def test_autogenerate_sections_returns_sections(capsys):
@@ -5165,7 +5191,7 @@ def test_homepage_margin_security_disabled():
         gd_dir.mkdir()
         # Create great-docs.yml with show_security disabled
         config_file = Path(tmp_dir) / "great-docs.yml"
-        config_file.write_text("site:\n  show_security: false\n", encoding="utf-8")
+        config_file.write_text("show_security: false\n", encoding="utf-8")
         docs = GreatDocs(project_path=tmp_dir)
         result = homepage_margin(docs)
 
@@ -6120,7 +6146,7 @@ def test_reference_sidebar_lists_the_api_sections():
     ("settings", "label"),
     [
         ("", "Reference"),
-        ("site:\n  lang: fr\n", "Référence"),
+        ("quarto:\n  format:\n    html:\n      lang: fr\n", "Référence"),
         ("reference:\n  title: Docs\n", "Docs"),
     ],
 )
@@ -7389,6 +7415,24 @@ def test_prepare_build_directory_can_retry_after_missing_header_include(tmp_path
     )
 
 
+def test_prepare_build_directory_describes_the_homepage_with_variable_values(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
+    (tmp_path / "great-docs.yml").write_text("")
+    (tmp_path / "_variables.yml").write_text("version: 9.9.9\n")
+    (tmp_path / "README.md").write_text(
+        "# mypkg\n\nVersion {{< var version >}}. See the overview.\n"
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+
+    with patch("great_docs._build.reference.add_api_block"):
+        prepare_build_directory(docs, make_run(docs))
+
+    build_dir = docs.layout.build_dir
+    assert (build_dir / "_variables.yml").read_text() == "version: 9.9.9\n"
+    index = _homepage_frontmatter((build_dir / "index.qmd").read_text())
+    assert index["description-meta"] == "Version 9.9.9. See the overview."
+
+
 def test_prepare_build_directory_writes_website_project(tmp_path):
     """The header-only ownership marker must not suppress the website project type"""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
@@ -7606,7 +7650,7 @@ def test_bibliography_does_not_set_reference_section_title():
         docs_dir.mkdir()
         (docs_dir / "references.bib").write_text("@book{k, title={T}}\n", encoding="utf-8")
         (root / "great-docs.yml").write_text(
-            "package: mypkg\nbibliography: docs/references.bib\nsite:\n  lang: fr\n",
+            "package: mypkg\nbibliography: docs/references.bib\nquarto:\n  format:\n    html:\n      lang: fr\n",
             encoding="utf-8",
         )
 
@@ -7636,7 +7680,7 @@ def _prepared_quarto_config(lang: str) -> dict:
         (root / "pyproject.toml").write_text('[project]\nname = "mypkg"\n', encoding="utf-8")
         (root / "README.md").write_text("# My Pkg\n", encoding="utf-8")
         (root / "great-docs.yml").write_text(
-            f"package: mypkg\nsite:\n  lang: {lang}\n", encoding="utf-8"
+            f"package: mypkg\nquarto:\n  format:\n    html:\n      lang: {lang}\n", encoding="utf-8"
         )
 
         docs = GreatDocs(project_path=tmp_dir)
@@ -10692,7 +10736,7 @@ def test_update_quarto_config_forwards_math_method_override():
     with tempfile.TemporaryDirectory() as tmp_dir:
         docs, quarto_yml = _make_uqc_docs(
             tmp_dir,
-            gd_yml_content="site:\n  html-math-method: mathjax\n",
+            gd_yml_content="quarto:\n  format:\n    html:\n      html-math-method: mathjax\n",
         )
         update_quarto_config(docs, make_run(docs))
 
@@ -13311,7 +13355,7 @@ def test_cli_changelog_no_releases(tmp_path: Path):
 
 
 def test_cli_changelog_links_the_page_once_on_a_translated_site(tmp_path: Path):
-    (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+    (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
     build_dir = _changelog_project(tmp_path)
     remote = StubRemote(releases=[GITHUB_RELEASE])
 
@@ -21001,7 +21045,7 @@ def test_skills_page_intro_is_a_whole_translated_paragraph(tmp_path: Path, lang:
     """
     Verify that all Skills page intros share a translated definition of a skill
     """
-    (tmp_path / "great-docs.yml").write_text(f"site:\n  lang: {lang}\n")
+    (tmp_path / "great-docs.yml").write_text(f"quarto:\n  format:\n    html:\n      lang: {lang}\n")
     gd = GreatDocs(project_path=str(tmp_path))
     gd.layout.build_dir.mkdir()
     skill_dir = tmp_path / "solo"
@@ -21540,7 +21584,9 @@ def test_prepare_build_dir_pre_render_script_exists(tmp_path):
 def test_prepare_build_dir_css_file_warning(tmp_path):
     """Line 366: warning printed when CSS file under site.css doesn't exist."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - nonexistent.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - nonexistent.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
 
     import io
@@ -21558,7 +21604,9 @@ def test_prepare_build_dir_css_file_exists(tmp_path):
     """Lines 362-364: CSS file is copied when it exists."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
     (tmp_path / "custom.css").write_text("body { color: red; }\n")
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - custom.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - custom.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
 
     with patch("great_docs._build.reference.add_api_block"):
@@ -21620,7 +21668,9 @@ def test_prepare_build_dir_missing_csl_file(tmp_path):
 def test_prepare_build_dir_missing_css_file(tmp_path):
     """Warning when custom CSS file doesn't exist."""
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  css:\n    - nonexistent.css\n")
+    (tmp_path / "great-docs.yml").write_text(
+        "quarto:\n  format:\n    html:\n      css:\n        - nonexistent.css\n"
+    )
     docs = GreatDocs(project_path=str(tmp_path))
     import io
     from contextlib import redirect_stdout
@@ -21685,7 +21735,7 @@ def test_command_page_help_summary_translated(tmp_path):
     Translate the collapsed help summary into the site language
     """
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "mypkg"\n')
-    (tmp_path / "great-docs.yml").write_text("site:\n  lang: fr\n")
+    (tmp_path / "great-docs.yml").write_text("quarto:\n  format:\n    html:\n      lang: fr\n")
     docs = GreatDocs(project_path=str(tmp_path))
 
     cmd_info = {

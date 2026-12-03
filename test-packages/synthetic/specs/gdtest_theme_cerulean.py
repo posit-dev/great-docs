@@ -21,7 +21,7 @@ SPEC = {
         },
     },
     "config": {
-        "site": {"theme": "cerulean"},
+        "quarto": {"format": {"html": {"theme": "cerulean"}}},
     },
     "files": {
         "gdtest_theme_cerulean/__init__.py": '''\

@@ -76,6 +76,72 @@ def _target(root: Path, relative: str, *, journal: bool = False) -> Path:
     return result
 
 
+def _link_path(root: Path, relative: str) -> Path:
+    """
+    Resolve a recorded symlink path without rejecting the symlink itself
+
+    Parameters
+    ----------
+    root
+        The package root.
+    relative
+        The recorded path of the symlink, relative to `root`.
+
+    Returns
+    -------
+    :
+        The symlink's path. Its parent directories are checked like any recorded path.
+
+    Raises
+    ------
+    MigrationError
+        If the path is unsafe or a parent directory is a symlink.
+    """
+    path = Path(relative)
+    if len(path.parts) < 2:
+        raise MigrationError(f"Unsafe recorded migration path: {relative!r}")
+    return _target(root, path.parent.as_posix()) / path.name
+
+
+def _link_text(root: Path, operation: _Operation) -> str:
+    """
+    Compute the contents of a recorded symlink
+
+    Parameters
+    ----------
+    root
+        The package root.
+    operation
+        A `link` operation, whose `destination` is the linked file relative to `root`.
+
+    Returns
+    -------
+    :
+        The linked file relative to the directory that holds the symlink.
+    """
+    path = root / operation.path
+    return Path(os.path.relpath(root / operation.destination, path.parent)).as_posix()
+
+
+def _created_link(path: Path, text: str) -> bool:
+    """
+    Check whether a path is the symlink the migration creates
+
+    Parameters
+    ----------
+    path
+        The symlink's path.
+    text
+        The contents the migration gives it.
+
+    Returns
+    -------
+    :
+        Whether `path` is a symlink with exactly those contents.
+    """
+    return path.is_symlink() and os.readlink(path) == text
+
+
 def _verify(path: Path, expected: str, *, read_only_external: bool = False) -> None:
     if not read_only_external:
         check_symlinks(path)
@@ -140,6 +206,21 @@ def _validate(migration: Migration) -> None:
             raise MigrationError(f"Edited file has no reviewed fingerprint: {edit.path}")
     if any(a != b and (a.is_relative_to(b) or b.is_relative_to(a)) for a in edited for b in edited):
         raise MigrationError("Migration edits overlap files and directories")
+    linked: set[Path] = set()
+    for link in migration.links:
+        _ = _relative(root, link.path)
+        _ = _relative(root, link.target)
+        if link.target not in reviewed or not link.target.is_file():
+            raise MigrationError(f"Symlink target has no reviewed inventory: {link.target}")
+        if link.path in linked or any(
+            link.path.is_relative_to(other) or other.is_relative_to(link.path)
+            for other in (*sources, *destinations, *edited)
+        ):
+            raise MigrationError(f"Migration symlink overlaps other changes: {link.path}")
+        linked.add(link.path)
+        _absent(link.path)
+        if link.path.is_symlink():
+            raise MigrationError(f"Migration destination already exists: {link.path}")
 
 
 def _write(path: Path, content: bytes, mode: int) -> None:
@@ -171,6 +252,7 @@ def _prepare(migration: Migration, journal: Path, manifest: _Manifest) -> None:
     for path in [
         *(edit.path for edit in migration.edits),
         *(move.destination for move in migration.moves),
+        *(link.path for link in migration.links),
     ]:
         parent = path.parent
         while parent != root and not parent.exists():
@@ -212,6 +294,16 @@ def _prepare(migration: Migration, journal: Path, manifest: _Manifest) -> None:
                 expected,
                 expected,
                 destination=_relative(root, move.destination),
+            )
+        )
+    for link in migration.links:
+        manifest.operations.append(
+            _Operation(
+                "link",
+                _relative(root, link.path),
+                fingerprint(link.path),
+                "",
+                destination=_relative(root, link.target),
             )
         )
     _save(journal, manifest)
@@ -301,6 +393,9 @@ def _perform(root: Path, journal: Path, manifest: _Manifest) -> None:
             path.mkdir()
             operation.mode = path.stat().st_mode
             operation.after = fingerprint(path)
+        elif operation.kind == "link":
+            _absent(path)
+            os.symlink(_link_text(root, operation), path)
         elif operation.kind == "edit":
             proposed = _target(journal, operation.replacement, journal=True)
             _verify(proposed, operation.after)
@@ -320,6 +415,17 @@ def _rollback(root: Path, journal: Path, manifest: _Manifest) -> bool:
         if operation.state in {"planned", "undone"}:
             continue
         try:
+            if operation.kind == "link":
+                path = _link_path(root, operation.path)
+                if path.is_symlink():
+                    if not _created_link(path, _link_text(root, operation)):
+                        raise MigrationError(f"Migration symlink changed: {path}")
+                    operation.state = "undo_intent"
+                    _save(journal, manifest)
+                    path.unlink()
+                operation.state = "undone"
+                _save(journal, manifest)
+                continue
             path = _target(root, operation.path)
             if operation.kind == "move":
                 destination = _target(root, operation.destination)
@@ -425,7 +531,7 @@ def apply(migration: Migration) -> None:
         _validate(migration)
     except OSError as error:
         raise MigrationError(f"Cannot revalidate migration: {error}") from error
-    if not migration.moves and not migration.edits:
+    if not migration.moves and not migration.edits and not migration.links:
         return
     try:
         _preflight_moves(migration)
@@ -453,6 +559,10 @@ def apply(migration: Migration) -> None:
                 _verify(_target(root, operation.destination), operation.after)
             elif operation.kind == "edit":
                 _verify(moved_path(root / operation.path, migration.moves), operation.after)
+            elif operation.kind == "link":
+                link = _link_path(root, operation.path)
+                if not _created_link(link, _link_text(root, operation)) or not link.is_file():
+                    raise MigrationError(f"Migration symlink does not reach its file: {link}")
         manifest.status = "complete"
         _save(journal, manifest)
     except (OSError, ValueError) as error:
@@ -509,14 +619,21 @@ def _load(root: Path, journal: Path) -> _Manifest:
             if not isinstance(mode, int) or not 0 <= mode <= 0o177777:
                 raise MigrationError("Invalid migration recovery mode")
             operation = _Operation(mode=mode, **strings)
-            if operation.kind not in {"mkdir", "edit", "move"} or operation.state not in _STATES:
+            if (
+                operation.kind not in {"mkdir", "edit", "move", "link"}
+                or operation.state not in _STATES
+            ):
                 raise MigrationError("Invalid migration recovery operation kind or state")
             for digest in (operation.before, operation.after):
                 if digest and (
                     len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest)
                 ):
                     raise MigrationError("Invalid migration recovery digest")
-            for relative in (operation.path, operation.destination, operation.stage):
+            if operation.kind == "link":
+                _ = _link_path(root, operation.path)
+            elif operation.path:
+                _ = _target(root, operation.path)
+            for relative in (operation.destination, operation.stage):
                 if relative:
                     _ = _target(root, relative)
             for relative, directory in (
@@ -598,7 +715,11 @@ def recovery_instructions(package_root: Path) -> tuple[str, ...]:
         "Preserve later user edits before running any recovery commands; compare and merge changed files manually."
     )
     for operation in reversed(manifest.operations):
-        path = _target(root, operation.path)
+        path = (
+            _link_path(root, operation.path)
+            if operation.kind == "link"
+            else _target(root, operation.path)
+        )
         state = operation.state
         if state in {"intent", "undo_intent"}:
             state += " (no completion record; inspect both locations)"
@@ -657,6 +778,17 @@ def recovery_instructions(package_root: Path) -> tuple[str, ...]:
                 lines.append(
                     f"Inspect the staged replacement before removing it: {quote(root / operation.stage)}."
                 )
+        elif operation.kind == "link":
+            created = _created_link(path, _link_text(root, operation))
+            remove_link = (
+                f"[System.IO.File]::Delete({quote(path)})" if windows else f"rm {quote(path)}"
+            )
+            lines.append(
+                f"Inspect symlink {quote(path)}: "
+                f"{'matches expected result' if created else 'missing or changed since migration'}."
+            )
+            if created:
+                lines.append(f"Remove the command-created symlink with: {remove_link}")
         else:
             remove_empty = (
                 f"[System.IO.Directory]::Delete({quote(path)}, $false)"

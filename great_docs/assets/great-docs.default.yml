@@ -245,41 +245,36 @@ authors: []
 #   ror: https://ror.org/03wc8by49
 funding: null
 
-# Site Settings
-# -------------
-# Forwarded to _quarto.yml (format.html). `site` is a Quarto passthrough:
-# its subtree is merged into `format.html`, so most valid `format.html` keys
-# work here (e.g. `toc-title: "On this page"`). Reserved keys that great-docs
-# manages itself and always overrides: `css` (copied and referenced by
-# basename separately), `code-copy` (disabled — great-docs supplies its own
-# copy-code widget), `html-table-processing` (disabled — required for GT
-# table styling), and `mermaid` (fixed to the light theme — dark mode is
-# handled via a CSS container). The great-docs page settings that used to
-# live here (show_dates, show_author, show_security) are
-# top-level keys below; setting them under `site` still works and is lifted
-# automatically.
-site:
-  theme: flatly # Quarto theme
-  toc: true # Show table of contents
-  toc-depth: 2 # TOC heading depth
-  html-math-method: katex # HTML math renderer (e.g. mathjax)
-  # Site language (BCP 47 code, e.g., "en", "fr", "de", "ja", "zh-Hans").
-  # Translates navbar labels, widget text, tooltips, and accessibility labels.
-  lang: en
-
-# Quarto Website Settings
-# -----------------------
-# Merged over the `website` block that Great Docs generates in _quarto.yml.
-# Only `website` is accepted; use `site` for `format.html` settings.
+# Quarto Settings
+# ---------------
+# Merged into the _quarto.yml that Great Docs generates, at the same path:
+# `format.html` and `website` are the supported keys.
 # - Mappings merge key by key, and your value wins.
-# - Lists replace the generated list. The string "{{ contents }}" in a list
-#   stands for the generated items, e.g. `left: ["{{ contents }}", {...}]`.
+# - Lists replace the generated list. The string "{{ contents }}" in a
+#   `website` list stands for the generated items, e.g.
+#   `left: ["{{ contents }}", {...}]`.
+# - null removes the generated value, e.g. `page-footer: null`.
+#
+# Under `format.html`, most Quarto HTML options work (e.g. `toc-title`).
+# Great Docs manages some keys itself:
+# - `css`: copied into the build and referenced by basename.
+# - `theme`: Great Docs' stylesheet goes before your first .scss or .css file.
+# - `include-in-header`, `include-before-body`, `include-after-body`: your
+#   entries follow Great Docs' own.
+# - `syntax-definitions`: Great Docs appends its signature grammar.
+# - `code-copy`, `html-table-processing`, `mermaid`: always overridden.
+# `site` is the deprecated spelling of `quarto.format.html`.
+#
+# Under `website`:
 # - `sidebar` entries merge with the generated sidebar of the same `id`;
 #   your sidebars come first.
 # - `page-footer` slots replace the generated ones; the "Site created with
 #   Great Docs" line follows `center` while `attribution` is true.
-# - null removes the generated value, e.g. `page-footer: null`.
+#
 # quarto:
+#   format:
+#     html:
+#       toc-title: On this page
 #   website:
 #     repo-url: https://github.com/owner/repo
 #     repo-actions: [issue]
@@ -289,6 +284,15 @@ site:
 #         - icon: envelope
 #           href: mailto:team@example.org
 quarto:
+  format:
+    html:
+      theme: flatly # Quarto theme
+      toc: true # Show table of contents
+      toc-depth: 2 # TOC heading depth
+      html-math-method: katex # HTML math renderer (e.g. mathjax)
+      # Site language (BCP 47 code, e.g., "en", "fr", "de", "ja", "zh-Hans").
+      # Translates navbar labels, widget text, tooltips, and accessibility labels.
+      lang: en
   website: {}
 
 # Page Metadata

@@ -56,7 +56,9 @@ SPEC = {
             "roles": ["Sponsor"],
             "homepage": "https://example.com",
         },
-        "site": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Navigation"},
+        "quarto": {
+            "format": {"html": {"theme": "cosmo", "toc-depth": 3, "toc-title": "Navigation"}}
+        },
         "sections": [
             {"title": "Examples", "dir": "examples"},
             {"title": "Tutorials", "dir": "tutorials"},

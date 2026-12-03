@@ -25,7 +25,7 @@ from ._rendering._renderers import Renderers
 from ._settings import Settings, SourceLinks
 from .content import Doc, Page
 from .inventory import create_inventory, write_inventory
-from .resolve import ObjectNotFoundError, Resolver
+from .resolve import ObjectNotFoundError, Resolver, StaticFallback
 from .spec import SpecObject, SpecSection, unique_page_paths
 from .write import (
     collect_index,
@@ -98,7 +98,7 @@ class APIReference:
             The generated documentation root, or `None` when the reference writes no
             files.
         """
-        depth = config.site.get("toc-depth")
+        depth = config.quarto_html.get("toc-depth")
         self.site_toc_depth = depth if isinstance(depth, int) else _DEFAULT_SITE_TOC_DEPTH
         self.show_breadcrumbs = config.show_breadcrumbs
         self.settings = Settings.make(config, dynamic=dynamic, source_links=source_links)
@@ -129,6 +129,24 @@ class APIReference:
         extension file's directory.
         """
         return self.extension.watch_paths
+
+    @property
+    def static_fallbacks(self) -> list[StaticFallback]:
+        """
+        The members documented from static analysis because importing them failed
+
+        The list is complete once the resolved tree has been read.
+        """
+        return self._resolver.static_fallbacks
+
+    @property
+    def failed_import(self) -> str | None:
+        """
+        The lookup path of the object whose failed import stopped resolving the sections
+
+        `None` while resolution succeeds, and when it fails for another reason.
+        """
+        return self._resolver.failed_import
 
     def get_object(self, path: str) -> gf.Object | gf.Alias:
         """

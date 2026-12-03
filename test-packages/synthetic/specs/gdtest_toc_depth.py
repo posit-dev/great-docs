@@ -21,7 +21,7 @@ SPEC = {
         },
     },
     "config": {
-        "site": {"toc-depth": 3},
+        "quarto": {"format": {"html": {"toc-depth": 3}}},
     },
     "files": {
         "gdtest_toc_depth/__init__.py": '''\

@@ -24,13 +24,15 @@ def tmp_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_site_html_math_method_defaults_to_katex(tmp_project: Path):
-    assert Config(tmp_project).site["html-math-method"] == "katex"
+def test_html_math_method_defaults_to_katex(tmp_project: Path):
+    assert Config(tmp_project).quarto_html["html-math-method"] == "katex"
 
 
-def test_site_html_math_method_accepts_override(tmp_project: Path):
-    cfg = write_config(tmp_project, "site:\n  html-math-method: mathjax\n")
-    assert cfg.site["html-math-method"] == "mathjax"
+def test_html_math_method_accepts_override(tmp_project: Path):
+    cfg = write_config(
+        tmp_project, "quarto:\n  format:\n    html:\n      html-math-method: mathjax\n"
+    )
+    assert cfg.quarto_html["html-math-method"] == "mathjax"
 
 
 class TestConfigInit:
@@ -315,10 +317,8 @@ class TestScalarProperties:
     def test_funding_default(self, tmp_project: Path):
         assert Config(tmp_project).funding is None
 
-    def test_site_default(self, tmp_project: Path):
-        # `site` is a Quarto passthrough; great-docs-owned keys
-        # (show_dates, ...) are top-level, not under `site`.
-        assert Config(tmp_project).site == {
+    def test_quarto_html_default(self, tmp_project: Path):
+        assert Config(tmp_project).quarto_html == {
             "theme": "flatly",
             "toc": True,
             "toc-depth": 2,
@@ -333,28 +333,12 @@ class TestScalarProperties:
         assert Config(tmp_project).lang == "en"
 
     def test_lang_custom(self, tmp_project: Path):
-        cfg = write_config(tmp_project, "site:\n  lang: fr\n")
+        cfg = write_config(tmp_project, "quarto:\n  format:\n    html:\n      lang: fr\n")
         assert cfg.lang == "fr"
-        assert cfg.site["lang"] == "fr"
-
-    def test_site_language_reads_as_site_lang(self, tmp_project: Path):
-        cfg = write_config(tmp_project, "site:\n  language: fr\n")
-        assert cfg.lang == "fr"
-        assert cfg.site["lang"] == "fr"
-        assert "language" not in cfg.site
-
-    def test_site_lang_wins_over_site_language(self, tmp_project: Path):
-        cfg = write_config(tmp_project, "site:\n  lang: de\n  language: fr\n")
-        assert cfg.lang == "de"
 
     def test_top_level_language_is_ignored(self, tmp_project: Path):
         cfg = write_config(tmp_project, "language: fr\n")
         assert cfg.lang == "en"
-
-    def test_user_config_keeps_what_the_user_wrote(self, tmp_project: Path):
-        # Lint reports the deprecated spelling, so it must survive the load.
-        cfg = write_config(tmp_project, "site:\n  language: fr\n")
-        assert cfg._user_config == {"site": {"language": "fr"}}
 
     def test_attribution_default(self, tmp_project: Path):
         assert Config(tmp_project).attribution is True
@@ -1437,28 +1421,6 @@ class TestMemberPageConfiguration:
             write_config(tmp_project, {"max_members_on_same_page": value})
 
 
-def test_legacy_site_keys_lift_to_top_level(tmp_path: Path):
-    cfg = write_config(tmp_path, "site:\n  show_dates: true\n")
-    assert cfg.show_dates is True
-    assert "show_dates" not in cfg.site
-
-
-def test_explicit_top_level_wins_over_legacy_site(tmp_path: Path):
-    cfg = write_config(tmp_path, "site:\n  show_dates: false\nshow_dates: true\n")
-    assert cfg.show_dates is True
-
-
-def test_site_quarto_excludes_css_and_legacy_keys(tmp_path: Path):
-    cfg = write_config(
-        tmp_path,
-        "site:\n  grid: {sidebar-width: 250px}\n  css: custom.css\n  show_dates: true\n",
-    )
-    sq = cfg.site_quarto
-    assert sq["grid"] == {"sidebar-width": "250px"}
-    assert "css" not in sq
-    assert "show_dates" not in sq
-
-
 def _quarto_config_for(tmp_path: Path, gd_yaml: str) -> dict:
     """
     Return the Quarto configuration assembled from the supplied project settings
@@ -1477,23 +1439,15 @@ def _quarto_config_for(tmp_path: Path, gd_yaml: str) -> dict:
     return quarto_yml.read(docs.layout.build_dir)
 
 
-def test_arbitrary_site_key_reaches_format_html(tmp_path: Path):
-    cfg = _quarto_config_for(tmp_path, "site:\n  grid:\n    sidebar-width: 250px\n")
-    html = cfg["format"]["html"]
-    assert html["grid"] == {"sidebar-width": "250px"}
-    theme = html["theme"]
-    assert (theme[0] if isinstance(theme, list) else theme) == "flatly"
-
-
-def test_site_language_reaches_format_html_as_lang(tmp_path: Path):
-    cfg = _quarto_config_for(tmp_path, "site:\n  language: fr\n")
-    assert cfg["format"]["html"]["lang"] == "fr"
-    assert "language" not in cfg["format"]["html"]
-
-
-def test_legacy_site_key_does_not_leak_into_format_html(tmp_path: Path):
-    cfg = _quarto_config_for(tmp_path, "site:\n  show_dates: true\n")
-    assert "show_dates" not in cfg["format"]["html"]
+def test_quarto_html_excludes_css(tmp_path: Path):
+    cfg = write_config(
+        tmp_path,
+        "quarto:\n  format:\n    html:\n      grid: {sidebar-width: 250px}\n"
+        "      css: custom.css\n",
+    )
+    assert cfg.quarto_html["grid"] == {"sidebar-width": "250px"}
+    assert "css" not in cfg.quarto_html
+    assert cfg.css == ["custom.css"]
 
 
 class TestYamlCompleteness:
@@ -1824,20 +1778,51 @@ class TestSingleSourceInvariant:
         )
 
 
-# Legacy key normalisation when site is not a dict
+@pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
+class TestDeprecatedSite:
+    """`site`, the deprecated spelling of `quarto.format.html`"""
 
+    def test_site_lang_wins_over_site_language(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "site:\n  lang: de\n  language: fr\n")
+        assert cfg.lang == "de"
 
-class TestLiftLegacySiteKeys:
-    def test_site_not_dict_returns_config_unchanged(self, tmp_path):
-        """When site is a scalar (not dict), legacy key lifting is skipped."""
-        cfg = write_config(tmp_path, "site: plain_string\n")
-        # Should not raise; config is returned as-is with site as string
-        assert cfg._config.get("site") == "plain_string"
+    def test_quarto_lang_wins_over_site_language(self, tmp_path: Path):
+        cfg = write_config(
+            tmp_path, "site:\n  language: fr\nquarto:\n  format:\n    html:\n      lang: de\n"
+        )
+        assert cfg.lang == "de"
 
-    def test_site_is_list_returns_config_unchanged(self, tmp_path):
-        """When site is a list, legacy key lifting is skipped."""
-        cfg = write_config(tmp_path, "site:\n  - item1\n  - item2\n")
-        assert cfg._config.get("site") == ["item1", "item2"]
+    def test_user_config_keeps_what_the_user_wrote(self, tmp_path: Path):
+        # Lint reports the deprecated spelling, so it must survive the load.
+        cfg = write_config(tmp_path, "site:\n  language: fr\n")
+        assert cfg._user_config == {"site": {"language": "fr"}}
+
+    def test_legacy_site_keys_lift_to_top_level(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "site:\n  show_dates: true\n")
+        assert cfg.show_dates is True
+        assert "show_dates" not in cfg.quarto_html
+
+    def test_explicit_top_level_wins_over_legacy_site(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "site:\n  show_dates: false\nshow_dates: true\n")
+        assert cfg.show_dates is True
+
+    def test_site_css_is_read(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "site:\n  css: custom.css\n")
+        assert cfg.css == ["custom.css"]
+
+    def test_site_language_reaches_format_html_as_lang(self, tmp_path: Path):
+        cfg = _quarto_config_for(tmp_path, "site:\n  language: fr\n")
+        assert cfg["format"]["html"]["lang"] == "fr"
+        assert "language" not in cfg["format"]["html"]
+
+    def test_legacy_site_key_does_not_leak_into_format_html(self, tmp_path: Path):
+        cfg = _quarto_config_for(tmp_path, "site:\n  show_dates: true\n")
+        assert "show_dates" not in cfg["format"]["html"]
+
+    @pytest.mark.parametrize("yaml", ["site: plain_string\n", "site:\n  - item1\n"])
+    def test_site_must_be_a_mapping(self, tmp_path: Path, yaml: str):
+        with pytest.raises(ConfigError, match="site: .* must be a mapping"):
+            write_config(tmp_path, yaml)
 
 
 # cli_sections returns [] when value is not a list
@@ -1934,12 +1919,15 @@ class TestBibliography:
 class TestCssFiles:
     def test_single_string_returns_list(self, tmp_path):
         """A single CSS string is wrapped in a list."""
-        cfg = write_config(tmp_path, "site:\n  css: styles.css\n")
+        cfg = write_config(tmp_path, "quarto:\n  format:\n    html:\n      css: styles.css\n")
         assert cfg.css == ["styles.css"]
 
     def test_list_filters_non_strings(self, tmp_path):
         """A list of CSS files filters out non-string entries."""
-        cfg = write_config(tmp_path, "site:\n  css:\n    - custom.css\n    - 42\n    - theme.css\n")
+        cfg = write_config(
+            tmp_path,
+            "quarto:\n  format:\n    html:\n      css:\n        - custom.css\n        - 42\n        - theme.css\n",
+        )
         assert cfg.css == ["custom.css", "theme.css"]
 
 
@@ -2113,9 +2101,9 @@ class TestScaleToFitMinScale:
 
 def test_user_settings_are_the_file_unmerged(tmp_path: Path):
     """Check that file settings retain legacy keys and omit defaults"""
-    cfg = write_config(tmp_path, "site:\n  language: fr\n")
-    assert cfg.user_settings == {"site": {"language": "fr"}}
-    assert cfg["site.lang"] == "fr"
+    cfg = write_config(tmp_path, "github_style: badge\n")
+    assert cfg.user_settings == {"github_style": "badge"}
+    assert cfg["repo_style"] == "badge"
 
 
 def test_user_settings_empty_without_file(tmp_path: Path):
@@ -2125,10 +2113,10 @@ def test_user_settings_empty_without_file(tmp_path: Path):
 
 def test_user_settings_copy_is_independent(tmp_path: Path):
     """Check that changing nested or top-level settings leaves the loaded settings unchanged"""
-    cfg = write_config(tmp_path, "site:\n  lang: fr\n")
-    cfg.user_settings["site"]["lang"] = "de"
+    cfg = write_config(tmp_path, "quarto:\n  format:\n    html:\n      lang: fr\n")
+    cfg.user_settings["quarto"]["format"]["html"]["lang"] = "de"
     cfg.user_settings["extra"] = True
-    assert cfg.user_settings == {"site": {"lang": "fr"}}
+    assert cfg.user_settings == {"quarto": {"format": {"html": {"lang": "fr"}}}}
 
 
 @pytest.mark.parametrize(
@@ -2166,3 +2154,71 @@ def test_unknown_repository_layout_is_not_interpreted_as_gitlab(
 ) -> None:
     config = write_config(tmp_project, f"repo: {url}\n")
     assert config.repo == url
+
+
+@pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
+class TestQuartoFormatHtml:
+    def test_reaches_format_html(self, tmp_path: Path):
+        cfg = _quarto_config_for(
+            tmp_path, "quarto:\n  format:\n    html:\n      grid: {sidebar-width: 250px}\n"
+        )
+        html = cfg["format"]["html"]
+        assert html["grid"] == {"sidebar-width": "250px"}
+        assert html["theme"][0] == "flatly"
+
+    def test_site_and_quarto_spellings_build_the_same_project(self, tmp_path: Path):
+        (tmp_path / "a").mkdir()
+        (tmp_path / "b").mkdir()
+        site = _quarto_config_for(tmp_path / "a", "site:\n  theme: cosmo\n  toc-depth: 3\n")
+        quarto = _quarto_config_for(
+            tmp_path / "b",
+            "quarto:\n  format:\n    html:\n      theme: cosmo\n      toc-depth: 3\n",
+        )
+        assert site == quarto
+
+    def test_site_and_quarto_merge_with_quarto_winning(self, tmp_path: Path):
+        cfg = write_config(
+            tmp_path,
+            "site:\n  toc-depth: 4\n  grid: {sidebar-width: 1px, body-width: 2px}\n"
+            "quarto:\n  format:\n    html:\n      toc-depth: 3\n      grid: {sidebar-width: 9px}\n",
+        )
+        html = cfg.quarto_html
+        assert html["toc-depth"] == 3
+        assert html["grid"] == {"sidebar-width": "9px", "body-width": "2px"}
+
+    def test_site_language_becomes_quarto_lang(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "site:\n  language: fr\n")
+        assert cfg.lang == "fr"
+        assert cfg.quarto_html["lang"] == "fr"
+
+    def test_defaults_survive_when_only_website_is_set(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "quarto:\n  website: {}\n")
+        assert cfg.quarto_html["theme"] == "flatly"
+        assert cfg.lang == "en"
+
+    @pytest.mark.parametrize(
+        "yaml",
+        [
+            "quarto:\n  format:\n    pdf: {}\n",
+            "quarto:\n  project: {}\n",
+            "quarto:\n  format:\n    html: text\n",
+        ],
+    )
+    def test_unsupported_paths_are_rejected(self, tmp_path: Path, yaml: str):
+        with pytest.raises(ConfigError, match="quarto"):
+            write_config(tmp_path, yaml)
+
+    def test_site_emits_one_future_warning(self, tmp_path: Path):
+        with pytest.warns(FutureWarning, match="quarto.format.html") as record:
+            write_config(tmp_path, "site:\n  toc-depth: 3\n")
+        assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        "yaml", ["quarto:\n  format:\n    html:\n      toc-depth: 3\n", "site: {}\n", ""]
+    )
+    def test_no_warning_without_a_site_setting(self, tmp_path: Path, yaml: str):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            write_config(tmp_path, yaml)

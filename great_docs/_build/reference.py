@@ -4,8 +4,9 @@ Build steps for reference pages and cross-reference links
 Write API, Click, Go CLI, Rust CLI and MCP reference pages with their sidebars and navbar
 links. Keep the Python API reference on the build state for the text export and
 interlinks, and close a failed attempt before retrying. Index documented names to resolve
-cross-reference links. An API reference extension error stops the build; only other
-failures of dynamic introspection lead to the static-analysis retry.
+cross-reference links. A selected member that cannot be imported is documented from static
+analysis. An API reference extension error stops the build; only other failures of dynamic
+introspection lead to the static-analysis retry.
 """
 
 from __future__ import annotations
@@ -142,8 +143,10 @@ def api(
     Write the API reference pages and the inventory of documented objects
 
     Store each attempt's reference on `run` before generating it, and close an attempt
-    that fails. When dynamic introspection fails, retry once with static analysis and
-    record the change in the generated Quarto metadata. An API reference
+    that fails. Warn for each selected member that cannot be imported, which the
+    reference documents from static analysis. When dynamic introspection fails elsewhere,
+    such as for an object the configuration names, retry the whole reference once with
+    static analysis and record the change in the generated Quarto metadata. An API reference
     extension failure propagates without a retry. Leave a successful reference open for
     the text export and interlinks; the build closes it.
 
@@ -203,8 +206,8 @@ def api(
         Returns
         -------
         :
-            The generated reference. A failed build closes its extension before the error
-            propagates.
+            The generated reference, after its members that fell back to static analysis
+            are reported. A failed build closes its extension before the error propagates.
         """
         ref = APIReference(
             config,
@@ -221,6 +224,9 @@ def api(
             ref.close()
             raise
         reference_sections.prune_sidebar(run.quarto_config, ref)
+        for fallback in ref.static_fallbacks:
+            log.warn(f"Could not import {fallback.path}; documented it from static analysis")
+            log.detail(fallback.reason)
         return ref
 
     try:
@@ -230,9 +236,9 @@ def api(
         if not config.dynamic:
             message = f"API reference build failed: {e}"
             raise StepError(message, detail=str(e)) from e
-        log.warn(
-            "Dynamic introspection failed for a resolved item, retrying with static analysis..."
-        )
+        failed = run.api_reference.failed_import if run.api_reference is not None else None
+        cause = f"Could not import {failed}" if failed else "Dynamic introspection failed"
+        log.warn(f"{cause}; documenting the whole API reference from static analysis")
         log.detail(str(e))
         if "api-reference" in run.quarto_config:
             run.quarto_config["api-reference"]["dynamic"] = False

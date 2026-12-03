@@ -24,7 +24,7 @@ SPEC = {
     },
     # ── great-docs.yml ───────────────────────────────────────────────
     "config": {
-        "site": {"bread-crumbs": False},
+        "quarto": {"format": {"html": {"bread-crumbs": False}}},
     },
     # ── Source files ──────────────────────────────────────────────────
     "files": {
