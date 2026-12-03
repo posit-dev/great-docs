@@ -116,7 +116,7 @@ def _denormalize(
     return None
 
 
-_GENERATED_REFERENCE = re.compile(
+GENERATED_REFERENCE = re.compile(
     r"(?:\.\.?/)*(?:reference/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.(?:html|qmd)|llms(?:-full)?\.txt)\Z"
 )
 _PATH_FIELDS = (
@@ -328,19 +328,35 @@ def rewrite_config(
     destination: Path,
     *,
     pinned: Collection[ConfigPath] = (),
+    navigation: dict[ConfigPath, str] | None = None,
 ) -> str:
     """
     Rebase documented path scalars while preserving all surrounding YAML bytes
 
-    Keep URLs, absolute paths, guide-relative ordering, and any field named in
-    `pinned` unchanged. Validate the complete result with YAML 1.2 against an
-    independently updated mapping. Reject spans shared by aliases, explicit
-    tags, or block scalars.
+    Apply the planned navigation edits alongside updates to relative filesystem
+    paths. Validate the complete result with YAML 1.2 against an independently
+    updated mapping. Reject spans shared by aliases, explicit tags, or block scalars.
+
+    Parameters
+    ----------
+    text
+        Original YAML text.
+    moves
+        Source files and directories to relocate.
+    source_dir
+        Current configuration directory.
+    destination
+        New configuration directory.
+    pinned
+        Fields whose inputs stay at their configured paths.
+    navigation
+        New navigation link values keyed by their YAML field locations.
     """
     config = read_config(text)
     expected = copy.deepcopy(config)
     nodes, unsafe = _nodes(text)
     replacements: list[tuple[int, int, str]] = []
+    paths: dict[ConfigPath, str] = navigation.copy() if navigation is not None else {}
     for path, value in config_paths(config, source_dir):
         if path in pinned:
             continue
@@ -350,8 +366,9 @@ def rewrite_config(
         check_symlinks(source_dir / value)
         target = moved_path(target, moves)
         replacement = Path(os.path.relpath(target, destination)).as_posix()
-        if replacement == value:
-            continue
+        if replacement != value:
+            paths[path] = replacement
+    for path, replacement in paths.items():
         node = nodes.get(path)
         if not isinstance(node, ScalarNode):
             raise MigrationError(f"Cannot locate a scalar source span: {path}")
@@ -560,7 +577,7 @@ def rewrite_document(
                         input_target, republished = next(iter(resolved.items()))
                         republished = republished.with_suffix(target.suffix)
                         check_symlinks(input_target)
-                    elif not resolved and _GENERATED_REFERENCE.fullmatch(unquote(url.path)):
+                    elif not resolved and GENERATED_REFERENCE.fullmatch(unquote(url.path)):
                         continue
                     elif not resolved:
                         # `target` was computed from `source`'s current, pre-move location, so
@@ -587,7 +604,7 @@ def rewrite_document(
                 if denormalized is not None:
                     input_target, republished = denormalized
                     check_symlinks(input_target)
-                elif _GENERATED_REFERENCE.fullmatch(unquote(url.path)):
+                elif GENERATED_REFERENCE.fullmatch(unquote(url.path)):
                     # Generated API pages have published identities but no repository source.
                     continue
                 else:

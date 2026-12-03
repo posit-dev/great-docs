@@ -2157,6 +2157,62 @@ def test_root_pages_move_with_the_configuration(project: Path) -> None:
     assert site_root.find_pages(layout.load_config(), layout) == [project / "docs/about.qmd"]
 
 
+def test_navigation_rebases_targets_from_the_new_configuration(project: Path) -> None:
+    notebook = "docs/getting-started.ipynb"
+    put(project, notebook, '{"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": []}')
+    put(project, "docs/using labels.qmd", "# Using Labels\n")
+    put(project, "docs/read-more.qmd", "# Read More\n")
+    config = """\
+module: sample
+quarto:
+  website:
+    navbar:
+      left:
+        - {text: Getting started, href: docs/getting-started.ipynb} # Keep this comment
+        - text: Read more
+          menu:
+            - href: "/docs/using%20labels.qmd?view=full#labels"
+            - href: reference/index.qmd
+            - href: https://example.org/docs/read-more.qmd
+            - href: "#same-page"
+    sidebar:
+      - id: docs
+        contents:
+          - section: docs/getting-started.ipynb
+            contents:
+              - file: docs/read-more.qmd
+              - docs/getting-started.ipynb
+              - read-more.qmd
+              - docs/missing.qmd
+              - "{{ contents }}"
+    page-footer:
+      right:
+        - {text: Read more, href: docs/read-more.html}
+        - {text: Review, href: docs/unknown.html}
+"""
+    put(project, "great-docs.yml", config)
+    before = snapshot(project)
+    command = ["migrate-layout", "--project-path", str(project), "--to", "docs"]
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert "href: getting-started.ipynb} # Keep this comment" in preview.output
+    assert "quarto.website.page-footer.right.1.href" in preview.output
+    assert "Confirm the published target for 'docs/missing.qmd'" in preview.output
+    assert "Confirm the published target for 'read-more.qmd'" not in preview.output
+    assert snapshot(project) == before
+
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+    assert (project / "docs/great-docs.yml").read_text() == (
+        config.replace("href: docs/getting-started.ipynb", "href: getting-started.ipynb")
+        .replace('href: "/docs/using%20labels.qmd', 'href: "/using%20labels.qmd')
+        .replace("file: docs/read-more.qmd", "file: read-more.qmd")
+        .replace("- docs/getting-started.ipynb", "- getting-started.ipynb")
+        .replace("href: docs/read-more.html", "href: read-more.html")
+    )
+    assert "Confirm the published target for 'docs/unknown.html'" in preview.output
+    assert (project / notebook).is_file()
+
+
 def test_root_page_clashing_with_the_destination_blocks_the_migration(project: Path) -> None:
     put(project, "about.qmd", "# About\n")
     put(project, "docs/about.qmd", "# Other\n")
