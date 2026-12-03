@@ -92,6 +92,23 @@ def test_writes_only_pages_quarto_renders(tmp_path: Path):
         assert "description-meta" not in untouched.read_text()
 
 
+@pytest.mark.parametrize("output", ["_reference", "_pkg/_reference", "pkg/_reference"])
+def test_updates_pages_in_an_explicit_underscore_directory(tmp_path: Path, output: str) -> None:
+    config = write_config(tmp_path, "social_cards: false\n")
+    site = tmp_path / "site"
+    public = _write(site, f"{output}/nested/page.qmd", f"{LONG}\n")
+    fragment = _write(site, f"{output}/_partial.qmd", f"{LONG}\n")
+    nested_fragment = _write(site, f"{output}/_helpers/page.qmd", f"{LONG}\n")
+    unrelated = _write(site, "_private/page.qmd", f"{LONG}\n")
+    excluded = _write(site, "skill.md", f"{LONG}\n")
+    quarto_config = {"project": {"render": ["*.qmd", "*.md", f"{output}/", "!skill.md"]}}
+
+    assert write_to_pages(site, quarto_config, config, None) == [public]
+    assert _front_matter(public)["description-meta"] == LONG
+    for untouched in (fragment, nested_fragment, unrelated, excluded):
+        assert "description-meta" not in untouched.read_text()
+
+
 def test_defers_to_a_header_description(tmp_path: Path):
     config = write_config(tmp_path, "social_cards: false\n")
     page = _write(tmp_path, "page.qmd", f"{LONG}\n")

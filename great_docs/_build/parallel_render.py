@@ -57,6 +57,7 @@ from yaml12 import parse_yaml, write_yaml
 
 from .._subprocess import TEXT_MODE_KWARGS
 from .._website import quarto_yml
+from .._website.homepage.aliases import root_alias_sources
 from . import quarto
 
 JOBS_ENV = "GREAT_DOCS_RENDER_JOBS"
@@ -1296,6 +1297,15 @@ def _finish(
         return RenderResult(fallback="some pages weren't rendered")
 
     sources = [d / output_dir for d in runner.dirs]
+    if "index" not in owners:
+        aliases = root_alias_sources(build_dir, (build_dir / item for item in project.inputs))
+        if len(aliases) == 1:
+            # Other workers can write an implicit redirect to their first page.
+            alias_input = str(PurePosixPath(aliases[0]).with_suffix(""))
+            alias_worker = owners[alias_input]
+            if not (sources[alias_worker] / "index.html").is_file():
+                return RenderResult(fallback="the root alias was not rendered")
+            owners["index"] = alias_worker
     site = build_dir / output_dir
     if site.exists():
         shutil.rmtree(site)

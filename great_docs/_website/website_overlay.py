@@ -84,7 +84,7 @@ def apply(
         return
     overlay = cast(
         "dict[str, Any]",
-        _publish_links(config.quarto_website, lambda href: _published(href, layout, pages)),
+        map_links(config.quarto_website, lambda href: _published(href, layout, pages)),
     )
     website = cast("dict[str, Any]", quarto_config.setdefault("website", {}))
     generated_navbar = cast("dict[str, Any]", website.get("navbar") or {})
@@ -176,7 +176,7 @@ def replaces_navbar_links(config: Config) -> bool:
     return not isinstance(left, list) or CONTENTS not in left
 
 
-def _publish_links(value: Any, publish: Callable[[str], str]) -> Any:
+def map_links(value: Any, publish: Callable[[str], str]) -> Any:
     """
     Copy user settings with every link passed through `publish`
 
@@ -198,12 +198,12 @@ def _publish_links(value: Any, publish: Callable[[str], str]) -> Any:
         return {
             key: publish(item)
             if key in ("href", "file") and isinstance(item, str)
-            else _publish_links(item, publish)
+            else map_links(item, publish)
             for key, item in mapping.items()
         }
     if isinstance(value, list):
         return [
-            publish(item) if isinstance(item, str) else _publish_links(item, publish)
+            publish(item) if isinstance(item, str) else map_links(item, publish)
             for item in cast("list[Any]", value)
         ]
     return value

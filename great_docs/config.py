@@ -82,7 +82,7 @@ _PARSERS: tuple[str, ...] = ("numpy", "google", "sphinx")
 _DEFAULT_REFERENCE_OUTPUT = "reference"
 
 # A directory name visible to Quarto and safe to use in a URL.
-_REFERENCE_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_REFERENCE_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
 
 
 class ConfigError(ValueError):
@@ -398,8 +398,8 @@ class Config:
         ------
         ConfigError
             If `value` is neither null nor a relative path whose directory names
-            each start with a letter or digit and contain only letters, digits, `-`
-            and `_`.
+            each start with a letter, digit or underscore and contain only letters,
+            digits, hyphens and underscores.
         """
         if value is None:
             return
@@ -408,8 +408,8 @@ class Config:
         ):
             raise ConfigError(
                 f"{config_path}: reference.output: {value!r} must be a relative directory path. "
-                "Each directory name must start with a letter or digit and contain only "
-                "letters, digits, '-' and '_'."
+                "Each directory name must start with a letter, digit or underscore and "
+                "contain only letters, digits, hyphens and underscores."
             )
 
     @staticmethod

@@ -561,15 +561,21 @@ def preparation_steps(
             listed=False,
         ),
         Step(
-            "Share sidebars",
-            lambda: passes.shared_sidebars(run, config, layout, log),
+            "Publish files beside the configuration",
+            lambda: content.site_root_files(run, config, layout),
+            fails_on=(ValueError,),
+        ),
+        Step(
+            "Resolve the homepage alias",
+            lambda: passes.homepage_alias(run, config, layout, log),
             quiet=False,
             listed=False,
         ),
         Step(
-            "Publish files beside the configuration",
-            lambda: content.site_root_files(run, config, layout),
-            fails_on=(ValueError,),
+            "Share sidebars",
+            lambda: passes.shared_sidebars(run, config, layout, log),
+            quiet=False,
+            listed=False,
         ),
     ]
     if write_quarto_config:

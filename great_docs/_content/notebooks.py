@@ -110,7 +110,7 @@ class Notebook:
             _ = destination.write_text(
                 json.dumps(self.data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
             )
-        else:
+        elif destination != self.source:
             _ = shutil.copy2(self.source, destination)
 
     def _text_cells(self) -> Iterator[dict[str, Any]]:

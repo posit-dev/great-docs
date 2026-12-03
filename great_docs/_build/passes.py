@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from .._term_player import prerender as term_prerender
 from .._website import prerender, quarto_yml, repo_links
+from .._website.homepage import aliases
 from .._website.navigation import shared_sidebar
 from . import content, freeze
 from .steps import Outcome, Skipped
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 __all__ = [
     "d2_diagrams",
     "freeze_cache",
+    "homepage_alias",
     "mock_cells",
     "repository_links",
     "shared_sidebars",
@@ -165,6 +167,21 @@ def terminal_recordings(run: Run, config: Config, layout: Layout, log: BuildLog)
             f"({done.manifest_bytes / 1024:.0f} KB of player data)"
         )
         quarto_yml.apply(run.quarto_config, done.contribution, config)
+
+
+def homepage_alias(run: Run, config: Config, layout: Layout, log: BuildLog) -> None:
+    """
+    Resolve a homepage alias after the project's final render exclusions are known
+
+    Full versioned builds resolve aliases in each version, after excluding its pages.
+    """
+    if config.has_versions and not run.watch:
+        return
+    target = aliases.preserve_root_alias(
+        layout.build_dir, run.quarto_config, config, layout, warn=log.warn
+    )
+    if target:
+        log.detail(f"Using the root alias from {target}")
 
 
 def repository_links(run: Run, config: Config, layout: Layout, log: BuildLog) -> Outcome:

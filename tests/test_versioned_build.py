@@ -317,7 +317,12 @@ class TestPreprocessVersion:
         )
         config = cast(
             "Config",
-            SimpleNamespace(seo_enabled=True, social_cards_enabled=False, bibliography=[]),
+            SimpleNamespace(
+                seo_enabled=True,
+                social_cards_enabled=False,
+                bibliography=[],
+                reference_output="reference",
+            ),
         )
         versions = self._setup_versions()
 
@@ -761,6 +766,34 @@ class TestSectionVersionScoping:
         assert _in_excluded_section(Path("migrations/v2.qmd"), excluded)
         assert not _in_excluded_section(Path("guide/intro.qmd"), excluded)
         assert not _in_excluded_section(Path("index.qmd"), excluded)
+
+    @pytest.mark.parametrize("output", ["_reference", "pkg/_reference"])
+    def test_preprocess_tracks_rendered_reference_pages(self, tmp_path: Path, output: str) -> None:
+        from tests.support import write_config
+
+        layout = _make_project(
+            tmp_path,
+            {
+                "index.qmd": "# Home",
+                f"{output}/index.qmd": "# Reference",
+                f"{output}/_partial.qmd": "Private fragment",
+                "_private/page.qmd": "Private page",
+            },
+        )
+        config = write_config(layout.package_root, f"reference: {{output: {output}}}\n")
+        versions = parse_versions_config(["0.3", "0.2"])
+
+        pages = preprocess_version(
+            layout.build_dir,
+            tmp_path / "historical",
+            versions[1],
+            versions,
+            config=config,
+            layout=layout,
+            quarto_config={"project": {"render": ["*.qmd", f"{output}/"]}},
+        )
+
+        assert sorted(pages) == sorted(["index.html", f"{output}/index.html"])
 
     def test_preprocess_excludes_scoped_sections(self, tmp_path: Path):
         source = tmp_path / "source"
@@ -4781,6 +4814,7 @@ class TestVersionConfigurationWrite:
                 seo_enabled=False,
                 social_cards_enabled=False,
                 bibliography=[],
+                reference_output="reference",
             ),
         )
 

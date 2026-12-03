@@ -320,6 +320,41 @@ def test_merge_sites_takes_pages_from_their_owners(tmp_path: Path):
     assert not (dest / "search.json").exists()
 
 
+@pytest.mark.parametrize("alias_worker", [0, 1])
+def test_finish_uses_the_worker_that_rendered_the_homepage_alias(
+    tmp_path: Path, alias_worker: int
+) -> None:
+    homepage = "guide/start.qmd"
+    other_page = "guide/first.qmd"
+    build = _write(
+        tmp_path / "build",
+        {
+            homepage: "---\ntitle: Start\naliases: [../index.html]\n---\n",
+            other_page: "---\ntitle: First\n---\n",
+        },
+    )
+    project = pr._Project(
+        inputs=[other_page, homepage], executable={}, listing_dirs=set(), page_freeze=set()
+    )
+    targets = [pr.Target(path=item, inputs=[item], cost=1) for item in project.inputs]
+    runner = pr._Runner(build, {}, targets, 2, {}, False, set(), None)
+
+    authored_redirect = '<script>var redirects = {"":"guide/start.html"};</script>'
+    implicit_redirect = '<meta http-equiv="refresh" content="0;URL=guide/first.html">'
+    for slot, directory in enumerate(runner.dirs):
+        target = targets[1 if slot == alias_worker else 0]
+        content = authored_redirect if slot == alias_worker else implicit_redirect
+        _write(directory / "_site", {"index.html": content})
+        runner.done[slot].append(
+            (target, pr._Outcome(0, "", [(target.path, 1.0)], [], 0.0, 2.0, 0.5))
+        )
+
+    result = pr._finish(build, "_site", project, runner, False, [], {})
+
+    assert result.fallback is None
+    assert (build / "_site/index.html").read_text() == authored_redirect
+
+
 def test_merge_search_orders_entries_by_page_and_prefers_owners():
     a = [
         {"href": "b.html", "title": "stale b"},

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from great_docs._project.layout import Layout
-from great_docs._website import quarto_defaults
+from great_docs._website import quarto_defaults, quarto_yml
 from tests.support import write_config
 
 
@@ -57,6 +57,24 @@ class TestRegister:
             "project": {"type": "website", "output-dir": "_site"},
             "format": {"html": {"theme": "flatly"}},
         }
+
+    @pytest.mark.parametrize("output", ["_reference", "pkg/_reference"])
+    def test_underscore_reference_gets_an_explicit_render_directory(
+        self, tmp_path: Path, output: str
+    ) -> None:
+        quarto_config = _initial()
+        config = write_config(tmp_path, f"reference: {{output: {output}}}\n")
+        layout = Layout.make(tmp_path)
+
+        quarto_defaults.register(quarto_config, config, layout)
+        quarto_yml.add_render_excludes(quarto_config, ["skill.md"])
+        quarto_defaults.register(quarto_config, config, layout)
+
+        assert quarto_config["project"]["render"] == [
+            *quarto_yml.RENDER_GLOBS,
+            f"{output}/",
+            "!skill.md",
+        ]
 
 
 class TestRegisterSite:

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from .._content import publish
+from .._content.naming import is_private_path
 from .._interlinks.sphinx_inventory import INVENTORY_FILENAME
 from ..config import Config
 from . import i18n, quarto_yml
@@ -52,7 +53,7 @@ _PATH_ENTRY_KEYS = ("file", "light", "dark")
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
     """
-    Set the output directory, render scripts and freeze mode
+    Set the output directory, render inputs, scripts and freeze mode
 
     The freeze restore script runs first when freeze mode is configured or a
     freeze cache exists. The user's `pre_render` scripts follow it. The user's
@@ -74,6 +75,15 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     """
     project = cast("dict[str, Any]", quarto_config["project"])
     project["output-dir"] = "_site"
+
+    if is_private_path(Path(config.reference_output)):
+        # Quarto's render globs skip underscore directories.
+        if project.get("render") is None:
+            project["render"] = list(quarto_yml.RENDER_GLOBS)
+        render = quarto_yml.entries(project, "render")
+        reference = f"{config.reference_output}/"
+        if reference not in render:
+            render.append(reference)
 
     pre_render: list[str] = []
     if config.freeze is not None or layout.freeze_dir.is_dir():
