@@ -727,8 +727,8 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
     """
     Copy the files `site_root.files` lists into the build
 
-    List each file in `project.resources`, where Quarto publishes it unchanged. An entry
-    that matches no file is listed as written, so a `pre_render` script can write it.
+    List each file in `project.resources` at its path from the build root. Keep unmatched
+    entries so a `pre_render` script can create the files they name.
 
     Parameters
     ----------
@@ -761,11 +761,11 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
             ) from error
     if not files.resources:
         return Skipped("no files")
+    # Quarto searches at every depth unless the resource path starts with `/`.
+    resources = tuple(f"/{path}" for path in files.resources)
     quarto_yml.apply(
         run.quarto_config,
-        Contribution(
-            resources=tuple(files.resources), render_excludes=tuple(files.render_excludes)
-        ),
+        Contribution(resources=resources, render_excludes=tuple(files.render_excludes)),
         config,
     )
     return f"{len(files.resources)} file(s) published at the site root"
