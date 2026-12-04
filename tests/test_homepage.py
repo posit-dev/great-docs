@@ -276,7 +276,9 @@ def test_rst_to_markdown_falls_back_to_the_raw_text(
 
 
 def test_landing_page_shows_name_description_and_install():
-    page = landing.markdown("fancy-lib", "Fancy things", reference_index=None, has_user_guide=False)
+    page = landing.markdown(
+        "fancy-lib", "Fancy things", reference_index=None, user_guide_entry=None
+    )
 
     assert page.startswith("## fancy-lib\n\nFancy things\n")
     assert "pip install fancy-lib" in page
@@ -284,7 +286,7 @@ def test_landing_page_shows_name_description_and_install():
 
 
 def test_landing_page_without_a_name_or_description():
-    page = landing.markdown(None, "", reference_index=None, has_user_guide=False)
+    page = landing.markdown(None, "", reference_index=None, user_guide_entry=None)
 
     assert page.startswith("## Package\n\n### Installation")
 
@@ -292,11 +294,12 @@ def test_landing_page_without_a_name_or_description():
 @pytest.mark.parametrize(("api", "guide"), [(True, False), (False, True), (True, True)])
 def test_landing_page_links_the_sections_the_site_has(api: bool, guide: bool):
     index = "api/index.qmd" if api else None
-    page = landing.markdown("pkg", "", reference_index=index, has_user_guide=guide)
+    entry = "manual/Quick Start/intro.qmd" if guide else None
+    page = landing.markdown("pkg", "", reference_index=index, user_guide_entry=entry)
 
     assert "### Get Started" in page
     assert ("(api/index.qmd)" in page) == api
-    assert ("user-guide/index.qmd" in page) == guide
+    assert ("manual/Quick%20Start/intro.qmd" in page) == guide
 
 
 def test_extract_takes_badges_after_the_heading():

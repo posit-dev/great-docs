@@ -45,6 +45,9 @@ class ContentDirectory:
     output_name: str
     strip_prefix: bool
 
+    output_move: Move | None = None
+    """The published directory before and after relocation when `output` is set"""
+
 
 def _denormalize(
     target: Path, content_directories: tuple[ContentDirectory, ...], moves: tuple[Move, ...]
@@ -76,11 +79,18 @@ def _denormalize(
         match any recognised content directory.
     """
     for directory in content_directories:
-        root = directory.source.parent
-        renamed = root / directory.output_name
+        output = directory.output_move
+        renamed = (
+            output.source if output is not None else directory.source.parent / directory.output_name
+        )
         if target.is_relative_to(renamed):
             relative = target.relative_to(renamed)
-            republished_root = moved_path(directory.source, moves).parent / directory.output_name
+            if output is not None:
+                republished_root = output.destination if moves else output.source
+            else:
+                republished_root = (
+                    moved_path(directory.source, moves).parent / directory.output_name
+                )
         elif target.is_relative_to(directory.source):
             relative = target.relative_to(directory.source)
             republished_root = moved_path(directory.source, moves)
@@ -122,6 +132,7 @@ GENERATED_REFERENCE = re.compile(
 )
 _PATH_FIELDS = (
     ("user_guide",),
+    ("user_guide", "dir"),
     ("sections", "*", "dir"),
     ("custom_pages",),
     ("custom_pages", "dir"),

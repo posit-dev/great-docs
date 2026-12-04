@@ -4,6 +4,8 @@ The homepage body for a project with no index page or README
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 __all__ = ["markdown"]
 
 
@@ -12,7 +14,7 @@ def markdown(
     description: str,
     *,
     reference_index: str | None,
-    has_user_guide: bool,
+    user_guide_entry: str | None,
 ) -> str:
     """
     Write a landing page from the package's name and description
@@ -29,8 +31,8 @@ def markdown(
     reference_index
         The API reference index page relative to the project, or `None` when the site has
         no API reference.
-    has_user_guide
-        Whether the site has a user guide.
+    user_guide_entry
+        The guide's first published page, or `None` when the site has no guide.
 
     Returns
     -------
@@ -46,8 +48,8 @@ def markdown(
     links: list[str] = []
     if reference_index is not None:
         links.append(f"- [API Reference]({reference_index}) — Full API documentation")
-    if has_user_guide:
-        links.append("- [User Guide](user-guide/index.qmd) — Guides and tutorials")
+    if user_guide_entry is not None:
+        links.append(f"- [User Guide]({quote(user_guide_entry)}) — Guides and tutorials")
     if links:
         lines += ["### Get Started", "", *links, ""]
 

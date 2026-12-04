@@ -37,6 +37,7 @@ from urllib.parse import urlsplit
 from yaml12 import read_yaml
 
 from ._config_compat import normalise_member_placement
+from ._content.naming import DEFAULT_USER_GUIDE_OUTPUT
 from ._yaml import YamlMapping
 
 if TYPE_CHECKING:
@@ -83,6 +84,7 @@ _DEFAULT_REFERENCE_OUTPUT = "reference"
 
 # A directory name visible to Quarto and safe to use in a URL.
 _REFERENCE_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+_CONTENT_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_ -]*")
 
 
 class ConfigError(ValueError):
@@ -184,6 +186,7 @@ class Config:
                     raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
             self._validate_reference_output(options.get("output"), self.config_path)
 
+        self._validate_content_paths(config)
         config = self._normalize_shorthands(config)
         self._validate_repository(config)
         extension = config["api_reference_extension"]
@@ -387,6 +390,45 @@ class Config:
                     f"{config_path}: quarto.website.sidebar: the id {sidebar_id!r} starts with "
                     f"{FULL_PREFIX!r}, which Great Docs reserves for its own sidebars."
                 )
+
+    def _validate_content_paths(self, config: ConfigDict) -> None:
+        """Validate the configured paths of guides and sections"""
+        guide = config["user_guide"]
+        if isinstance(guide, dict):
+            options = cast("ConfigDict", guide)
+            self._validate_content_output(options.get("output"), "user_guide.output")
+            if options.get("dir") is not None and not isinstance(options["dir"], str):
+                raise ConfigError(f"{self.config_path}: user_guide.dir must be a directory path.")
+            if options.get("sections") is not None and not isinstance(options["sections"], list):
+                raise ConfigError(f"{self.config_path}: user_guide.sections must be a list.")
+        entries = config["sections"]
+        if isinstance(entries, list):
+            for index, entry in enumerate(cast("list[object]", entries), start=1):
+                if not isinstance(entry, dict):
+                    continue
+                section = cast("ConfigDict", entry)
+                key = f"sections[{index}]"
+                self._validate_content_output(section.get("output"), f"{key}.output")
+                if "keep_numeric_prefixes" in section and not isinstance(
+                    section["keep_numeric_prefixes"], bool
+                ):
+                    raise ConfigError(
+                        f"{self.config_path}: {key}.keep_numeric_prefixes must be true or false."
+                    )
+
+    def _validate_content_output(self, value: object, key: str) -> None:
+        """Require a relative path Quarto can discover through its render globs"""
+        if value is None:
+            return
+        if not isinstance(value, str) or not all(
+            _CONTENT_OUTPUT_SEGMENT.fullmatch(part) and part == part.rstrip()
+            for part in value.split("/")
+        ):
+            raise ConfigError(
+                f"{self.config_path}: {key}: {value!r} must be a relative directory path. "
+                "Each directory name must start with a letter or digit and may contain "
+                "letters, digits, hyphens, underscores and internal spaces."
+            )
 
     @staticmethod
     def _validate_reference_output(value: object, config_path: Path) -> None:
@@ -1447,29 +1489,43 @@ class Config:
         return value
 
     @property
-    def user_guide(self) -> str | list[Any] | None:
+    def user_guide(self) -> str | list[Any] | ConfigDict | None:
         """
         Get the user guide configuration
 
-        Returns
-        -------
-        :
-            - None: auto-discover from conventional directories
-            - str: custom directory path for user guide files
-            - list: explicit section ordering (list of section dicts)
+        A string selects the source directory. A list orders the sections and pages.
+        A mapping can set both and name the published directory. A null value finds
+        pages in the conventional source directory.
         """
         return self["user_guide"]
 
     @property
     def user_guide_is_explicit(self) -> bool:
-        """Check if user guide uses explicit section ordering."""
-        return isinstance(self["user_guide"], list)
+        """Check whether the user guide lists its pages"""
+        return self.user_guide_sections is not None
 
     @property
     def user_guide_dir(self) -> str | None:
-        """Get the user guide directory path (only when it's a string)."""
-        val = self["user_guide"]
-        return val if isinstance(val, str) else None
+        """Get the configured source directory of the user guide"""
+        guide = self.user_guide
+        if isinstance(guide, dict):
+            return guide.get("dir")
+        return guide if isinstance(guide, str) else None
+
+    @property
+    def user_guide_sections(self) -> list[Any] | None:
+        """Get the configured user guide sections in reading order"""
+        guide = self.user_guide
+        if isinstance(guide, dict):
+            return guide.get("sections")
+        return guide if isinstance(guide, list) else None
+
+    @property
+    def user_guide_output(self) -> str:
+        """Get the published directory of the user guide"""
+        guide = self.user_guide
+        output = guide.get("output") if isinstance(guide, dict) else None
+        return output if isinstance(output, str) else DEFAULT_USER_GUIDE_OUTPUT
 
     @property
     def reference_enabled(self) -> bool:

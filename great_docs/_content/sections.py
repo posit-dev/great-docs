@@ -21,7 +21,13 @@ from .._website.navigation import navbar
 from .._yaml import add_body_class, locate_front_matter, set_front_matter_option
 from . import notebooks
 from . import publish as page_publish
-from .naming import is_private_path, published_path, strip_numeric_prefix, title_from_name
+from .naming import (
+    is_private_path,
+    published_path,
+    section_strips_prefix,
+    strip_numeric_prefix,
+    title_from_name,
+)
 from .pages import section_destination
 
 if TYPE_CHECKING:
@@ -82,13 +88,16 @@ class Section:
     blog: bool
     """Whether the section is a blog, whose posts keep their names and front matter"""
 
+    strip_prefix: bool
+    """Whether published paths drop the numeric ordering prefixes"""
+
     files: tuple[Path, ...]
     """The published pages, in sorted order"""
 
     destination: Path
     """The section's directory in the build"""
 
-    slug: str
+    output: str
     """The destination relative to the build directory, in POSIX form"""
 
     show_sidebar: bool
@@ -217,13 +226,16 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
         # Only ancestors within the section directory are consulted, since a hidden
         # directory above the project says nothing about the content inside.
         blog = options.get("type") == "blog"
+        strip_prefix = section_strips_prefix(options)
         files = sorted(
             file
             for file in source.rglob("*")
             if file.suffix in _CONTENT_SUFFIXES
             and file.name != "README.md"
             and notebooks.markdown_index(file) is None
-            and not is_private_path(published_path(file.relative_to(source), strip_prefix=not blog))
+            and not is_private_path(
+                published_path(file.relative_to(source), strip_prefix=strip_prefix)
+            )
             and not any(
                 layout.is_reserved_directory(parent)
                 for parent in file.parents
@@ -243,9 +255,10 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
                 dir=directory,
                 source=source,
                 blog=blog,
+                strip_prefix=strip_prefix,
                 files=tuple(files),
                 destination=destination,
-                slug=destination.relative_to(layout.build_dir).as_posix(),
+                output=destination.relative_to(layout.build_dir).as_posix(),
                 show_sidebar=show_sidebar,
                 index=bool(options.get("index", False)),
                 index_columns=options.get("index_columns", 2),
@@ -305,7 +318,7 @@ def publish(
     if not has_markdown_index and section.source / notebook_index.name in section.files:
         index = notebook_index
     has_user_index = has_markdown_index or index == notebook_index
-    index_href = f"{section.slug}/{index.name}"
+    index_href = f"{section.output}/{index.name}"
     section_sidebar = None
 
     if section.blog:
@@ -336,6 +349,7 @@ def publish(
             pages=pages,
             add_dates=add_dates,
             show_breadcrumbs=config.show_breadcrumbs,
+            strip_prefix=section.strip_prefix,
         )
         content_pages = [page for page in copied if page["filename"] != index.name]
         if not has_user_index and section.index:
@@ -352,12 +366,12 @@ def publish(
                 index_source = add_body_class(index_source, _NO_SIDEBAR_CLASS)
             _ = index.write_text(index_source, encoding="utf-8")
         elif not has_user_index and content_pages:
-            index_href = f"{section.slug}/{content_pages[0]['filename']}"
+            index_href = f"{section.output}/{content_pages[0]['filename']}"
 
         if section.show_sidebar:
             section_sidebar = sidebar(
                 section.title,
-                section.slug,
+                section.output,
                 copied,
                 has_index=has_user_index or section.index,
                 index_name=index.name,
@@ -405,11 +419,10 @@ def copy_pages(
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
     show_breadcrumbs: bool,
+    strip_prefix: bool = True,
 ) -> list[Page]:
     """
     Copy a default section's pages into the build
-
-    Numeric prefixes are dropped from every part of a page's path.
 
     Parameters
     ----------
@@ -428,6 +441,8 @@ def copy_pages(
     show_breadcrumbs
         Whether pages show their breadcrumbs. When false, a page that does not set
         `bread-crumbs` hides them.
+    strip_prefix
+        Whether published page paths drop their numeric ordering prefixes.
 
     Returns
     -------
@@ -436,21 +451,21 @@ def copy_pages(
     """
     copied: list[Page] = []
     for source in files:
-        # Copied paths and rewritten links must drop the same numeric prefixes
-        published = published_path(source.relative_to(source_dir), strip_prefix=True)
+        published = published_path(source.relative_to(source_dir), strip_prefix=strip_prefix)
         front_matter = page_publish.page(
             source,
             dest_dir / published,
             layout=layout,
             pages=pages,
             add_dates=add_dates,
-            strip_prefix=True,
+            strip_prefix=strip_prefix,
             show_breadcrumbs=show_breadcrumbs,
         )
         copied.append(
             {
                 "filename": str(published),
-                "title": front_matter.string("title") or title_from_name(published.stem),
+                "title": front_matter.string("title")
+                or title_from_name(strip_numeric_prefix(source.stem)),
                 "description": front_matter.string("description") or "",
                 "image": front_matter.string("image") or "",
             }

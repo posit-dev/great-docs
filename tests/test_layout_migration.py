@@ -892,6 +892,32 @@ def test_section_dir_under_destination_stays_in_place(project: Path) -> None:
     )
 
 
+def test_layout_move_keeps_configured_published_paths(project: Path) -> None:
+    put(
+        project,
+        "great-docs.yml",
+        """user_guide: {dir: docs/guide, output: manuals/start}
+sections:
+  - dir: docs/examples
+    output: Archived Examples
+    keep_numeric_prefixes: true
+""",
+    )
+    put(project, "docs/guide/notes.qmd", "[Example](../../Archived%20Examples/01-example.html)\n")
+    put(project, "docs/examples/01-example.qmd", "# Example\n")
+    result = analyse(Layout.make(project), Path("docs"))
+    assert not result.blockers
+    edit = next(edit for edit in result.edits if edit.path == project / "great-docs.yml")
+    config = read_yaml(io.StringIO(edit.after.decode()))
+    assert config["user_guide"] == {"dir": "guide", "output": "manuals/start"}
+    assert config["sections"] == [
+        {"dir": "examples", "output": "Archived Examples", "keep_numeric_prefixes": True}
+    ]
+    assert not any("Published path for this section changes" in note for note in result.follow_up)
+    note = next(edit for edit in result.edits if edit.path.name == "notes.qmd")
+    assert note.after.decode() == "[Example](../Archived%20Examples/01-example.html)\n"
+
+
 def test_destination_nested_inside_source_still_blocks(project: Path) -> None:
     put(project, "great-docs.yml", "user_guide: docs\n")
     put(project, "docs/guide.md", "# Guide\n")

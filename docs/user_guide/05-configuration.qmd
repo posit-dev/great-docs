@@ -673,7 +673,18 @@ user_guide: guides
 The path is relative to the configuration directory. If both the config option and a `user_guide/` directory
 exist, the config option takes precedence.
 
-See [User Guides](user-guides.qmd) for details on writing and organizing User Guide content.
+By default, the guide publishes under `user-guide/`. Set `output` to keep a different URL
+prefix, such as `user_guide/` on an existing site.
+
+```{.yaml filename="docs/great-docs.yml"}
+user_guide:
+  dir: user_guide
+  output: user_guide
+```
+
+Omit `dir` to use the conventional source directory. Use `sections` within the mapping
+to list pages in an explicit order, using the same entries as the list form of `user_guide`.
+See [User Guides](user-guides.qmd) for details on writing and organising guide content.
 
 ## Homepage Mode
 
@@ -851,6 +862,23 @@ sections:
 Default sections can generate a card-grid index and sidebar navigation. Blog-type sections use Quarto's
 native `listing:` directive. Posts are sorted by date and displayed with author, categories, and
 descriptions.
+
+Great Docs normally lowercases the section's directory name, replaces spaces and underscores
+with hyphens, and drops numeric prefixes from page and subdirectory names. To keep an
+existing URL such as `Tutorials/01_basics/02-setup.html`, set both options.
+
+```{.yaml filename="docs/great-docs.yml"}
+sections:
+  - title: Tutorials
+    dir: Tutorials
+    output: Tutorials
+    keep_numeric_prefixes: true
+```
+
+Each option works on its own. Blog posts already keep their numeric prefixes. Guide and
+section outputs are relative to the site root and can contain multiple directories.
+Use directory names that begin with a letter or digit. Hyphens, underscores and internal
+spaces are allowed.
 
 See [Custom Sections](custom-sections.qmd) and [Blog](blog.qmd) for full details.
 

@@ -22,7 +22,7 @@ from .._content import notebooks, publish, site_root
 from .._content import sections as authored_sections
 from .._content import user_guide as authored_guide
 from .._content.naming import title_from_name
-from .._content.pages import PageMap
+from .._content.pages import PageMap, output_destination
 from .._contribution import Contribution, NavbarLink, Sidebar
 from .._website import page_dates, quarto_yml, social_cards, website_overlay
 from .._website.ai_agents import llms_txt as llms_files
@@ -181,7 +181,9 @@ def homepage(
         pages=pages,
         page_authors=page_authors,
         has_api_reference=run.api_spec is not None,
-        has_user_guide=lambda: guide is not None,
+        user_guide_entry=lambda: (
+            authored_guide.entry(guide, output=config.user_guide_output) if guide else None
+        ),
         llms_txt=llms_files.published(config, run.api_spec),
         report=print,
     )
@@ -250,7 +252,7 @@ def user_guide(
         blend_homepage = False
 
     copied_files, resources = _publish_guide_pages(config, layout, guide, page_authors=page_authors)
-    print(f"   Copied {len(copied_files)} file(s) to docs/user-guide/")
+    print(f"   Copied {len(copied_files)} file(s) to {config.user_guide_output}/")
 
     blended_first_page = None
     if blend_homepage:
@@ -302,7 +304,7 @@ def _publish_guide_pages(
         Both are relative to the build directory.
     """
     source_dir = guide["source_dir"]
-    target_dir = layout.build_dir / authored_guide.SIDEBAR_ID
+    target_dir = output_destination(layout, config.user_guide_output)
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
     resources = publish.copy_asset_dirs(
@@ -345,7 +347,7 @@ def _promote_first_page(
     """
     Promote the first user guide page to `index.qmd` in blended homepage mode
 
-    Remove the original page from `user-guide/` after writing the homepage.
+    Remove the original page from the guide's directory after writing the homepage.
 
     Parameters
     ----------
@@ -366,14 +368,14 @@ def _promote_first_page(
     Returns
     -------
     :
-        The promoted page's former path under `user-guide/`, or `None` when no page was
+        The promoted page's former path in the guide, or `None` when no page was
         promoted.
     """
     if not guide["files"]:
         return None
 
     dest_rel = authored_guide.published(guide, guide["files"][0])
-    first_ug_path = layout.build_dir / authored_guide.SIDEBAR_ID / dest_rel
+    first_ug_path = layout.build_dir / config.user_guide_output / dest_rel
 
     if not first_ug_path.exists():
         print(f"   ⚠️  First UG page '{first_ug_path}' not found for blended homepage")
@@ -394,7 +396,7 @@ def _promote_first_page(
     first_ug_path.unlink()
 
     print("   📄 Blended homepage: first UG page → index.qmd")
-    return f"user-guide/{dest_rel}"
+    return first_ug_path.relative_to(layout.build_dir).as_posix()
 
 
 def _guide_navigation(
@@ -410,7 +412,7 @@ def _guide_navigation(
     guide
         The user guide.
     blended_first_page
-        The promoted page's former path under `user-guide/`, or `None` when no page was
+        The promoted page's former path in the guide, or `None` when no page was
         promoted.
 
     Returns
@@ -419,7 +421,8 @@ def _guide_navigation(
         The sidebar and, unless the guide's first page became the homepage, a navbar
         link to that page.
     """
-    sidebar = authored_guide.sidebar(guide)
+    output = config.user_guide_output
+    sidebar = authored_guide.sidebar(guide, output=output)
 
     # The sidebar must link to the homepage after the first guide page moves there.
     if blended_first_page:
@@ -429,7 +432,7 @@ def _guide_navigation(
     navbar: tuple[NavbarLink, ...] = ()
     if not blended_first_page:
         label = nav_navbar.USER_GUIDE.label(config)
-        navbar = (NavbarLink(label, authored_guide.entry(guide), kind="user_guide"),)
+        navbar = (NavbarLink(label, authored_guide.entry(guide, output=output), kind="user_guide"),)
     return Contribution(navbar=navbar, sidebars=(_sidebar(sidebar),))
 
 
@@ -483,7 +486,7 @@ def sections(
     if not found:
         return "No sections to process"
 
-    section_ids = {section.slug for section in found}
+    section_ids = {section.output for section in found}
     generated_ids = {
         sidebar.id for contribution in run.contributions for sidebar in contribution.sidebars
     }
@@ -510,7 +513,7 @@ def sections(
             layout,
             section.source,
             section.destination,
-            strip_prefix=not section.blog,
+            strip_prefix=section.strip_prefix,
             pages=section.files,
         )
 
@@ -523,7 +526,7 @@ def sections(
                 section.files,
                 section.source,
                 section.destination,
-                strip_prefix=True,
+                strip_prefix=section.strip_prefix,
                 report=print_warning,
             )
 
