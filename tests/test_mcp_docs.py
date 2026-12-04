@@ -399,6 +399,26 @@ class TestGenerateToolPage:
         assert "limit" in content
         assert "10" in content
 
+    def test_param_type_and_default_are_html_text(self):
+        """
+        Quarto reads the text in the spans as Markdown, where Quarto 2 makes `[a]` a span
+        """
+        tool = self._tool(
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "globs": {"type": "array", "items": {"type": "string"}, "default": ["*.py"]}
+                },
+            }
+        )
+        content = _generate_tool_page(tool, "my-server")
+        assert (
+            '<span class="doc-parameter-annotation">array&#91;string&#93;</span>'
+            ' <span class="doc-parameter-default-sep op">=</span>'
+            " <span class=\"doc-parameter-default\">&#91;'&#42;.py'&#93;</span>"
+        ) in content
+        assert "\"globs\": ['*.py']" in content
+
     def test_no_parameters_section_without_schema(self):
         content = _generate_tool_page(self._tool(), "my-server")
         assert "doc-parameters" not in content
