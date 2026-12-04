@@ -7,6 +7,8 @@ from great_docs._builtin.normalization._sphinx import (
     _convert_rst_grid_tables,
     _convert_rst_simple_tables,
     _smart_dedent,
+    convert_rst_links,
+    normalize_rst_inline_markup,
     normalize_sphinx_markup,
 )
 
@@ -117,6 +119,59 @@ def test_sphinx_normalization_registers_on_import():
     from great_docs.hooks import _object_resolved
 
     assert normalize_sphinx_markup in _object_resolved.REGISTRY
+    assert normalize_rst_inline_markup in _object_resolved.REGISTRY
+
+
+@pytest.mark.parametrize("parser", ["numpy", "google"])
+def test_rst_inline_markup_is_converted_in_other_parsers(parser: str):
+    obj = _function("Use :func:`run` with :math:`x^2` on `Polars <https://pola.rs>`_.", parser)
+
+    normalize_rst_inline_markup(obj)
+
+    assert obj.docstring.value == "Use `run()` with $x^2$ on [Polars](https://pola.rs)."
+
+
+def test_rst_inline_markup_is_left_in_doctest_examples_and_code():
+    source = ">>> f(':math:`x`')\n':math:`x`'\n\n```python\n:class:`x`\n```\n\nSee :class:`x`."
+    obj = _function(source, "numpy")
+
+    normalize_rst_inline_markup(obj)
+
+    assert obj.docstring.value == source.replace("See :class:`x`", "See `x`")
+
+
+def test_rst_inline_markup_leaves_sphinx_docstrings_to_sphinx_normalization():
+    obj = _function("`Polars <https://pola.rs>`_", "sphinx")
+
+    normalize_rst_inline_markup(obj)
+    assert obj.docstring.value == "`Polars <https://pola.rs>`_"
+
+    normalize_sphinx_markup(obj)
+    assert obj.docstring.value == "[Polars](https://pola.rs)"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("See `Polars <https://pola.rs>`_.", "See [Polars](https://pola.rs)."),
+        ("See `here\n<https://pola.rs/a_b>`__.", "See [here](https://pola.rs/a_b)."),
+        ("See `<https://pola.rs>`_.", "See <https://pola.rs>."),
+        (
+            "Uses `Kleene logic`_.\n\n.. _Kleene logic: https://w.org/Three-valued_logic",
+            "Uses [Kleene logic](https://w.org/Three-valued_logic).\n",
+        ),
+        (
+            "Uses `kleene  Logic`_.\n\n.. _Kleene logic: https://w.org",
+            "Uses [kleene Logic](https://w.org).\n",
+        ),
+        ("See `Polars <polars_>`_.\n.. _polars: https://pola.rs", "See [Polars](https://pola.rs)."),
+        ("A `structured array`_ has no target.", "A structured array has no target."),
+        ("Keep ``literal`_`` and `code`.", "Keep ``literal`_`` and `code`."),
+        ("Keep `code`_name.", "Keep `code`_name."),
+    ],
+)
+def test_rst_links_convert_to_markdown(source: str, expected: str):
+    assert convert_rst_links(source) == expected
 
 
 # ---------------------------------------------------------------------------
