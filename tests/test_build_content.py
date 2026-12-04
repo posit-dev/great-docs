@@ -1783,6 +1783,24 @@ def test_process_custom_pages_passthrough_and_raw():
         assert "*.qmd" in render
 
 
+def test_a_raw_custom_page_registers_its_site_root_stylesheet(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "",
+            "custom/widget.html": '---\nlayout: raw\n---\n<link rel="stylesheet" href="/widget.css">\n',
+            "widget.css": "body { color: navy; }\n",
+        },
+    )
+
+    assert custom_pages_step(docs, discover_user_guide(docs)) == "1 custom page(s)"
+
+    build = docs.layout.build_dir
+    assert 'href="../widget.css"' in (build / "custom/widget.html").read_text()
+    assert (build / "widget.css").read_bytes() == (tmp_path / "widget.css").read_bytes()
+    assert "/widget.css" in read_quarto_yml(build)["project"]["resources"]
+
+
 @pytest.mark.parametrize(
     "settings", ["", "custom_pages: false\n"], ids=["no-directory", "disabled"]
 )
