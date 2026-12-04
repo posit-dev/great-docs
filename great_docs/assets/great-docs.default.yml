@@ -397,9 +397,15 @@ custom_pages: null
 # : [] - (default) no files
 # : type(list) - files published unchanged at the same path, e.g. [CNAME, api.json].
 #   A name that matches no file is still published if a pre_render script writes it.
+#
+# build_files:
+# : [] - (default) no files
+# : type(list) - files or globs copied into the build for page execution, e.g. ["data/*.csv"].
+#   These files are omitted from the published site.
 site_root:
   pages: null
   files: []
+  build_files: []
 
 # Homepage
 # --------

@@ -12,9 +12,11 @@ publishing authored pages never runs the API reference extension's `setup`.
 
 from __future__ import annotations
 
+import json
 import shutil
 from functools import partial
-from glob import has_magic
+from glob import escape, has_magic
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._content import custom_pages as authored_pages
@@ -311,18 +313,20 @@ def _publish_guide_pages(
     target_dir = output_destination(layout, config.user_guide_output)
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
+    pages = page_map(config, layout, guide)
     resources = publish.copy_asset_dirs(
         layout,
         source_dir,
         target_dir,
         strip_prefix=strip_prefix,
         pages=(page["path"] for page in guide["files"]),
+        build_files=pages.build_files,
     )
     copied_files = authored_guide.copy_pages(
         guide,
         target_dir,
         layout=layout,
-        pages=page_map(config, layout, guide),
+        pages=pages,
         add_dates=add_dates,
         show_breadcrumbs=config.show_breadcrumbs,
     )
@@ -519,6 +523,7 @@ def sections(
             section.destination,
             strip_prefix=section.strip_prefix,
             pages=section.files,
+            build_files=pages.build_files,
         )
 
         published = authored_sections.publish(
@@ -717,6 +722,10 @@ def site_root_pages(
             else:
                 print_warning(f"{message}; set `{switch}` in {config_name} to stop generating it")
         destination = layout.build_dir / source.name
+        original = source.resolve()
+        # A linked repository page still refers to its neighbours at the package root.
+        if original == layout.package_root / source.name:
+            source = original
         front_matter = publish.page(
             source,
             destination,
@@ -752,10 +761,11 @@ def site_root_pages(
 
 def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
     """
-    Copy the files `site_root.files` lists into the build
+    Stage the files listed beside the configuration
 
-    List each file in `project.resources` at its path from the build root. Keep unmatched
-    entries so a `pre_render` script can create the files they name.
+    Add public files to `project.resources`. Keep unmatched public entries so a
+    `pre_render` script can create the files they name. Keep execution inputs out of the
+    published tree even when Quarto copies a linked file.
 
     Parameters
     ----------
@@ -786,9 +796,12 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
                 f"Cannot publish {path} from site_root.files: the build already wrote a "
                 "different file there. Remove it from the list or rename the file"
             ) from error
+    private = site_root.build_files(config, layout)
+    if private:
+        _stage_build_files(run, layout, private)
     paths = files.resources
     if not paths:
-        return Skipped("no files")
+        return f"{len(private)} file(s) staged for execution" if private else Skipped("no files")
     # Quarto searches at every depth unless the resource path starts with `/`.
     resources = [f"/{path}" for path in paths]
     # Quarto's resource globs also match private directories.
@@ -800,6 +813,30 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
         config,
     )
     return f"{len(paths)} file(s) published at the site root"
+
+
+def _stage_build_files(run: Run, layout: Layout, paths: list[str]) -> None:
+    """
+    Stage execution inputs and omit their copies after Quarto renders the site
+    """
+    for path in paths:
+        try:
+            _ = publish.copy_asset(layout, layout.source_dir / path, layout.build_dir / path)
+        except ValueError as error:
+            raise ValueError(f"Cannot stage {path} from site_root.build_files: {error}") from error
+    scripts = layout.build_dir / RENDER_SCRIPTS_DIR
+    scripts.mkdir(exist_ok=True)
+    hook = scripts / "omit-build-files.py"
+    manifest = hook.with_suffix(".json")
+    if hook.exists() or manifest.exists():
+        raise ValueError(f"Cannot reserve {hook.name} for site_root.build_files")
+    _ = shutil.copy2(Path(__file__).parent.parent / "assets" / hook.name, hook)
+    _ = manifest.write_text(json.dumps(paths), encoding="utf-8")
+
+    project = cast("dict[str, Any]", run.quarto_config["project"])
+    quarto_yml.entries(project, "post-render").append(f"{RENDER_SCRIPTS_DIR}/{hook.name}")
+    if inputs := site_root.render_inputs(paths):
+        quarto_yml.add_render_excludes(run.quarto_config, map(escape, inputs))
 
 
 def assets(run: Run, config: Config, layout: Layout, *, remote: Remote) -> Outcome:

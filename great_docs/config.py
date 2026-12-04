@@ -570,7 +570,7 @@ class Config:
         """
         Check that `site_root` names pages and files beside the configuration
 
-        An empty `files:` reads as an empty list.
+        Empty `files:` and `build_files:` read as empty lists.
 
         Parameters
         ----------
@@ -588,8 +588,7 @@ class Config:
         ------
         ConfigError
             If `site_root` is not a mapping, `pages` is not null, false or a list of file
-            names, or `files` is not a list of relative paths that stay beside or below the
-            configuration.
+            names, or a file setting contains paths outside the configuration directory.
         """
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: site_root: {value!r} must be a mapping.")
@@ -606,23 +605,24 @@ class Config:
                     "of page names or globs beside the configuration, such as [overview.qmd]."
                 )
 
-        files = site_root.get("files")
-        if files is None:
-            files = site_root["files"] = []
-        if not isinstance(files, list) or not all(
-            isinstance(name, str) and name for name in cast("list[object]", files)
-        ):
-            raise ConfigError(
-                f"{config_path}: site_root.files: {files!r} must be a list of file names or "
-                "globs, such as [CNAME, api.json]."
-            )
-        for name in cast("list[str]", files):
-            path = PurePosixPath(name.replace("\\", "/"))
-            if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+        for key in ("files", "build_files"):
+            files = site_root.get(key)
+            if files is None:
+                files = site_root[key] = []
+            if not isinstance(files, list) or not all(
+                isinstance(name, str) and name for name in cast("list[object]", files)
+            ):
                 raise ConfigError(
-                    f"{config_path}: site_root.files: {name!r} must be a path relative to "
-                    "the configuration, without `..`."
+                    f"{config_path}: site_root.{key}: {files!r} must be a list of file names or "
+                    "globs, such as [CNAME, api.json]."
                 )
+            for name in cast("list[str]", files):
+                path = PurePosixPath(name.replace("\\", "/"))
+                if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+                    raise ConfigError(
+                        f"{config_path}: site_root.{key}: {name!r} must be a path relative to "
+                        "the configuration, without `..`."
+                    )
         return site_root
 
     @staticmethod
@@ -1342,6 +1342,13 @@ class Config:
     def site_root_files(self) -> list[str]:
         """The files and globs beside the configuration to publish unchanged"""
         return self["site_root.files"]
+
+    @property
+    def site_root_build_files(self) -> list[str]:
+        """
+        Files and globs beside the configuration that pages can read during execution
+        """
+        return self["site_root.build_files"]
 
     @property
     def dark_mode_toggle(self) -> bool:

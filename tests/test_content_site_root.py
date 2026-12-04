@@ -4,6 +4,8 @@ Tests for the pages and files that publish at the site root from beside the conf
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -359,6 +361,99 @@ def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
         "!/_gd_scripts/**",
     ]
     assert "!raw.md" in project["render"]
+
+
+def test_execution_inputs_keep_their_paths_and_are_omitted_from_output(tmp_path: Path) -> None:
+    docs = _docs_project(
+        tmp_path,
+        'site_root:\n  files: [CNAME]\n  build_files: ["data/*.csv", private.md]\n',
+        {
+            "CNAME": "docs.example.com\n",
+            "data/private.csv": "series,value\nA,1\n",
+            "private.md": "# Scratch notes\n",
+            "about.qmd": "# About\n",
+        },
+    )
+    validate(docs._config, docs.layout)
+    assert _names(find_pages(docs._config, docs.layout)) == ["about.qmd"]
+    project: dict[str, object] = {"type": "website", "post-render": "custom.py"}
+    run = make_run(docs, quarto_config={"project": project})
+
+    content.site_root_files(run, docs._config, docs.layout)
+
+    build = docs.layout.build_dir
+    assert (build / "data/private.csv").read_bytes() == b"series,value\nA,1\n"
+    assert (build / "private.md").read_text() == "# Scratch notes\n"
+    assert project["resources"] == ["/CNAME"]
+    assert "!private.md" in run.quarto_config["project"]["render"]
+    assert project["post-render"] == ["custom.py", "_gd_scripts/omit-build-files.py"]
+
+    site = build / "_site"
+    _write(site, {"data/private.csv": "series,value\nA,1\n", "CNAME": "docs.example.com\n"})
+    hook = [sys.executable, str(build / "_gd_scripts/omit-build-files.py")]
+    subprocess.run(hook, check=True)
+    assert not (site / "data/private.csv").exists()
+    assert (site / "CNAME").read_text() == "docs.example.com\n"
+    assert (build / "data/private.csv").is_file()
+
+    _write(site, {"data/private.csv": "An unrelated output\n"})
+    result = subprocess.run(hook, capture_output=True)
+    assert result.returncode != 0
+    assert b"a different output occupies its site path" in result.stderr
+    assert (site / "data/private.csv").read_text() == "An unrelated output\n"
+
+
+def test_execution_input_is_not_copied_at_a_second_section_path(tmp_path: Path) -> None:
+    docs = _docs_project(
+        tmp_path,
+        "sections:\n  - title: Examples\n    dir: Worked_Examples\n"
+        "site_root:\n  build_files: ['Worked_Examples/**/private.csv']\n",
+        {
+            "Worked_Examples/01-setup/intro.qmd": "[Data](data/private.csv)\n",
+            "Worked_Examples/01-setup/data/private.csv": "private\n",
+            "Worked_Examples/01-setup/data/public.csv": "public\n",
+        },
+    )
+    validate(docs._config, docs.layout)
+    run = make_run(docs, quarto_config={"project": {"type": "website"}})
+    content.sections(run, docs._config, docs.layout, page_authors=[])
+    content.site_root_files(run, docs._config, docs.layout)
+
+    build = docs.layout.build_dir
+    assert (build / "Worked_Examples/01-setup/data/private.csv").read_text() == "private\n"
+    assert (build / "worked-examples/setup/data/public.csv").read_text() == "public\n"
+    assert not (build / "worked-examples/setup/data/private.csv").exists()
+    page = (build / "worked-examples/setup/intro.qmd").read_text()
+    assert "[Data](../../Worked_Examples/01-setup/data/private.csv)" in page
+
+
+@pytest.mark.parametrize(
+    ("config", "files", "message"),
+    [
+        (
+            "site_root: {build_files: [data.csv], files: ['*.csv']}\n",
+            {"data.csv": ""},
+            "site_root.files publishes it",
+        ),
+        (
+            "site_root: {build_files: [search.json]}\n",
+            {"search.json": ""},
+            "Quarto write the search index",
+        ),
+        (
+            "site_root: {build_files: [user_guide/private.md]}\n",
+            {"user_guide/private.md": "# An existing guide page\n"},
+            "a page publishes there",
+        ),
+    ],
+)
+def test_execution_inputs_cannot_replace_published_files(
+    tmp_path: Path, config: str, files: dict[str, str], message: str
+) -> None:
+    docs = _docs_project(tmp_path, config, files)
+
+    with pytest.raises(ValueError, match=message):
+        validate(docs._config, docs.layout)
 
 
 def test_listed_support_files_follow_their_section_pages(tmp_path: Path, capsys):
