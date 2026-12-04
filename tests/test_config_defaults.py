@@ -90,6 +90,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "max_members_on_same_page": 5,
     "logo": {"light": None, "dark": None, "show_title": False},
     "favicon": None,
+    "show_release_badge": True,
     "hero": {
         "enabled": None,
         "logo": None,
