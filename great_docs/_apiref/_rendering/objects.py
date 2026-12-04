@@ -31,7 +31,7 @@ from great_docs.pandoc.blocks import (
     Para,
 )
 from great_docs.pandoc.components import Attr
-from great_docs.pandoc.inlines import Code, Inline, Inlines, Inlines0, Link, Span
+from great_docs.pandoc.inlines import Inline, Inlines, Inlines0, Link, Span
 
 from .. import content
 from .._docstring_sections import (
@@ -46,8 +46,10 @@ from .._docstring_sections import (
 from .._docstring_summary import summary_lines
 from .._format import (
     HAS_RUFF,
-    escape_emphasis,
-    fence_indented_code,
+    code_html,
+    docstring_markdown,
+    escape_code_text,
+    escape_prose,
     format_name,
     format_see_also,
     format_value,
@@ -354,7 +356,8 @@ class ObjectRenderer(BaseRenderer):
                 return ""
             elif isinstance(ann, str):
                 # The syntax and literals between names, such as the `*` of `*Ts`
-                return escape_emphasis(repr_obj(ann))
+                # and the brackets of `list[str]`
+                return escape_code_text(repr_obj(ann))
             elif isinstance(ann, gf.ExprName):
                 return markdown_escape(ann.name)
             else:
@@ -395,8 +398,9 @@ class ObjectRenderer(BaseRenderer):
         items: list[InlineContentItem] = []
 
         if name:
-            # Escape `**kwargs` and `global_`: Quarto 2 reads them as unclosed emphasis
-            items.append(Span(escape_emphasis(name), Attr(classes=["doc-parameter-name"])))
+            # Escape `**kwargs`, `global_` and the brackets of `Alias[T]`: Quarto 2 reads
+            # them as unclosed emphasis and as a span
+            items.append(Span(escape_code_text(name), Attr(classes=["doc-parameter-name"])))
 
         if annotation:
             if isinstance(annotation, gf.Expr):
@@ -407,6 +411,9 @@ class ObjectRenderer(BaseRenderer):
                     if HAS_RUFF and len(str(annotation)) > 79
                     else self.render_annotation(annotation)
                 )
+            else:
+                # A docstring's type text, such as `a {str:DataType} dict`, is Markdown
+                annotation = escape_prose(annotation)
 
             items.extend(
                 [
@@ -701,9 +708,9 @@ class ObjectRenderer(BaseRenderer):
         Returns
         -------
         :
-            The text as written in the docstring, with indented code fenced for Quarto 2.
+            The text as written in the docstring, prepared for Quarto 2 by `docstring_markdown`.
         """
-        return fence_indented_code(el.value)
+        return docstring_markdown(el.value)
 
     def render_examples_section(self, el: gf.DocstringSectionExamples) -> BlockContent:
         """
@@ -740,7 +747,7 @@ class ObjectRenderer(BaseRenderer):
         if isinstance(el, ExampleCode):
             return CodeBlock(el.value, Attr(classes=["python"]))
         if isinstance(el, ExampleText):
-            return fence_indented_code(el.value)
+            return docstring_markdown(el.value)
         return ""
 
     def render_deprecated_section(self, el: gf.DocstringSectionDeprecated) -> BlockContent:
@@ -787,9 +794,9 @@ class ObjectRenderer(BaseRenderer):
         Returns
         -------
         :
-            The section's description, with indented code fenced for Quarto 2.
+            The section's description, prepared for Quarto 2 by `docstring_markdown`.
         """
-        return fence_indented_code(el.value.description)
+        return docstring_markdown(el.value.description)
 
     def render_warnings_section(self, el: DocstringSectionWarnings) -> BlockContent:
         """
@@ -803,9 +810,9 @@ class ObjectRenderer(BaseRenderer):
         Returns
         -------
         :
-            The text as written in the docstring, with indented code fenced for Quarto 2.
+            The text as written in the docstring, prepared for Quarto 2 by `docstring_markdown`.
         """
-        return fence_indented_code(el.value)
+        return docstring_markdown(el.value)
 
     def render_notes_section(self, el: DocstringSectionNotes) -> BlockContent:
         """
@@ -819,9 +826,9 @@ class ObjectRenderer(BaseRenderer):
         Returns
         -------
         :
-            The text as written in the docstring, with indented code fenced for Quarto 2.
+            The text as written in the docstring, prepared for Quarto 2 by `docstring_markdown`.
         """
-        return fence_indented_code(el.value)
+        return docstring_markdown(el.value)
 
     def render_see_also_section(self, el: DocstringSectionSeeAlso) -> BlockContent:
         """
@@ -896,8 +903,8 @@ class ObjectRenderer(BaseRenderer):
             # references can be processed. Pandoc does not process any markup
             # within backquotes `...`, but it does if the markup is within
             # html code tags.
-            desc = fence_indented_code(el.description or "")
-            return Code(str(term)).html, desc
+            desc = docstring_markdown(el.description or "")
+            return code_html(str(term)), desc
 
         # For Returns/Yields/Receives, merge consecutive unnamed items that
         # share the same annotation (griffe splits continuation paragraphs
