@@ -8,6 +8,13 @@
 # from its directory, including assets, bibliography, CSS, and render hooks.
 # Keep package metadata and Python source paths relative to the package root.
 
+# Package Root
+# ------------
+# Use this when a repository keeps the docs and package in separate directories.
+# : null - (default) detect the package root from the project directory
+# : type(str) - path from this file to the package directory, e.g. ../python/my_package
+package_root: null
+
 # Module Name
 # -----------
 # Importable module name, when it differs from the project name

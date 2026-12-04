@@ -12,6 +12,7 @@ from great_docs.config import DEFAULT_CONFIG, create_default_config
 # great-docs.default.yml. Do NOT import DEFAULT_CONFIG for this constant --
 # that would defeat the check.
 FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
+    "package_root": None,
     "module": None,
     "display_name": None,
     "project_type": "python",

@@ -121,7 +121,7 @@ def build(
             else Path.cwd() / layout.site_dir.relative_to(checkout.resolve())
         )
         _check_replaceable(output_path)
-        scripts = _install(checkout, Path(temporary) / "venv", report=report)
+        scripts = _install(layout.package_root, Path(temporary) / "venv", report=report)
 
         report("🔨 Building documentation...")
         command = [str(scripts / _executable("great-docs")), "build"]
@@ -293,7 +293,7 @@ def _clone(
     selected = (checkout / config_path).resolve() if config_path else None
     if selected is not None and not selected.is_relative_to(checkout.resolve()):
         raise LayoutError("Remote configuration must remain inside the checkout")
-    layout = Layout.make(checkout, selected)
+    layout = Layout.make(checkout, selected, checkout=checkout)
 
     # Fetch failures leave the shallow history, which builds with fewer features
     if not shallow:

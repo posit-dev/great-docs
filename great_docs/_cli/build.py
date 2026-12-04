@@ -538,7 +538,7 @@ def _freeze_info(project_root: Path, persist_dir: Path, layout: Layout | None = 
             frontmatter = _extract_frontmatter(content)
             match = freeze_re.search(frontmatter) or exec_freeze_re.search(frontmatter)
             if match:
-                rel_path = str(qmd_file.relative_to(project_root))
+                rel_path = os.path.relpath(qmd_file, project_root)
                 per_page_modes[rel_path] = match.group(1).strip()
 
     if per_page_modes:
@@ -635,9 +635,9 @@ def freeze(
     survive future builds.
 
     PAGES are paths to .qmd files relative to your project root (e.g.,
-    'docs/user_guide/benchmarks.qmd'). Quarto always executes code when rendering
-    individual files, even with freeze enabled (this is how you update
-    frozen outputs).
+    'docs/user_guide/benchmarks.qmd'). If your documentation is outside the package
+    root, give paths relative to the configuration directory. Quarto always executes
+    code when rendering individual files, even with freeze enabled.
 
     Use '--clean' to wipe the entire '_freeze/' cache before re-executing.
     This forces a full refresh of all specified pages from scratch.
@@ -672,7 +672,10 @@ def freeze(
         click.echo("Error: Specify at least one PAGE, or use --info.", err=True)
         sys.exit(1)
 
-    missing = [p for p in pages if not (project_root / p).is_file()]
+    page_root = (
+        project_root if layout.source_dir.is_relative_to(project_root) else layout.source_dir
+    )
+    missing = [p for p in pages if not (page_root / p).is_file()]
     if missing:
         for page in missing:
             click.echo(f"Error: Page not found: {page}", err=True)
@@ -753,7 +756,8 @@ def freeze(
     build_freeze = build_dir / "_freeze"
     if build_freeze.is_dir() and rendered:
         click.echo()
-        click.echo(f"Persisting _freeze/ → {persist_dir.relative_to(project_root)}/")
+        cache_path = os.path.relpath(persist_dir, project_root)
+        click.echo(f"Persisting _freeze/ → {cache_path}/")
         updated_files = freeze_cache.merge(
             build_freeze, persist_dir, rendered_pages=rendered.values()
         )
@@ -762,7 +766,7 @@ def freeze(
         # Show git status hint
         click.echo()
         click.echo("To commit the updated freeze cache:")
-        click.echo(f"  git add {persist_dir.relative_to(project_root)}/")
+        click.echo(f"  git add {cache_path}/")
         click.echo(f'  git commit -m "Update freeze cache for {", ".join(rendered)}"')
     elif not rendered:
         click.echo()

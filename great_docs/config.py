@@ -41,6 +41,7 @@ from ._content.naming import DEFAULT_USER_GUIDE_OUTPUT
 from ._yaml import YamlMapping
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Any, TypeAlias
 
     ConfigDict: TypeAlias = dict[str, Any]
@@ -91,6 +92,30 @@ class ConfigError(ValueError):
     """A configuration value that great-docs cannot build with"""
 
 
+def read_user_settings(path: Path, *, report: Callable[[str], None]) -> ConfigDict:
+    """Read authored settings and report unreadable or non-mapping configuration"""
+    try:
+        with open(path, encoding="utf-8") as file:
+            value = read_yaml(file)
+    except FileNotFoundError:
+        return {}
+    except ValueError as error:
+        report(f"Warning: Error parsing great-docs.yml: {error}")
+        return {}
+    except OSError as error:
+        report(f"Warning: Could not read great-docs.yml: {error}")
+        return {}
+
+    if isinstance(value, dict):
+        return cast("ConfigDict", value)
+    if value is not None:
+        report(
+            "Warning: great-docs.yml must be a mapping of options; "
+            f"got {type(value).__name__}. Using defaults."
+        )
+    return {}
+
+
 class Config:
     """
     Configuration manager for Great Docs.
@@ -137,29 +162,7 @@ class Config:
             The loaded configuration merged with defaults.
         """
         config = copy.deepcopy(DEFAULT_CONFIG)
-        self._user_config: ConfigDict = {}
-
-        if self.config_path.exists():
-            try:
-                with open(self.config_path, "r", encoding="utf-8") as f:
-                    user_config = read_yaml(f)
-
-                if user_config is None:
-                    user_config = {}
-
-                if not isinstance(user_config, dict):
-                    # A valid YAML document that isn't a mapping (a list, a bare
-                    # scalar) has no config to contribute; the defaults stand.
-                    print(
-                        "Warning: great-docs.yml must be a mapping of options; "
-                        f"got {type(user_config).__name__}. Using defaults."
-                    )
-                else:
-                    self._user_config = cast("ConfigDict", user_config)
-            except ValueError as e:
-                print(f"Warning: Error parsing great-docs.yml: {e}")
-            except OSError as e:
-                print(f"Warning: Could not read great-docs.yml: {e}")
+        self._user_config = read_user_settings(self.config_path, report=print)
 
         normalised = normalise_member_placement(
             self._user_config,

@@ -12877,9 +12877,9 @@ def test_cli_config_error():
     """CLI config command handles errors gracefully."""
     runner = CliRunner()
 
-    with patch("great_docs.config.create_default_config") as mock_create:
-        mock_create.side_effect = OSError("config error")
-
+    with patch(
+        "great_docs._cli.project.write_config_template", side_effect=OSError("config error")
+    ):
         with tempfile.TemporaryDirectory() as tmp_dir:
             result = runner.invoke(config, ["--project-path", tmp_dir, "--force"])
             assert result.exit_code == 1

@@ -14,7 +14,7 @@ from .._build.steps import PROJECT_ERRORS, USER_CODE_ERRORS
 from .._project import Project
 from .._project.layout import CONVENTIONAL_DOC_DIRS, Layout, _find_package_root
 from .._project.remote import HttpRemote
-from .._project.scaffold import update_gitignore
+from .._project.scaffold import update_gitignore, write_config_template
 from .._reference.exports import Exports
 from .._website import changelog as changelog_page
 from .._website import quarto_yml, website_overlay
@@ -126,10 +126,6 @@ def config(project_path: str | None, force: bool, config_path: str | None = None
       great-docs config --force             # Overwrite existing file
       great-docs config --project-path ../pkg
     """
-    from pathlib import Path
-
-    from ..config import create_default_config
-
     try:
         project_root = Path(project_path) if project_path else Path.cwd()
         layout = Layout.make(project_root, Path(config_path) if config_path else None, create=True)
@@ -142,9 +138,7 @@ def config(project_path: str | None, force: bool, config_path: str | None = None
                 click.echo("Cancelled.")
                 return
 
-        config_content = create_default_config()
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        config_path.write_text(config_content, encoding="utf-8")
+        write_config_template(layout)
         update_gitignore(layout, report=click.echo)
         click.echo(f"✓ Created {config_path}")
         click.echo("\nEdit this file to customize your documentation settings.")
@@ -424,6 +418,9 @@ def migrate_layout(
                 if candidate.is_file():
                     check_symlinks(candidate)
         layout = Layout.make(root, Path(config_path) if config_path else None)
+        if not layout.source_dir.is_relative_to(layout.package_root):
+            click.echo("No migration is needed. The documentation already has its own directory.")
+            return
         target = root / destination
         is_default_destination = (
             ctx.get_parameter_source("destination") == click.core.ParameterSource.DEFAULT
