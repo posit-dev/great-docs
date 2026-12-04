@@ -223,7 +223,7 @@ def _generate_sidebar(
 
     for section in sections:
         if section.title:
-            if current_entry is not None:
+            if current_entry is not None and current_entry["contents"]:
                 contents.append(current_entry)
 
             in_subsection = False
@@ -243,12 +243,12 @@ def _generate_sidebar(
 
         # A section that precedes any titled section attaches at the top level.
         dest: list[Any] = contents if current_entry is None else current_entry["contents"]
-        if in_subsection:
+        if in_subsection and links:
             dest.append({"section": section.subtitle, "contents": links})
         else:
             dest.extend(links)
 
-    if current_entry is not None:
+    if current_entry is not None and current_entry["contents"]:
         contents.append(current_entry)
 
     if sidebar is None:

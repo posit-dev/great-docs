@@ -22,6 +22,7 @@ from great_docs._source_refs import fenced_code_spans, inline_code_spans, source
 from great_docs._website import quarto_defaults
 from great_docs._yaml import YamlScalar, YamlValue
 
+from . import frontmatter_paths
 from .model import (
     DuplicateYAMLKey,
     MigrationError,
@@ -43,6 +44,9 @@ class ContentDirectory:
     source: Path
     output_name: str
     strip_prefix: bool
+
+    output_move: Move | None = None
+    """The published directory before and after relocation when `output` is set"""
 
 
 def _denormalize(
@@ -75,11 +79,18 @@ def _denormalize(
         match any recognised content directory.
     """
     for directory in content_directories:
-        root = directory.source.parent
-        renamed = root / directory.output_name
+        output = directory.output_move
+        renamed = (
+            output.source if output is not None else directory.source.parent / directory.output_name
+        )
         if target.is_relative_to(renamed):
             relative = target.relative_to(renamed)
-            republished_root = moved_path(directory.source, moves).parent / directory.output_name
+            if output is not None:
+                republished_root = output.destination if moves else output.source
+            else:
+                republished_root = (
+                    moved_path(directory.source, moves).parent / directory.output_name
+                )
         elif target.is_relative_to(directory.source):
             relative = target.relative_to(directory.source)
             republished_root = moved_path(directory.source, moves)
@@ -116,11 +127,12 @@ def _denormalize(
     return None
 
 
-_GENERATED_REFERENCE = re.compile(
+GENERATED_REFERENCE = re.compile(
     r"(?:\.\.?/)*(?:reference/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\.(?:html|qmd)|llms(?:-full)?\.txt)\Z"
 )
 _PATH_FIELDS = (
     ("user_guide",),
+    ("user_guide", "dir"),
     ("sections", "*", "dir"),
     ("custom_pages",),
     ("custom_pages", "dir"),
@@ -137,6 +149,8 @@ _PATH_FIELDS = (
     ("pre_render", "*"),
     ("freeze", "pre_render"),
     ("freeze", "pre_render", "*"),
+    ("quarto", "project", "post-render"),
+    ("quarto", "project", "post-render", "*"),
     ("logo",),
     ("logo", "light"),
     ("logo", "dark"),
@@ -148,6 +162,8 @@ _PATH_FIELDS = (
     ("favicon", "apple_touch"),
     ("favicon", "og_image"),
     ("include_in_header", "*", "file"),
+    ("llms_txt", "index"),
+    ("llms_txt", "full"),
     ("skill", "file"),
     ("skill", "extra_body"),
     ("skill", "skills", "*", "file"),
@@ -326,19 +342,35 @@ def rewrite_config(
     destination: Path,
     *,
     pinned: Collection[ConfigPath] = (),
+    navigation: dict[ConfigPath, str] | None = None,
 ) -> str:
     """
     Rebase documented path scalars while preserving all surrounding YAML bytes
 
-    Keep URLs, absolute paths, guide-relative ordering, and any field named in
-    `pinned` unchanged. Validate the complete result with YAML 1.2 against an
-    independently updated mapping. Reject spans shared by aliases, explicit
-    tags, or block scalars.
+    Apply the planned navigation edits alongside updates to relative filesystem
+    paths. Validate the complete result with YAML 1.2 against an independently
+    updated mapping. Reject spans shared by aliases, explicit tags, or block scalars.
+
+    Parameters
+    ----------
+    text
+        Original YAML text.
+    moves
+        Source files and directories to relocate.
+    source_dir
+        Current configuration directory.
+    destination
+        New configuration directory.
+    pinned
+        Fields whose inputs stay at their configured paths.
+    navigation
+        New navigation link values keyed by their YAML field locations.
     """
     config = read_config(text)
     expected = copy.deepcopy(config)
     nodes, unsafe = _nodes(text)
     replacements: list[tuple[int, int, str]] = []
+    paths: dict[ConfigPath, str] = navigation.copy() if navigation is not None else {}
     for path, value in config_paths(config, source_dir):
         if path in pinned:
             continue
@@ -348,8 +380,9 @@ def rewrite_config(
         check_symlinks(source_dir / value)
         target = moved_path(target, moves)
         replacement = Path(os.path.relpath(target, destination)).as_posix()
-        if replacement == value:
-            continue
+        if replacement != value:
+            paths[path] = replacement
+    for path, replacement in paths.items():
         node = nodes.get(path)
         if not isinstance(node, ScalarNode):
             raise MigrationError(f"Cannot locate a scalar source span: {path}")
@@ -486,6 +519,130 @@ def _rewrite_bibliography(
     return frontmatter, inputs
 
 
+_INCLUDE_FIELDS = ("include-in-header", "include-before-body", "include-after-body")
+_FRONTMATTER_FIELDS = ("image", "bibliography", "csl", "resources", *_INCLUDE_FIELDS)
+
+
+def _frontmatter_fields(
+    value: YamlValue, path: ConfigPath = ()
+) -> Iterator[tuple[ConfigPath, YamlValue]]:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str):
+                nested = (*path, key)
+                if key in _FRONTMATTER_FIELDS:
+                    yield nested, child
+                else:
+                    yield from _frontmatter_fields(child, nested)
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _frontmatter_fields(child, (*path, index))
+
+
+def _frontmatter_values(field: str, value: YamlValue) -> Iterator[YamlValue]:
+    entries = (
+        value
+        if isinstance(value, list) and field in ("resources", "bibliography", *_INCLUDE_FIELDS)
+        else [value]
+    )
+    for item in entries:
+        if field in _INCLUDE_FIELDS and isinstance(item, dict):
+            if item.keys() == {"text"} and isinstance(item["text"], str):
+                continue
+            if item.keys() == {"file"}:
+                item = item["file"]
+        yield item
+
+
+def _rewrite_frontmatter(
+    text: str, source: Path, relocated: Path, moves: tuple[Move, ...]
+) -> tuple[str, set[Path], list[Note]]:
+    """
+    Rebase bibliography entries and verify other front-matter file references
+
+    Return a located blocking reason for each value whose target cannot be preserved.
+    """
+    match = re.match(r"\A---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
+    if match is None:
+        return text, set(), []
+    body = match[1]
+    start = match.start(1)
+    inputs: set[Path] = set()
+    blockers: list[Note] = []
+
+    def block(field: str, offset: int, reason: str) -> None:
+        line, snippet = _locate(text, start + offset)
+        blockers.append(
+            Note(
+                f"{source}: Check the front-matter {field} value. {reason}.",
+                category="Frontmatter References to Resolve",
+                path=source,
+                line=line,
+                snippet=snippet,
+            )
+        )
+
+    bibliography_error: str | None = None
+    try:
+        config = read_config(body)
+        nodes, unsafe = _nodes(body)
+        if "bibliography" in config:
+            try:
+                rewritten, bibliography_inputs = _rewrite_bibliography(
+                    body, source, relocated, moves
+                )
+            except (MigrationError, OSError, ValueError) as error:
+                bibliography_error = str(error)
+            else:
+                inputs.update(bibliography_inputs)
+                if rewritten != body:
+                    text = text[:start] + rewritten + text[match.end(1) :]
+                    nodes, unsafe = _nodes(rewritten)
+    except MigrationError as error:
+        fields = "|".join(_FRONTMATTER_FIELDS)
+        for field_match in re.finditer(rf"(?m)^[ \t]*(?P<field>{fields})[ \t]*:", body):
+            block(field_match["field"], field_match.start(), str(error))
+        return text, inputs, blockers
+
+    for path, value in _frontmatter_fields(config):
+        field = str(path[-1])
+        parent = nodes.get(path[:-1])
+        keys: list[tuple[Node, Node]] = parent.value if isinstance(parent, MappingNode) else []
+        key = next(
+            (key for key, _ in keys if isinstance(key, ScalarNode) and key.value == field),
+            None,
+        )
+        if key is None:
+            offset = parent.start_mark.index if parent is not None else 0
+            block(
+                field, offset, "Make this inherited file reference explicit before moving the page"
+            )
+            continue
+        offset = key.start_mark.index
+        if path == ("bibliography",):
+            if bibliography_error is not None:
+                block(field, offset, bibliography_error)
+            continue
+        try:
+            _check_span(path, nodes, unsafe)
+        except MigrationError as error:
+            block(field, offset, str(error))
+            continue
+        for item in _frontmatter_values(field, value):
+            if not isinstance(item, str) or not item:
+                block(field, offset, f"{item!r} is not a supported file value")
+                continue
+            try:
+                inputs.update(
+                    frontmatter_paths.verify_path(
+                        item, source.parent, relocated.parent, moves, resources=field == "resources"
+                    )
+                )
+            except (MigrationError, OSError, ValueError) as error:
+                block(field, offset, str(error))
+    return text, inputs, blockers
+
+
 def rewrite_document(
     text: str,
     source: Path,
@@ -558,7 +715,7 @@ def rewrite_document(
                         input_target, republished = next(iter(resolved.items()))
                         republished = republished.with_suffix(target.suffix)
                         check_symlinks(input_target)
-                    elif not resolved and _GENERATED_REFERENCE.fullmatch(unquote(url.path)):
+                    elif not resolved and GENERATED_REFERENCE.fullmatch(unquote(url.path)):
                         continue
                     elif not resolved:
                         # `target` was computed from `source`'s current, pre-move location, so
@@ -585,7 +742,7 @@ def rewrite_document(
                 if denormalized is not None:
                     input_target, republished = denormalized
                     check_symlinks(input_target)
-                elif _GENERATED_REFERENCE.fullmatch(unquote(url.path)):
+                elif GENERATED_REFERENCE.fullmatch(unquote(url.path)):
                     # Generated API pages have published identities but no repository source.
                     continue
                 else:
@@ -720,59 +877,9 @@ def rewrite_document(
                     snippet=snippet,
                 )
             )
-        frontmatter = re.match(r"\A---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
-        if frontmatter:
-            body = frontmatter[1]
-            bibliography = re.search(r"(?m)^[ \t]*bibliography[ \t]*:", body)
-            bibliography_rewritten = False
-            if bibliography is not None:
-                try:
-                    body, bibliography_inputs = _rewrite_bibliography(
-                        body, source, relocated, moves
-                    )
-                except (MigrationError, OSError, ValueError):
-                    pass
-                else:
-                    bibliography_rewritten = True
-                    inputs.update(bibliography_inputs)
-                    text = text[: frontmatter.start(1)] + body + text[frontmatter.end(1) :]
-            fields = "image|bibliography|csl|resources|include-in-header|include-before-body|include-after-body"
-            field_match = next(
-                (
-                    match
-                    for match in re.finditer(
-                        rf"(?m)^(?P<indent>[ \t]*)(?P<field>{fields})[ \t]*:", body
-                    )
-                    if not (
-                        bibliography_rewritten
-                        and match.group("field") == "bibliography"
-                        and not match.group("indent")
-                    )
-                ),
-                None,
-            )
-            if field_match:
-                line, snippet = _locate(text, frontmatter.start(1) + field_match.start())
-                end = body.find("\n", field_match.end())
-                if end == -1:
-                    end = len(body)
-                values = [body[field_match.end() : end].strip()]
-                indent = len(field_match.group("indent"))
-                for item in body[end + 1 :].splitlines():
-                    if not item.strip():
-                        continue
-                    item_indent = len(item) - len(item.lstrip(" \t"))
-                    if item_indent <= indent:
-                        break
-                    values.append(item.strip())
-                value = " ".join(part for part in values if part) or "(empty)"
-                blockers.append(
-                    Note(
-                        f"Check frontmatter {field_match.group('field')} value {value} in {source} against its post-move target; update it only if the target changes",
-                        category="Frontmatter References to Resolve",
-                        path=source,
-                        line=line,
-                        snippet=snippet,
-                    )
-                )
+        text, frontmatter_inputs, frontmatter_blockers = _rewrite_frontmatter(
+            text, source, relocated, moves
+        )
+        inputs.update(frontmatter_inputs)
+        blockers.extend(frontmatter_blockers)
     return text, tuple(sorted(inputs)), tuple(follow_up), tuple(blockers)

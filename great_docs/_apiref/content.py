@@ -17,6 +17,8 @@ from ._walkable import Walkable
 if TYPE_CHECKING:
     import griffe as gf
 
+    from .typing import DisplayNameFormat
+
 
 @dataclass
 class Doc(Walkable):
@@ -28,8 +30,10 @@ class Doc(Walkable):
     """The name the object is documented under, which the `doc` name format shows"""
     anchor: str = ""
     """The object's anchor on its page"""
-    signature_name: str = "relative"
-    """How a callable's name is written in its signature"""
+    signature_name: DisplayNameFormat | None = None
+    """The authored signature name format, or `None` for the renderer's default"""
+    lookup_path: str | None = field(default=None, kw_only=True)
+    """The dotted path requested when resolving this object's documentation"""
 
     @classmethod
     def from_griffe(
@@ -38,8 +42,10 @@ class Doc(Walkable):
         obj: gf.Object | gf.Alias,
         members: list[Any] | None = None,
         anchor: str | None = None,
-        signature_name: str = "relative",
+        signature_name: DisplayNameFormat | None = None,
         fields: list[DocAttribute] | None = None,
+        *,
+        lookup_path: str | None = None,
     ) -> DocFunction | DocAttribute | DocTypeAlias | DocClass | DocModule:
         """
         Build a documentation node for a loaded object
@@ -60,10 +66,12 @@ class Doc(Walkable):
         anchor
             The anchor, or `None` to use the object's qualified path.
         signature_name
-            How a callable's name is written in its signature.
+            The authored signature name format, or `None` for the renderer's default.
         fields
             The attributes a dataclass node documents as constructor parameters, or
             `None` for none.
+        lookup_path
+            The requested dotted path, or `None` for documentation built directly from a model.
 
         Returns
         -------
@@ -86,6 +94,7 @@ class Doc(Walkable):
             "obj": obj,
             "anchor": anchor_val,
             "signature_name": signature_name,
+            "lookup_path": lookup_path,
         }
 
         if kind == "function":
@@ -202,6 +211,10 @@ class MemberPage(Page):
     """A page produced automatically for a single class or module member"""
 
     contents: list[Any] = field(default_factory=list[Any])
+    link_only: bool = False
+    """Whether an authored page at this path already documents the member"""
+    target_anchor: str = ""
+    """The member's fragment when its authored page documents several objects"""
 
 
 @dataclass

@@ -13,7 +13,11 @@ from typing import Any
 from great_docs._build.ownership import is_great_docs_build_dir, recognised_build_dirs
 from great_docs._content import homepage as homepage_source
 from great_docs._content import site_root
-from great_docs._content.naming import section_slug
+from great_docs._content.naming import (
+    DEFAULT_USER_GUIDE_OUTPUT,
+    section_slug,
+    section_strips_prefix,
+)
 from great_docs._project import manifest as _manifest
 from great_docs._project.layout import CONVENTIONAL_DOC_DIRS, Layout
 from great_docs._project.manifest import ManifestError
@@ -47,6 +51,7 @@ from .model import (
     moved_path,
     tree_files,
 )
+from .navigation import rebase_navigation
 
 _OLD_SITE_PATH = re.compile(r"great-docs(?:-[\w.-]+)?[/\\]_site")
 _OLD_BUILD_DIR = re.compile(r"great-docs(?:-[\w.-]+)?/")
@@ -365,6 +370,24 @@ def _relative_section_dirs(sections: list[YamlValue]) -> list[tuple[int, str, Ya
     return found
 
 
+def _guide_source(
+    config: ConfigMapping, root: Path, section_dirs: set[Path]
+) -> tuple[Path, ConfigPath] | None:
+    """Find the guide's relative source directory and its configuration field"""
+    guide = config.get("user_guide")
+    field: ConfigPath = ("user_guide",)
+    if isinstance(guide, dict):
+        field = ("user_guide", "dir")
+        guide = guide.get("dir")
+    if isinstance(guide, str):
+        return (root / guide, field) if not Path(guide).is_absolute() else None
+    for name in ("user_guide", DEFAULT_USER_GUIDE_OUTPUT):
+        path = root / name
+        if path not in section_dirs and (path.exists() or path.is_symlink()):
+            return path, field
+    return None
+
+
 def _dedicated_directories(config: ConfigMapping, root: Path) -> list[tuple[Path, ConfigPath]]:
     selected: list[tuple[Path, ConfigPath]] = []
     sections = config.get("sections") or []
@@ -372,16 +395,8 @@ def _dedicated_directories(config: ConfigMapping, root: Path) -> list[tuple[Path
         raise MigrationError("Narrative sections must be a list of directory mappings")
     relative_sections = _relative_section_dirs(sections)
     section_dirs = {root / directory for _, directory, _ in relative_sections}
-    guide = config.get("user_guide")
-    if isinstance(guide, str) and not Path(guide).is_absolute():
-        selected.append((root / guide, ("user_guide",)))
-    elif not isinstance(guide, str):
-        for name in ("user_guide", "user-guide"):
-            if root / name in section_dirs:
-                continue
-            if (root / name).exists() or (root / name).is_symlink():
-                selected.append((root / name, ("user_guide",)))
-                break
+    if (guide := _guide_source(config, root, section_dirs)) is not None:
+        selected.append(guide)
     for index, directory, _ in relative_sections:
         selected.append((root / directory, ("sections", index, "dir")))
     custom = config.get("custom_pages")
@@ -406,32 +421,38 @@ def _dedicated_directories(config: ConfigMapping, root: Path) -> list[tuple[Path
     return [(absolute_path(path), field) for path, field in selected]
 
 
-def _content_directories(config: ConfigMapping, root: Path) -> tuple[ContentDirectory, ...]:
+def _content_directories(
+    config: ConfigMapping, root: Path, destination: Path | None = None
+) -> tuple[ContentDirectory, ...]:
     """
     Map each recognised content root to its build-time rename and prefix rule
 
-    Mirrors `_dedicated_directories`'s reading of the same `user_guide` and
-    `sections` config fields; keep the two in sync when either changes.
+    An explicit output is relative to the configuration directory in each layout.
     """
     directories: list[ContentDirectory] = []
     sections = config.get("sections")
     relative_sections = _relative_section_dirs(sections if isinstance(sections, list) else [])
     section_dirs = {root / directory for _, directory, _ in relative_sections}
-    guide = config.get("user_guide")
-    strip = not isinstance(guide, list)
-    if isinstance(guide, str) and not Path(guide).is_absolute():
-        directories.append(ContentDirectory(root / guide, "user-guide", strip))
-    elif not isinstance(guide, str):
-        for name in ("user_guide", "user-guide"):
-            if root / name in section_dirs:
-                continue
-            if (root / name).exists() or (root / name).is_symlink():
-                directories.append(ContentDirectory(root / name, "user-guide", strip))
-                break
-    for _, directory, options in relative_sections:
+    if (guide := _guide_source(config, root, section_dirs)) is not None:
+        settings = config.get("user_guide")
+        output = YamlMapping(settings).string("output") if isinstance(settings, dict) else None
+        order = settings.get("sections") if isinstance(settings, dict) else settings
         directories.append(
             ContentDirectory(
-                root / directory, section_slug(directory), options.get("type") != "blog"
+                guide[0],
+                DEFAULT_USER_GUIDE_OUTPUT,
+                not isinstance(order, list),
+                Move(root / output, (destination or root) / output) if output else None,
+            )
+        )
+    for _, directory, options in relative_sections:
+        output = options.string("output")
+        directories.append(
+            ContentDirectory(
+                root / directory,
+                section_slug(directory),
+                section_strips_prefix(options.data),
+                Move(root / output, (destination or root) / output) if output else None,
             )
         )
     return tuple(directories)
@@ -826,7 +847,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     except (OSError, MigrationError) as error:
         blockers.append(Note(str(error), category="Inputs That Could Not Be Inspected"))
         selected = []
-    content_directories = _content_directories(config, root)
+    content_directories = _content_directories(config, root, destination)
     # ("index",), ("config",), ("extensions",) and ("site_root",) are sentinel tags, not real
     # YAML config paths: none names a field in `content._PATH_FIELDS`, so `exact_match`'s two-entry
     # allowlist below isn't the only thing keeping them out of `pinned_values`/`pinned_fields`.
@@ -949,11 +970,12 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                     path=source,
                 )
             )
-            # Leaving the directory where it is means its configured `dir` shortens to a
-            # path relative to the new configuration location, and a section's published
-            # directory is that value slugged. Report the resulting URL change, which no
-            # choice of nested name can avoid here.
-            if config_field[:1] == ("sections",):
+            # An in-place directory's source path shortens. Only sections with a
+            # derived output directory also change their URLs.
+            if config_field[:1] == ("sections",) and not any(
+                directory.source == source and directory.output_move is not None
+                for directory in content_directories
+            ):
                 old_value = source.relative_to(root).as_posix()
                 new_value = Path(os.path.relpath(source, destination)).as_posix()
                 if old_value != new_value:
@@ -967,7 +989,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                     )
         elif exact_match:
             nested_name = (
-                "user-guide"
+                DEFAULT_USER_GUIDE_OUTPUT
                 if config_field[:1] == ("user_guide",)
                 else source.relative_to(root).as_posix()
             )
@@ -1032,6 +1054,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         # nor when it is already in place *as that name's own role* — an in-place source
         # configured under a different field only happens to share this path today.
         target_role = in_place_sources.get(target)
+        if target_role == ("user_guide", "dir"):
+            target_role = ("user_guide",)
         in_place_as_this_role = target_role is not None and target_role == _DISCOVERY_ROLES.get(
             name
         )
@@ -1098,23 +1122,26 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     documents: set[Path] = set()
     config_referenced: set[Path] = set()
     # Directories that must never fold in, either because a config value pins them in
-    # place absolutely, or because an executable script path (`pre_render`) references
+    # place absolutely, or because a render script path references
     # them and a directory-level move wouldn't safely update that reference.
     never_fold_in: set[Path] = set()
+    llms_txt = amended.get("llms_txt")
+    llms_txt_enabled = not isinstance(llms_txt, dict) or llms_txt.get("enabled") is not False
     for option, value in config_paths(amended, root):
         try:
             source = local_path(value, root)
             if source is None:
                 continue
+            check_symlinks(root / value)
+            source_exists = source.exists()
             if Path(value).is_absolute():
                 # An absolute config value is a deliberate opt-out of relocation
                 # (`_dedicated_directories` already excludes it from `selected`/`moves`
                 # on the same basis); folding it in would silently move something the
                 # author pinned in place, however it's discovered as a candidate.
                 never_fold_in.add(source)
-            else:
+            elif source_exists:
                 config_referenced.add(source)
-            check_symlinks(root / value)
             readable = retained(source)
             if (
                 readable
@@ -1124,7 +1151,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                 documents.update(
                     path for path in tree_files(source) if path.suffix.lower() in _DOCUMENT_SUFFIXES
                 )
-            if not source.exists():
+            input_required = llms_txt_enabled or option[0] != "llms_txt"
+            if input_required and not source_exists:
                 blockers.append(
                     Note(
                         f"Configured input does not exist for {'.'.join(map(str, option))}: {source}. Check the intended source before changing this field.",
@@ -1148,7 +1176,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                         path=source,
                     )
                 )
-            if "pre_render" in option:
+            if "pre_render" in option or option[:3] == ("quarto", "project", "post-render"):
                 never_fold_in.add(source)
                 follow_up.append(
                     Note(
@@ -1203,7 +1231,13 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         )
     )
 
-    referenced_inputs: set[Path] = set(config_referenced)
+    navigation, navigation_sources, navigation_notes = rebase_navigation(
+        amended, config_path, destination, tuple(moves)
+    )
+    for source in sorted(navigation_sources):
+        retain(source)
+    follow_up.extend(navigation_notes)
+    referenced_inputs = config_referenced | navigation_sources
     for doc in sorted(documents):
         try:
             text = doc.read_bytes().decode("utf-8")
@@ -1252,7 +1286,12 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     try:
         final_text = set_config_values(materialised, pinned_values)
         rewritten = rewrite_config(
-            final_text, tuple(moves), root, destination, pinned=frozenset(pinned_fields)
+            final_text,
+            tuple(moves),
+            root,
+            destination,
+            pinned=frozenset(pinned_fields),
+            navigation=navigation,
         ).encode("utf-8")
         if rewritten != before:
             edits.append(Edit(config_path, before, rewritten))

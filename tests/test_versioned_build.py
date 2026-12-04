@@ -317,7 +317,12 @@ class TestPreprocessVersion:
         )
         config = cast(
             "Config",
-            SimpleNamespace(seo_enabled=True, social_cards_enabled=False, bibliography=[]),
+            SimpleNamespace(
+                seo_enabled=True,
+                social_cards_enabled=False,
+                bibliography=[],
+                reference_output="reference",
+            ),
         )
         versions = self._setup_versions()
 
@@ -762,6 +767,34 @@ class TestSectionVersionScoping:
         assert not _in_excluded_section(Path("guide/intro.qmd"), excluded)
         assert not _in_excluded_section(Path("index.qmd"), excluded)
 
+    @pytest.mark.parametrize("output", ["_reference", "pkg/_reference"])
+    def test_preprocess_tracks_rendered_reference_pages(self, tmp_path: Path, output: str) -> None:
+        from tests.support import write_config
+
+        layout = _make_project(
+            tmp_path,
+            {
+                "index.qmd": "# Home",
+                f"{output}/index.qmd": "# Reference",
+                f"{output}/_partial.qmd": "Private fragment",
+                "_private/page.qmd": "Private page",
+            },
+        )
+        config = write_config(layout.package_root, f"reference: {{output: {output}}}\n")
+        versions = parse_versions_config(["0.3", "0.2"])
+
+        pages = preprocess_version(
+            layout.build_dir,
+            tmp_path / "historical",
+            versions[1],
+            versions,
+            config=config,
+            layout=layout,
+            quarto_config={"project": {"render": ["*.qmd", f"{output}/"]}},
+        )
+
+        assert sorted(pages) == sorted(["index.html", f"{output}/index.html"])
+
     def test_preprocess_excludes_scoped_sections(self, tmp_path: Path):
         source = tmp_path / "source"
         _make_source_tree(
@@ -871,6 +904,65 @@ class TestSectionVersionScoping:
         )
 
         assert sorted(pages) == ["guides/intro.html", "user-guide/recipes/basic.html"]
+
+    def test_preprocess_scopes_notebooks_by_section(self, tmp_path: Path) -> None:
+        layout = Layout.make(tmp_path)
+        source = layout.build_dir
+        notebook = '{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n'
+        _make_source_tree(
+            source,
+            {
+                "guide/start.ipynb": notebook,
+                "examples/start.ipynb": notebook,
+            },
+        )
+        versions = parse_versions_config(["2.0", "1.0"])
+        sections = [{"dir": "guide", "versions": ["2.0"]}]
+        historical = tmp_path / "build-1.0"
+        version_config = {
+            "website": {
+                "navbar": {"left": [{"text": "Guide", "href": "guide/start.ipynb"}]},
+                "sidebar": [
+                    {
+                        "contents": [
+                            "guide/start.ipynb",
+                            {"text": "Guide", "href": "guide/start.ipynb"},
+                            "examples/start.ipynb",
+                            "https://example.org/example.ipynb",
+                        ]
+                    }
+                ],
+            }
+        }
+
+        preprocess_version(
+            source,
+            historical,
+            versions[1],
+            versions,
+            section_configs=sections,
+            layout=layout,
+            quarto_config=version_config,
+        )
+        _prune_missing_sidebar_pages(version_config, historical)
+        preprocess_version(
+            source,
+            source,
+            versions[0],
+            versions,
+            section_configs=sections,
+            layout=layout,
+            quarto_config={},
+        )
+
+        assert not (historical / "guide/start.ipynb").exists()
+        assert (historical / "examples/start.ipynb").is_file()
+        assert (source / "guide/start.ipynb").read_text(encoding="utf-8") == notebook
+        assert version_config["website"]["navbar"]["left"] == []
+        assert version_config["website"]["sidebar"][0]["contents"] == [
+            "examples/start.ipynb",
+            "https://example.org/example.ipynb",
+        ]
 
     def test_preprocess_removes_navbar_links_into_excluded_sections(self, tmp_path: Path):
         # Navbar links to excluded sections lead to missing pages. Menu links
@@ -2874,8 +2966,13 @@ class TestRebuildApiFromSnapshotInventory:
         assert "pkg.removed_func" in by_name
         assert (dest_dir / "_inv" / "index.lua").exists()
 
-    def test_rebuild_publishes_under_the_reference_output(self, tmp_path: Path):
-        """A version's pages, sidebar and inventory stay in `reference.output`."""
+    @pytest.mark.parametrize("directory", ["api", "pkg/python"])
+    def test_rebuild_publishes_under_the_reference_output(
+        self, tmp_path: Path, directory: str
+    ) -> None:
+        """
+        Keep a version's pages, sidebar and inventory in its configured reference directory
+        """
         from great_docs._interlinks.sphinx_inventory import decode
         from tests.support import write_config
 
@@ -2886,28 +2983,33 @@ class TestRebuildApiFromSnapshotInventory:
             symbols={"Pipeline": SymbolInfo(name="Pipeline", kind="class")},
         ).save(snap_path)
         dest_dir = tmp_path / "build"
-        (dest_dir / "api" / "cli").mkdir(parents=True)
-        (dest_dir / "api" / "added_later.qmd").write_text("---\ntitle: added_later\n---\n")
-        (dest_dir / "api" / "cli" / "tool.qmd").write_text("---\ntitle: tool\n---\n")
-        sidebar = ["api/index.qmd", "api/Pipeline.qmd", "api/added_later.qmd", "api/cli/tool.qmd"]
+        (dest_dir / directory / "cli").mkdir(parents=True)
+        (dest_dir / directory / "added_later.qmd").write_text("---\ntitle: added_later\n---\n")
+        (dest_dir / directory / "cli" / "tool.qmd").write_text("---\ntitle: tool\n---\n")
+        sidebar = [
+            f"{directory}/index.qmd",
+            f"{directory}/Pipeline.qmd",
+            f"{directory}/added_later.qmd",
+            f"{directory}/cli/tool.qmd",
+        ]
         quarto_config: dict[str, Any] = {"website": {"sidebar": [{"contents": sidebar}]}}
-        config = write_config(tmp_path, "reference:\n  output: api\n")
+        config = write_config(tmp_path, f"reference:\n  output: {directory}\n")
 
         pages = _rebuild_api_from_snapshot(
             dest_dir, snap_path, _make_entry("0.2"), config, quarto_config=quarto_config
         )
 
-        assert pages == ["api/Pipeline.html", "api/index.html"]
-        assert (dest_dir / "api" / "Pipeline.qmd").exists()
-        assert not (dest_dir / "api" / "added_later.qmd").exists()
+        assert pages == [f"{directory}/Pipeline.html", f"{directory}/index.html"]
+        assert (dest_dir / directory / "Pipeline.qmd").exists()
+        assert not (dest_dir / directory / "added_later.qmd").exists()
         assert not (dest_dir / "reference").exists()
         assert quarto_config["website"]["sidebar"][0]["contents"] == [
-            "api/index.qmd",
-            "api/Pipeline.qmd",
-            "api/cli/tool.qmd",
+            f"{directory}/index.qmd",
+            f"{directory}/Pipeline.qmd",
+            f"{directory}/cli/tool.qmd",
         ]
         inv = decode((dest_dir / "objects.inv").read_bytes())
-        assert [e.uri for e in inv.entries] == ["api/Pipeline.html"]
+        assert [e.uri for e in inv.entries] == [f"{directory}/Pipeline.html"]
 
     def test_no_config_leaves_the_inventory_untouched(self, tmp_path: Path):
         """Without a config, the copied (stale) inventory is left as-is."""
@@ -3540,21 +3642,21 @@ class TestAdjustQuartoConfigEdge:
 
 
 class TestRunVersionedBuild:
-    def test_full_build_with_mocked_render(self, tmp_path: Path):
-        from unittest.mock import MagicMock, patch
+    @pytest.mark.parametrize("suffix", [".qmd", ".ipynb"])
+    def test_full_build_with_mocked_render(self, tmp_path: Path, suffix: str) -> None:
+        from unittest.mock import patch
 
-        # Set up source tree
         layout = _make_project(
             tmp_path,
             {
-                "index.qmd": "---\ntitle: Home\n---\nHi",
-                "guide.qmd": "---\ntitle: Guide\n---\nContent",
+                f"index{suffix}": "---\ntitle: Home\n---\nHi" if suffix == ".qmd" else "{}",
+                "download.ipynb": "{}",
             },
         )
         source, project_root = layout.build_dir, layout.package_root
 
         # Mock render to return success
-        def mock_render(build_dirs, env_vars=None, max_workers=None, progress_callback=None):
+        def mock_render(build_dirs, **kwargs):
             results = []
             for d in build_dirs:
                 # Create a _site dir to simulate build output
@@ -3580,7 +3682,8 @@ class TestRunVersionedBuild:
         assert "0.3" in result["versions_built"]
         assert "0.2" in result["versions_built"]
         assert (source / "_site" / "index.html").exists()
-        assert (source / "_site" / "_version_map.json").exists()
+        manifest = json.loads((source / "_site" / "_version_map.json").read_text(encoding="utf-8"))
+        assert manifest["pages"] == {"index.html": ["0.3", "0.2"]}
 
     def test_latest_only_builds_single_version(self, tmp_path: Path):
         from unittest.mock import patch
@@ -3967,8 +4070,10 @@ class TestRenderVersion:
 
         progress = MagicMock()
 
-        with patch("subprocess.Popen", return_value=mock_proc):
-            result = _render_version(str(tmp_path), None, on_progress=progress)
+        with patch("subprocess.Popen", return_value=mock_proc) as popen:
+            result = _render_version(str(tmp_path), None, on_progress=progress, no_execute=True)
+
+        assert popen.call_args.args[0] == ["quarto", "render", "--no-execute"]
 
         assert result[0] == str(tmp_path)
         assert result[1] == 0
@@ -4021,7 +4126,7 @@ class TestRenderVersionsParallelOrder:
         d1.mkdir()
         d2.mkdir()
 
-        def mock_render(build_dir, env_vars, on_progress=None):
+        def mock_render(build_dir, env_vars, on_progress=None, *, no_execute: bool = False):
             if on_progress:
                 on_progress(1, 2)
             return (build_dir, 0, "", "")
@@ -4570,8 +4675,7 @@ class TestRunVersionedBuildEmptyRender:
         for err in result["errors"]:
             assert "no HTML pages" in err
 
-    def test_pre_render_check_no_qmd_files(self, tmp_path: Path):
-        """When preprocessing removes all .qmd files, abort before render."""
+    def test_pre_render_check_no_pages(self, tmp_path: Path) -> None:
         from unittest.mock import patch
 
         # Only _quarto.yml, no .qmd files
@@ -4597,7 +4701,7 @@ class TestRunVersionedBuildEmptyRender:
             )
 
         assert result["success"] is False
-        assert "No .qmd files" in result["errors"][0]
+        assert "No page sources" in result["errors"][0]
 
         # Render should NOT have been called
         assert render_called == []
@@ -4771,6 +4875,7 @@ class TestVersionConfigurationWrite:
                 seo_enabled=False,
                 social_cards_enabled=False,
                 bibliography=[],
+                reference_output="reference",
             ),
         )
 

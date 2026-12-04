@@ -4,6 +4,8 @@ GitHub CI notices and preview comments
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from click.testing import CliRunner
 
@@ -284,7 +286,8 @@ def test_gitlab_ci_override_reports_unsupported() -> None:
         _ci.resolve_ci_repo("https://gitlab.com/group/project")
 
 
-def test_reference_index_page_follows_reference_output(tmp_path):
+@pytest.mark.parametrize("directory", ["api", "pkg/python"])
+def test_reference_index_page_follows_reference_output(tmp_path: Path, directory: str) -> None:
     assert shared_preview.reference_index_page(tmp_path) == "reference/index.html"
-    write_config(tmp_path, "reference:\n  output: api\n")
-    assert shared_preview.reference_index_page(tmp_path) == "api/index.html"
+    write_config(tmp_path, f"reference:\n  output: {directory}\n")
+    assert shared_preview.reference_index_page(tmp_path) == f"{directory}/index.html"

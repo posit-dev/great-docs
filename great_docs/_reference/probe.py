@@ -8,13 +8,13 @@ counts as a failed probe.
 
 from __future__ import annotations
 
-import importlib
+import inspect
 import re
 from typing import TYPE_CHECKING, Literal
 
 import griffe as gf
 
-from .._apiref.introspect import get_object, make_loader
+from .._apiref.introspect import ModuleImportError, get_object, import_project_module, make_loader
 from .._build.steps import USER_CODE_ERRORS
 
 if TYPE_CHECKING:
@@ -116,6 +116,12 @@ def _docstrings(obj: gf.Object, depth: int) -> list[str]:
     return found
 
 
+def _import_warning(path: str, error: ImportError) -> str:
+    if isinstance(error, ModuleImportError):
+        return str(error)
+    return f"Could not import '{path}' ({type(error).__name__}: {error})"
+
+
 def detect_dynamic_mode(
     package: gf.Module, exports: Iterable[str], *, report: Callable[[str], None]
 ) -> bool:
@@ -124,8 +130,8 @@ def detect_dynamic_mode(
 
     Import the package, then its first few public exports with a few of their own members,
     resolving their aliases. Dynamic mode fails when the package cannot be imported, which is
-    reported with a hint, or when an alias forms a cycle. Any other error importing an export
-    is ignored.
+    reported with a hint, or when an alias forms a cycle. A failed export import is reported
+    without switching the package to static analysis.
 
     Parameters
     ----------
@@ -143,12 +149,9 @@ def detect_dynamic_mode(
         otherwise.
     """
     try:
-        _ = importlib.import_module(package.path)
-    except USER_CODE_ERRORS as error:
-        report(
-            f"Warning: Could not import '{package.path}' ({type(error).__name__}: {error}); "
-            "using dynamic: false"
-        )
+        _ = import_project_module(package.path)
+    except ImportError as error:
+        report(f"Warning: {_import_warning(package.path, error)}; using dynamic: false")
         report(
             "Install the package's dependencies and set `dynamic: true` in great-docs.yml "
             "to document docstrings that are set at runtime"
@@ -172,7 +175,9 @@ def detect_dynamic_mode(
                     break
         except gf.CyclicAliasError:
             cycles += 1
-        except USER_CODE_ERRORS:
+        except ImportError as error:
+            report(f"Warning: {_import_warning(f'{package.path}:{name}', error)}")
+        except (KeyError, *USER_CODE_ERRORS):
             pass
 
     if cycles:
@@ -186,10 +191,9 @@ class RendererCheck:
     """
     A check whether the renderer can document an object, given its path
 
-    The first check imports the package. While the package imports, each object is imported
-    and its members resolved, as the renderer does in dynamic mode. When the import fails,
-    the failure is reported once and each object only has to be found by static analysis, so
-    a package that needs a missing dependency keeps its methods.
+    The first check imports the package. If that succeeds, each object is imported and
+    its members are resolved. Check an object with static analysis if its import fails or
+    the package could not be imported.
 
     All checks share a griffe loader, so each module is loaded once.
 
@@ -219,20 +223,45 @@ class RendererCheck:
         Returns
         -------
         :
-            Whether the object, and its members, can be read. An error that importing user
-            code can raise means it cannot.
+            Whether the object and its members can be read.
         """
         if self._imports is None:
             self._imports = self._import_package()
-        # Static analysis raises `KeyError` for a path it models nothing at.
-        errors = USER_CODE_ERRORS if self._imports else (KeyError, *USER_CODE_ERRORS)
         try:
-            obj = get_object(path, dynamic=self._imports, loader=self._loader)
+            try:
+                obj = get_object(path, dynamic=self._imports, loader=self._loader)
+            except ImportError as error:
+                if not self._imports:
+                    raise
+                self._report(
+                    f"Warning: {_import_warning(path, error)}; checking with static analysis instead"
+                )
+                obj = get_object(path, loader=self._loader)
             _ = obj.members
             _ = obj.kind
-        except errors:
+        except (KeyError, *USER_CODE_ERRORS):
             return False
         return True
+
+    def exported_function(self, name: str) -> gf.Object | gf.Alias | None:
+        """
+        Read a function the package exposes under a submodule's name
+
+        Only inspect bindings in the package that already exist at runtime.
+        A missing binding does not require importing the candidate submodule.
+        """
+        if self._imports is None:
+            self._imports = self._import_package()
+        if not self._imports:
+            return None
+        try:
+            package = import_project_module(self._module_name)
+            if not inspect.isroutine(getattr(package, name, None)):
+                return None
+            obj = get_object(f"{self._module_name}:{name}", dynamic=True, loader=self._loader)
+            return obj if obj.kind is gf.Kind.FUNCTION else None
+        except (KeyError, *USER_CODE_ERRORS):
+            return None
 
     def _import_package(self) -> bool:
         """
@@ -244,11 +273,10 @@ class RendererCheck:
             Whether the import succeeded.
         """
         try:
-            _ = importlib.import_module(self._module_name)
-        except USER_CODE_ERRORS as error:
+            _ = import_project_module(self._module_name)
+        except ImportError as error:
             self._report(
-                f"Warning: Could not import '{self._module_name}' "
-                f"({type(error).__name__}: {error}); "
+                f"Warning: {_import_warning(self._module_name, error)}; "
                 "checking methods with static analysis instead"
             )
             return False

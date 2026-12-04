@@ -12,6 +12,7 @@ from great_docs.config import DEFAULT_CONFIG, create_default_config
 # great-docs.default.yml. Do NOT import DEFAULT_CONFIG for this constant --
 # that would defeat the check.
 FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
+    "package_root": None,
     "module": None,
     "display_name": None,
     "project_type": "python",
@@ -63,16 +64,23 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
             }
         },
         "website": {},
+        "project": {"render": [], "post-render": []},
     },
     "show_dates": False,
     "show_author": True,
+    "show_contributing": True,
+    "show_code_of_conduct": True,
+    "show_roadmap": True,
     "show_security": True,
+    "show_licence": True,
+    "show_citation": True,
     "changelog": {"enabled": True, "max_releases": 50},
     "sections": [],
     "custom_pages": None,
     # Added after the snapshot: pages and files published at the site root.
     "site_root": {"pages": None, "files": []},
     "homepage": "index",
+    "show_homepage_metadata": True,
     "user_guide": None,
     "bibliography": [],
     "csl": None,

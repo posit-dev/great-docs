@@ -154,6 +154,8 @@ def run_lint(
     # Discovery and introspection print their progress; quiet mode discards it.
     with contextlib.redirect_stdout(io.StringIO()) if quiet else contextlib.nullcontext():
         layout = Layout.make(project_root, Path(config_path) if config_path else None)
+        if not layout.source_dir.is_relative_to(layout.package_root):
+            project_root = layout.source_dir
         if fix:
             from .config_fix import fix_config_file
 

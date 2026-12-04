@@ -165,6 +165,25 @@ class TestScalarProperties:
     def test_source_path_default(self, tmp_project: Path):
         assert Config(tmp_project).source_path is None
 
+    @pytest.mark.parametrize(
+        ("settings", "enabled"),
+        [
+            ("", True),
+            ("reference: [{title: API, contents: [object]}]", True),
+            ("reference: {sidebar: true}", True),
+            ("reference: {sidebar: false}", False),
+            ("reference: false", False),
+        ],
+    )
+    def test_reference_sidebar_switch(
+        self, tmp_project: Path, settings: str, enabled: bool
+    ) -> None:
+        assert write_config(tmp_project, settings).reference_sidebar_enabled is enabled
+
+    def test_reference_sidebar_must_be_boolean(self, tmp_project: Path) -> None:
+        with pytest.raises(ConfigError, match=r"reference\.sidebar must be true or false"):
+            write_config(tmp_project, 'reference: {sidebar: "false"}')
+
     def test_sidebar_filter_enabled_default(self, tmp_project: Path):
         assert Config(tmp_project).sidebar_filter_enabled is True
 
@@ -440,25 +459,34 @@ class TestReference:
             ("reference:\n  output:\n", "reference"),
             ("reference:\n  output: api\n", "api"),
             ("reference:\n  output: api_v2-docs\n", "api_v2-docs"),
+            ("reference:\n  output: pkg/python/api_v2\n", "pkg/python/api_v2"),
+            ("reference:\n  output: _reference\n", "_reference"),
+            ("reference:\n  output: pkg/_reference\n", "pkg/_reference"),
         ],
     )
-    def test_output(self, tmp_project: Path, setting: str, expected: str):
+    def test_output(self, tmp_project: Path, setting: str, expected: str) -> None:
         assert write_config(tmp_project, setting).reference_output == expected
 
     @pytest.mark.parametrize(
-        ("value", "message"),
+        "value",
         [
-            ("''", "one directory name"),
-            ("docs/api", "one directory name"),
-            ("_api", "one directory name"),
-            (".api", "one directory name"),
-            ("../api", "one directory name"),
-            ("3", "one directory name"),
-            ("[api]", "one directory name"),
+            "''",
+            "-api",
+            ".api",
+            "api/-nested",
+            "../api",
+            "api/../nested",
+            "/api",
+            "api//nested",
+            "api/",
+            "api/./nested",
+            r"api\nested",
+            "3",
+            "[api]",
         ],
     )
-    def test_output_rejects_unusable_directories(self, tmp_project: Path, value: str, message: str):
-        with pytest.raises(ConfigError, match=rf"reference\.output: .*{message}"):
+    def test_output_rejects_unusable_directories(self, tmp_project: Path, value: str) -> None:
+        with pytest.raises(ConfigError, match=r"reference\.output: .*relative directory path"):
             write_config(tmp_project, f"reference:\n  output: {value}\n")
 
 
@@ -1466,6 +1494,27 @@ class TestTypedEmptyDefaults:
         assert Config(tmp_project)["pre_render"] == []
         assert Config(tmp_project).pre_render == []
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("[]", []), ("a.py", ["a.py"]), ("[a.py, b.py, a.py]", ["a.py", "b.py"])],
+    )
+    def test_post_render_scripts(self, tmp_project: Path, value: str, expected: list[str]) -> None:
+        config = write_config(tmp_project, f"quarto:\n  project:\n    post-render: {value}\n")
+        assert config.post_render == expected
+
+    def test_render_excludes_are_quarto_patterns(self, tmp_project: Path) -> None:
+        config = write_config(
+            tmp_project,
+            'quarto: {project: {render: ["!guide/examples/", "!/guide/*.ipynb"]}}',
+        )
+
+        assert config.render_excludes == ["guide/examples/", "/guide/*.ipynb"]
+
+    @pytest.mark.parametrize("value", ['"*.qmd"', '["*.qmd"]', '["!"]', '["!!guide/"]', "[true]"])
+    def test_render_requires_a_list_of_exclusions(self, tmp_project: Path, value: str) -> None:
+        with pytest.raises(ConfigError, match=r"quarto\.project\.render must be a list"):
+            write_config(tmp_project, f"quarto: {{project: {{render: {value}}}}}")
+
     def test_nav_icons_default_is_empty_dict(self, tmp_project: Path):
         assert Config(tmp_project)["nav_icons"] == {}
         # Property still resolves empty -> None for consumers
@@ -2200,7 +2249,7 @@ class TestQuartoFormatHtml:
         "yaml",
         [
             "quarto:\n  format:\n    pdf: {}\n",
-            "quarto:\n  project: {}\n",
+            "quarto:\n  project: {output-dir: elsewhere}\n",
             "quarto:\n  format:\n    html: text\n",
         ],
     )

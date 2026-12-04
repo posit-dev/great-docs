@@ -4,10 +4,10 @@ Select an MCP server and publish its reference pages and discovery manifest
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from .._apiref.introspect import import_project_module
 from .._contribution import Contribution, NavbarLink, Sidebar, SidebarItem
 from .._translations import translate
 from .._website.navigation import navbar
@@ -40,7 +40,7 @@ def discover_server(config: Config, package: str | None) -> dict[str, Any] | Non
     if not module_path and package:
         for candidate in (f"{package}.mcp", f"{package}.mcp_server", f"{package}.server"):
             try:
-                _ = importlib.import_module(candidate)
+                _ = import_project_module(candidate)
             except ImportError:
                 continue
             module_path = candidate

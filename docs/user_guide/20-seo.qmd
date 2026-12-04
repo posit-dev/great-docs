@@ -135,7 +135,7 @@ seo:
     enabled: true
     type: SoftwareSourceCode
 
-  default_description: null  # Falls back to package description
+  default_description: null  # Falls back to the website or package description
 ```
 
 Most users won't need to change these defaults. They are optimized for typical Python documentation
@@ -358,9 +358,9 @@ Great Docs gives each page a description from the first of these that applies:
 3. the paragraph the page opens with, when it is longer than 30 characters
 4. the default description
 
-Only the first block after the page title counts as the opening paragraph. A page that opens with
-anything else, such as a code block, a callout, an image, a list or a table, gets the default
-description. The homepage's opening paragraph is read from your README after badges are removed.
+Great Docs skips leading link definitions when looking for the opening paragraph. A page that
+opens with a code block, a callout, an image, a list or a table gets the default description.
+The homepage's opening paragraph is read from your README after badges are removed.
 
 Citations in brackets, such as `[@knuth1984]`, are left out of a description. When the site or the
 page has a bibliography, an opening paragraph that cites a reference in its text, as in
@@ -384,7 +384,8 @@ seo:
   default_description: "Documentation for My Package, a Python library for..."
 ```
 
-If not set, the package description from `pyproject.toml` is used as a fallback.
+Without `seo.default_description`, Great Docs uses `quarto.website.description` when set, then
+falls back to the package description from `pyproject.toml`.
 
 ### Page-Level Descriptions
 

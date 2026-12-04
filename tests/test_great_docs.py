@@ -2172,6 +2172,7 @@ def test_index_qmd_frontmatter_title_preserved():
         assert fm["title"] == "My Package"
         assert fm["toc"] is False
         assert fm["body-classes"] == "gd-homepage"
+        assert "\n## Getting Started\n" in content
 
 
 def test_index_qmd_frontmatter_title_empty_without_source_title():
@@ -2264,6 +2265,57 @@ def test_index_qmd_keeps_source_front_matter():
     assert fm["page-layout"] == "full"
     assert fm["toc"] is True
     assert fm["body-classes"] == "wide gd-homepage"
+
+
+@pytest.mark.parametrize(
+    ("source_name", "site_html", "page_options", "expected"),
+    [
+        ("index.qmd", {"toc": True}, {}, {"shift-heading-level-by": 0}),
+        (
+            "index.md",
+            {"toc": True, "shift-heading-level-by": 1},
+            {"toc": False},
+            {"toc": False},
+        ),
+        (
+            "index.qmd",
+            {"toc": False},
+            {"toc": True, "shift-heading-level-by": 2},
+            {"toc": True, "shift-heading-level-by": 2},
+        ),
+        ("README.md", {"toc": True}, {}, {"toc": False}),
+    ],
+)
+def test_homepage_applies_site_heading_and_toc_options(
+    tmp_path: Path,
+    source_name: str,
+    site_html: dict[str, bool | int],
+    page_options: dict[str, bool | int],
+    expected: dict[str, bool | int],
+) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "testpkg"\n', encoding="utf-8")
+    (tmp_path / source_name).write_text(
+        f"---\n{format_yaml(page_options).rstrip()}\n---\n\n# testpkg\n\n## Getting started\n",
+        encoding="utf-8",
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._config = write_config(
+        tmp_path,
+        format_yaml({"hero": {"enabled": True}, "quarto": {"format": {"html": site_html}}}),
+    )
+    docs.layout.build_dir.mkdir(parents=True, exist_ok=True)
+
+    write_homepage(docs, has_api_reference=False)
+
+    content = (docs.layout.build_dir / "index.qmd").read_text(encoding="utf-8")
+    front_matter = _homepage_frontmatter(content)
+    options = ("toc", "shift-heading-level-by")
+    assert {key: front_matter[key] for key in options if key in front_matter} == expected
+    if source_name.startswith("index."):
+        assert "\n# testpkg\n" in content
+        assert "\n## Getting started\n" in content
+    else:
+        assert "\n### Getting started\n" in content
 
 
 def test_index_qmd_describes_itself_with_readme_first_paragraph():
@@ -7369,7 +7421,7 @@ def test_prepare_build_directory_creates_structure():
 
         # Check directory structure
         assert docs.layout.build_dir.exists()
-        assert (docs.layout.build_dir / "scripts").is_dir()
+        assert (docs.layout.build_dir / "_gd_scripts").is_dir()
         assert (docs.layout.build_dir / "reference").is_dir()
 
         # Check .gitignore
@@ -8420,7 +8472,7 @@ def test_detect_dynamic_mode_with_cyclic_error():
         # Patch object lookup before module importing; resolving a patch target imports its module.
         with (
             patch("great_docs._reference.probe.get_object", side_effect=fake_get_object),
-            patch("great_docs._reference.probe.importlib.import_module"),
+            patch("great_docs._reference.probe.import_project_module"),
         ):
             result = detect_dynamic_mode(mock_pkg, ["MyClass"], report=print)
 
@@ -12322,6 +12374,32 @@ def test_api_reference_generate_sidebar_subtitle_first_section():
     } in contents
 
 
+def test_api_reference_generate_sidebar_omits_empty_groups() -> None:
+    sections = [
+        Section(title="Introduction", desc="See the guide."),
+        Section(title="API", desc="API overview."),
+        Section(subtitle="Details", desc="See the guide."),
+        Section(subtitle="Functions", contents=[Page(path="helper")]),
+        Section(title="Further reading", desc="See the examples."),
+    ]
+    sidebar = write._generate_sidebar(
+        sections, dir="reference", out_page_suffix=".qmd", sidebar=None
+    )
+
+    assert sidebar["website"]["sidebar"][0]["contents"] == [
+        "reference/index.qmd",
+        {
+            "section": "API",
+            "contents": [
+                {
+                    "section": "Functions",
+                    "contents": [{"text": "helper", "href": "reference/helper.qmd"}],
+                }
+            ],
+        },
+    ]
+
+
 def test_api_reference_generate_sidebar_with_sidebar_config():
     """write._generate_sidebar uses sidebar config overrides."""
 
@@ -12551,6 +12629,7 @@ def test_cli_build_success():
                 latest_only=False,
                 jobs=None,
                 watch_port=None,
+                no_execute=False,
             )
 
 
@@ -12575,6 +12654,7 @@ def test_cli_build_with_watch(port: int | None) -> None:
                 latest_only=False,
                 jobs=None,
                 watch_port=port,
+                no_execute=False,
             )
 
 
@@ -12614,6 +12694,7 @@ def test_cli_build_no_refresh():
                 latest_only=False,
                 jobs=None,
                 watch_port=None,
+                no_execute=False,
             )
 
 
@@ -12635,6 +12716,7 @@ def test_cli_build_jobs():
                 latest_only=False,
                 jobs="auto",
                 watch_port=None,
+                no_execute=False,
             )
 
 
@@ -12800,9 +12882,9 @@ def test_cli_config_error():
     """CLI config command handles errors gracefully."""
     runner = CliRunner()
 
-    with patch("great_docs.config.create_default_config") as mock_create:
-        mock_create.side_effect = OSError("config error")
-
+    with patch(
+        "great_docs._cli.project.write_config_template", side_effect=OSError("config error")
+    ):
         with tempfile.TemporaryDirectory() as tmp_dir:
             result = runner.invoke(config, ["--project-path", tmp_dir, "--force"])
             assert result.exit_code == 1
@@ -16367,8 +16449,8 @@ def test_render_api_page_post_init():
     assert ap.path == "reference/my_func.qmd"
 
 
-def test_render_api_page_has_one_object():
-    """Recognise a single-object API page"""
+def test_render_api_page_uses_standalone_object_title() -> None:
+    """Give a standalone object one heading through the page title"""
 
     func_obj = gf.Function(name="my_func", lineno=1)
     doc_obj = griffe_to_doc(func_obj)
@@ -16376,7 +16458,9 @@ def test_render_api_page_has_one_object():
 
     ap = APIPageRenderer(node=page, level=1)
 
-    assert ap._has_one_object is True
+    (renderer,) = ap.object_renderers
+    assert ap.render_metadata().table["title"] == str(renderer.title_content)
+    assert renderer.render_title() is None
 
 
 def test_render_api_page_metadata():
@@ -16652,9 +16736,6 @@ def test_render_api_page_full_lifecycle():
     # Test __post_init__
     assert ap.page is page
     assert ap.path == "reference/my_func.qmd"
-
-    # Test _has_one_object
-    assert ap._has_one_object is True
 
     # Test render_objs
     objs = ap.object_renderers
@@ -21156,9 +21237,9 @@ def test_sitemap_write_no_base_url(capsys):
         assert "base URL" in captured.out
 
 
-def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
+def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path) -> None:
     """
-    Leave noindex pages, redirect stubs, the 404 page and older versions out of the sitemap
+    Leave draft and redirect stubs, noindex pages, 404 and older versions out of the sitemap
     """
     (tmp_path / "great-docs.yml").write_text(
         "seo:\n  canonical:\n    base_url: https://example.com/\nversions:\n  - '0.2'\n  - '0.1'\n"
@@ -21169,6 +21250,11 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
         "index.html": "<html><head></head></html>",
         "skills.html": '<html><head><meta name="robots" content="noindex, nofollow"></head></html>',
         "old-intro.html": '<html><head><meta http-equiv="refresh" content="0;URL=\'intro.html\'">',
+        "draft/index.html": (
+            '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'lang="en" xml:lang="en"></html>'
+        ),
+        "minimal.html": "<!DOCTYPE html><html><head></head><body></body></html>",
         "404.html": "<html><head></head></html>",
         "v/latest/index.html": '<html><head><meta http-equiv="refresh" content="0; url=/">',
         "v/0.1/index.html": "<html><head></head></html>",
@@ -21185,7 +21271,7 @@ def test_sitemap_write_excludes_unindexed_pages(tmp_path: Path):
     )
 
     locs = re.findall(r"<loc>([^<]*)</loc>", (site_dir / "sitemap.xml").read_text())
-    assert locs == ["https://example.com/"]
+    assert locs == ["https://example.com/", "https://example.com/minimal.html"]
 
 
 def test_sitemap_write_keeps_v_directory_without_versions(tmp_path: Path):
@@ -21582,8 +21668,7 @@ def test_prepare_build_dir_pre_render_script_exists(tmp_path):
     with patch("great_docs._build.reference.add_api_block"):
         prepare_build_directory(docs, make_run(docs))
 
-    # Script should be copied to scripts/ in the build dir
-    assert (docs.layout.build_dir / "scripts" / "prerender.py").exists()
+    assert (docs.layout.build_dir / "_gd_scripts" / "prerender.py").exists()
 
 
 def test_prepare_build_dir_css_file_warning(tmp_path):

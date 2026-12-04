@@ -13,7 +13,7 @@ from yaml12 import format_yaml
 
 from .._source_refs import source_reference_spans
 from .._yaml import YamlMapping, locate_front_matter, set_front_matter_option, split_front_matter
-from . import code_includes, notebooks, walk
+from . import code_includes, notebooks, site_root, walk
 from .naming import fix_numeric_prefix_links, published_path
 
 if TYPE_CHECKING:
@@ -82,7 +82,12 @@ def page(
         )
         return front_matter
     content = source.read_text(encoding="utf-8")
-    content = code_includes.expand(content, source.parent, layout)
+    content = code_includes.expand(
+        content,
+        source.parent,
+        layout,
+        report_missing=lambda path: _warn_missing(source, "code include", path),
+    )
     if strip_prefix:
         content = fix_numeric_prefix_links(content, source.parent)
     content = rebase_references(content, source, target, layout=layout, pages=pages)
@@ -144,8 +149,8 @@ def copy_asset_dirs(
 
     Each copy replaces the previous build's copy. An asset directory keeps its own name
     and lands beside the pages of its parent directory, so the pages' relative
-    references to it resolve. Keep those files even when the directory also contains a
-    notebook that publishes as a page.
+    references to it resolve. Copy supporting files beside notebook pages and list them
+    individually as resources. This keeps the notebook pages out of the resource list.
 
     Parameters
     ----------
@@ -169,7 +174,7 @@ def copy_asset_dirs(
     notebook_pages = {page for page in pages if page.suffix == notebooks.SUFFIX}
     resources: list[str] = []
     directories = walk.find_asset_dirs(
-        source_dir, skip=layout.is_reserved_directory, page_suffixes=(".qmd",)
+        source_dir, skip=layout.is_reserved_directory, page_suffixes=walk.MARKDOWN_PAGE_SUFFIXES
     )
 
     def ignore(directory: str, names: list[str]) -> set[str]:
@@ -261,6 +266,7 @@ def rebase_references(
     *,
     layout: Layout,
     pages: PageMap,
+    record_root_resource: Callable[[str], None] | None = None,
 ) -> str:
     """
     Rewrite a page's local references relative to its published path
@@ -268,13 +274,14 @@ def rebase_references(
     A reference to another authored page points at that page's published path. A
     reference to any other local file points at a copy in the build directory: beside the
     page when the file lies in the documentation sources, otherwise under `_shared/`. A
-    page's `bibliography` files are always copied under `_shared/`. URLs, anchors, absolute
-    paths and references to missing files are left as written; queries and fragments are
-    kept.
+    page's relative `bibliography` files are copied under `_shared/`. A path beginning
+    with `/` names a file beside the configuration. Copy the file at its site-root
+    path if the path is available and report missing files. Keep external URLs, anchors,
+    queries and fragments.
 
-    In a Markdown page, an include that names a file relative to the source page points
-    at that file from the published path, or at the published copy of an authored page.
-    Includes are not copied, so a file outside the build directory stays where it is.
+    A relative include points at its original source or the published copy of an
+    authored page. A project-root code include or private section fragment points to its
+    original source.
 
     Parameters
     ----------
@@ -288,6 +295,9 @@ def rebase_references(
         The project's directories.
     pages
         The published path of each authored page.
+    record_root_resource
+        Receives the build paths of copied site-root resources for pages Quarto
+        copies without processing their references.
 
     Returns
     -------
@@ -303,10 +313,26 @@ def rebase_references(
 
     def rebase(reference: str) -> str:
         url = urlsplit(reference)
-        if url.scheme or url.netloc or not url.path or reference.startswith("/"):
+        if url.scheme or url.netloc or not url.path:
             return reference
-        target = (source.parent / unquote(url.path)).resolve()
+        root_reference = url.path.startswith("/")
+        path = Path(unquote(url.path.lstrip("/") if root_reference else url.path))
+        target = ((layout.source_dir if root_reference else source.parent) / path).resolve()
+        if root_reference and (
+            ".." in path.parts
+            or not target.is_relative_to(layout.source_dir)
+            or any(target.is_relative_to(directory) for directory in layout.generated_dirs())
+        ):
+            return reference
         if not target.is_file():
+            if (
+                root_reference
+                and not url.path.endswith("/")
+                and path.suffix
+                and path.suffix.lower() not in _PAGE_SUFFIXES
+                and site_root.find_generated(path.as_posix(), pages.generated) is None
+            ):
+                _warn_missing(source, "file reference", reference)
             return reference
         if target.suffix.lower() in _PAGE_SUFFIXES:
             page = pages.destination(target)
@@ -314,25 +340,43 @@ def rebase_references(
                 return _relative_url(page, destination, url.query, url.fragment)
             if target.suffix.lower() != notebooks.SUFFIX:
                 return reference
-        copy = (destination.parent / unquote(url.path)).resolve()
-        if not copy.is_relative_to(build_dir) or (
-            layout.source_dir != layout.package_root
-            and not target.is_relative_to(layout.source_dir)
-        ):
-            copy = _shared_destination(layout, target)
+        if root_reference:
+            generated = site_root.find_generated(path.as_posix(), pages.generated, source=target)
+            # The build mirrors the source assets directory without changing its paths.
+            if generated is not None and generated.path != "assets/":
+                return reference
+            copy = build_dir / path
+        else:
+            copy = (destination.parent / path).resolve()
+            if not copy.is_relative_to(build_dir) or (
+                layout.source_dir != layout.package_root
+                and not target.is_relative_to(layout.source_dir)
+            ):
+                copy = _shared_destination(layout, target)
         copied = copy_asset(layout, target, copy)
+        if root_reference and record_root_resource is not None:
+            record_root_resource(f"/{path.as_posix()}")
         return _relative_url(copied, destination, url.query, url.fragment)
 
     def rebase_include(path: str) -> str:
-        # Quarto resolves an include that starts with `/` from the project root
         if path.startswith("/"):
-            return path
-        target = (source.parent / path).resolve()
-        if not target.is_file():
-            return path
-        page = pages.destination(target)
-        if page is not None:
-            return Path(os.path.relpath(page.resolve(), destination.resolve().parent)).as_posix()
+            target = pages.private_include((build_dir / path.lstrip("/")).resolve())
+            if target is None:
+                if Path(path).suffix.lower() in (".md", ".qmd"):
+                    return path
+                target = code_includes.project_file(path, layout)
+                if target is None:
+                    _warn_missing(source, "code include", path)
+                    return path
+        else:
+            target = (source.parent / path).resolve()
+            if not target.is_file():
+                return path
+            page = pages.destination(target)
+            if page is not None:
+                return Path(
+                    os.path.relpath(page.resolve(), destination.resolve().parent)
+                ).as_posix()
         rendered = layout.rendered_path(destination)
         return Path(os.path.relpath(target, rendered.parent)).as_posix()
 
@@ -343,6 +387,10 @@ def rebase_references(
     if not html:
         content = code_includes.rewrite_paths(content, rebase_include)
     return _rebase_bibliography(content, source, destination, layout)
+
+
+def _warn_missing(source: Path, kind: str, reference: str) -> None:
+    print(f"   ⚠️  {source} refers to {kind} `{reference}`, which was not found from the site root")
 
 
 def _rebase_bibliography(content: str, source: Path, destination: Path, layout: Layout) -> str:

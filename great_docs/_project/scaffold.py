@@ -27,7 +27,12 @@ if TYPE_CHECKING:
     from .layout import Layout
     from .manifest import Manifest
 
-__all__ = ["format_authors_yaml", "update_gitignore", "write_initial_config"]
+__all__ = [
+    "format_authors_yaml",
+    "update_gitignore",
+    "write_config_template",
+    "write_initial_config",
+]
 
 _YES = {"", "y", "yes"}
 
@@ -42,6 +47,15 @@ _VERSIONING_ENTRIES = (
     ".great-docs/",
 )
 _VERSIONING_COMMENT = "\n# Great Docs versioned-build artifacts\n"
+
+
+def write_config_template(layout: Layout, overrides: dict[str, str] | None = None) -> None:
+    """Write the default configuration and retain an explicit package location"""
+    if layout.package_root_override is not None:
+        package_root = format_yaml({"package_root": layout.package_root_override}).strip()
+        overrides = {**(overrides or {}), "package_root": package_root}
+    layout.config_path.parent.mkdir(parents=True, exist_ok=True)
+    _ = layout.config_path.write_text(create_default_config(overrides), encoding="utf-8")
 
 
 def write_initial_config(
@@ -89,13 +103,11 @@ def write_initial_config(
         )
         return
 
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-
     if not project.name or not (importable_name := project.importable_name):
         report("Warning: Could not detect package name, creating minimal config")
         # Keep active defaults even when no package can be inspected.
         minimal_overrides = {"parser": "parser: numpy", "dynamic": "dynamic: true"}
-        _ = config_path.write_text(create_default_config(minimal_overrides), encoding="utf-8")
+        write_config_template(layout, minimal_overrides)
         report(f"Created {config_path}")
         return
 
@@ -130,7 +142,7 @@ def write_initial_config(
             package, package.members, report=report
         )
         overrides["dynamic"] = f"dynamic: {'true' if dynamic_mode else 'false'}"
-        _ = config_path.write_text(create_default_config(overrides), encoding="utf-8")
+        write_config_template(layout, overrides)
         report(f"Created {config_path}")
         return
 
@@ -151,7 +163,7 @@ def write_initial_config(
     if "  - title:" in reference_yaml:
         overrides["reference"] = reference_yaml
 
-    _ = config_path.write_text(create_default_config(overrides), encoding="utf-8")
+    write_config_template(layout, overrides)
     report(f"Created {config_path}")
 
 
@@ -182,14 +194,18 @@ def update_gitignore(
         `input` does. An empty answer, `y` or `yes` approves the change. If `None`, the
         file is updated without asking.
     """
-    gitignore_path = layout.package_root / ".gitignore"
-
     if layout.source_dir != layout.package_root:
-        source = layout.source_dir.relative_to(layout.package_root).as_posix()
+        if layout.source_dir.is_relative_to(layout.package_root):
+            ignore_root = layout.package_root
+            prefix = f"/{layout.source_dir.relative_to(ignore_root).as_posix()}"
+        else:
+            ignore_root = layout.source_dir
+            prefix = ""
+        gitignore_path = ignore_root / ".gitignore"
         entries = [
-            f"/{source}/_quarto/",
-            f"/{source}/_site/",
-            f"/{source}/.cache/",
+            f"{prefix}/_quarto/",
+            f"{prefix}/_site/",
+            f"{prefix}/.cache/",
             "/.great-docs-build/",
             "/.great-docs/",
         ]
@@ -202,6 +218,7 @@ def update_gitignore(
             )
         return
 
+    gitignore_path = layout.package_root / ".gitignore"
     if not gitignore_path.exists():
         if ask is not None:
             report("\nThe great-docs/ build directory is temporary and should not be committed.")

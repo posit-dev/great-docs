@@ -5,7 +5,7 @@ Merge every inventory into the lookup table the filter reads
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
@@ -268,7 +268,7 @@ def build_index(
     claims: AliasClaims,
     external: Sequence[tuple[Source, Inventory]],
     *,
-    aliases: Sequence[str] = (),
+    aliases: Sequence[str] | Mapping[str, str] = (),
     add_function_parentheses: bool = True,
 ) -> Index:
     """
@@ -279,8 +279,8 @@ def build_index(
     exactly one object is added as a candidate ranked below this project's real
     names and above any other project's; ambiguous ones are reported instead.
 
-    An alias of this project stands for the modules its own inventory
-    documents, and replaces a source's alias of the same name.
+    A local alias stands for the project's root modules or a specific module
+    named in the configuration. It replaces a source's alias of the same name.
 
     Parameters
     ----------
@@ -291,7 +291,8 @@ def build_index(
     external :
         Each source and the inventory read for it.
     aliases :
-        The names prose uses for this project's package.
+        The names prose uses for this project's package, or a mapping from each
+        alias to the full module path it stands for.
     add_function_parentheses :
         Whether a link to a function or method shows a trailing `()`.
 
@@ -335,12 +336,15 @@ def build_index(
         for alias in source.aliases:
             prefixes[alias] = roots
 
-    local_roots = root_modules(local)
-    for alias in aliases:
-        # An alias spelt like a documented module adds nothing: the name as
-        # written already resolves.
-        if local_roots and alias not in local_roots:
-            prefixes[alias] = local_roots
+    if isinstance(aliases, Mapping):
+        prefixes.update({alias: (module,) for alias, module in aliases.items()})
+    else:
+        local_roots = root_modules(local)
+        for alias in aliases:
+            # An alias spelt like a documented module adds nothing: the name as
+            # written already resolves.
+            if local_roots and alias not in local_roots:
+                prefixes[alias] = local_roots
 
     ordered = {
         name: tuple(entry for _, entry in sorted(items, key=lambda pair: pair[0]))

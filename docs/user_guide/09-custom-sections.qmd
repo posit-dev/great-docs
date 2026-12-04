@@ -7,7 +7,7 @@ tags: [Content, Customization]
 
 # Custom Sections
 
-Great Docs lets you add any number of custom page groups to your documentation site (examples, tutorials, demos, or anything else). Each section gets its own navbar link and sidebar navigation. By default, the navbar links directly to the first page in the section. Set `index: true` to generate a card-based index page instead. For blog-style content, there's a dedicated `type: blog` mode that uses Quarto's native listing directive.
+Great Docs lets you add any number of custom page groups to your documentation site (examples, tutorials, demos, or anything else). Each section gets its own navbar link and can have a sidebar. By default, the navbar links directly to the first page in the section. Set `index: true` to generate a card-based index page instead. For blog-style content, there's a dedicated `type: blog` mode that uses Quarto's native listing directive.
 
 ::: {.version-only versions=">=0.6"}
 If you need a single hand-written HTML page rather than a section of `.qmd` files, see [Custom Static Pages](custom-pages.qmd). Custom sections and custom static pages are complementary features.
@@ -62,6 +62,7 @@ sections:
 | Field            | Default            | Description |
 |------------------|--------------------|-------------|
 | `index`          | `false`            | When `true`, auto-generates a card-based index page; when `false`, navbar links to the first page |
+| `sidebar`        | `true`             | Set to `false` to omit the generated sidebar for a default section |
 | `navbar_after`   | Before "Reference" | Name of an existing navbar item to place this section after |
 | `type`           | `default`          | `"default"` for card-grid index with sidebar; `"blog"` for Quarto listing page |
 
@@ -73,6 +74,12 @@ sections:
 | `dir_titles`     | `{}`               | Mapping of subdirectory names to custom sidebar section titles (see [Subdirectories](#subdirectories)) [version-badge new dev] |
 | `index_groups`   | `true`             | When `true`, a generated index uses the same groups, titles, and order as the sidebar. Set `false` for one flat card grid (see [Grouped Index](#grouped-index)) [version-badge new dev] |
 :::
+
+### Sidebar
+
+Set `sidebar: false` on a default section to keep its navbar link and pages without the
+generated sidebar. Set `index: true` to keep a card index that links to every page, or
+supply your own sidebar in [`quarto.website.sidebar`](configuration.qmd#navigation-and-footer).
 
 ## Multiple Sections
 
@@ -430,12 +437,20 @@ Other files beside the configuration publish only when `site_root.files` lists t
 
 ```{.yaml filename="docs/great-docs.yml"}
 site_root:
-  files: [CNAME, api.json, "downloads/*.csv"]
+  files: [CNAME, api.json, "downloads/*.csv", "scripts/*.py"]
 ```
 
-A name that matches no file still publishes if a `pre_render` script writes it into the build directory. With `pre_render: build_api_index.py` writing `api.json`, the listing above publishes `/api.json`. After rendering, the build warns about each listed file that the site doesn't contain.
+For example, `docs/scripts/diff.py` publishes at `/scripts/diff.py`.
 
-A listed file can't replace something Great Docs writes, such as `sitemap.xml`, `llms.txt` or anything under `reference/`. The build stops and names what writes it. To publish your own `robots.txt` or `sitemap.xml`, turn off `seo.robots.enabled` or `seo.sitemap.enabled` first. To publish your own `llms.txt` or `llms-full.txt`, set `llms_txt.index` or `llms_txt.full` instead (see [Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files)).
+List support files beside section pages when code in those pages opens them. For a section
+with `dir: examples`, list `examples/01-setup/settings.yml` to publish
+`/examples/setup/settings.yml` beside the rendered setup pages. Globs such as
+`"examples/**/settings.yml"` select files from their source paths. Files already
+published under an original path keep that address as well.
+
+A name that matches no file still publishes if a `pre_render` script writes it into the build directory. With `pre_render: build_api_index.py` writing `api.json`, the listing above publishes `/api.json`. After rendering, the build warns about each entry with no matching published file.
+
+A listed file can't replace a page or something else Great Docs writes, such as `sitemap.xml`, `llms.txt` or anything under `reference/`. The build stops and names what writes it. To publish your own `robots.txt` or `sitemap.xml`, turn off `seo.robots.enabled` or `seo.sitemap.enabled` first. To publish your own `llms.txt` or `llms-full.txt`, set `llms_txt.index` or `llms_txt.full` instead (see [Supplying Your Own Files](llms-txt.qmd#supplying-your-own-files)).
 
 ### Quarto Variables
 
@@ -489,7 +504,7 @@ The bundled names are `color-swatch`, `details`, `evolution`, `gd-lightbox`, `hr
 
 ## Next Steps
 
-Custom sections let you go beyond the standard User Guide and API Reference to organize content in whatever way makes sense for your project. Whether it's a tutorials section, a cookbook, or a gallery of examples, each section gets its own navbar link, sidebar navigation, and optional index page.
+Custom sections let you go beyond the standard User Guide and API Reference to organize content in whatever way makes sense for your project. Whether it's a tutorials section, a cookbook, or a gallery of examples, each section gets its own navbar link and can have a sidebar and index page.
 
 - [Blog](blog.qmd) covers setting up a blog with Quarto's listing directive
 - [Configuration](configuration.qmd) covers all available `great-docs.yml` options

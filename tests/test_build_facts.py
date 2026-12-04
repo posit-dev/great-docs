@@ -12,8 +12,8 @@ import pytest
 
 from great_docs._apiref._settings import SourceLinks
 from great_docs._build.facts import Facts, source_links, source_ref
-from great_docs._project.repository import Repository
 from great_docs._project.remote import HttpRemote
+from great_docs._project.repository import Repository
 from great_docs._website.navigation.release import Release
 from tests.support import StubRemote, mock_config
 
@@ -148,11 +148,30 @@ def test_git_that_runs_too_long_warns_before_falling_back(tmp_path: Path):
 def test_source_links_link_to_the_repository(tmp_path: Path, repository: Repository) -> None:
     config = mock_config(source_enabled=True, source_branch="dev", source_path="pkg/src")
 
-    links = source_links(config, tmp_path, repository, warn=_unexpected)
+    with patch("subprocess.run") as run:
+        links = source_links(config, tmp_path, repository, warn=_unexpected)
 
     assert links == SourceLinks(
         repository=repository, ref="dev", package_root=tmp_path, path="pkg/src"
     )
+    run.assert_not_called()
+
+
+def test_source_links_detect_the_checkout_with_a_configured_branch(tmp_path: Path) -> None:
+    checkout = tmp_path.resolve()
+    package = checkout / "python-package" / "sample"
+    package.mkdir(parents=True)
+    config = mock_config(source_enabled=True, source_branch="dev")
+
+    with patch("subprocess.run", return_value=_exited(0, f"{checkout}\n")) as run:
+        links = source_links(config, package, REPO, warn=_unexpected)
+
+    assert links.package_root == package
+    assert links.repository_root == checkout
+    assert links.ref == "dev"
+    assert run.call_count == 1
+    assert run.call_args.args[0] == ["git", "rev-parse", "--show-toplevel"]
+    assert run.call_args.kwargs["cwd"] == package
 
 
 @pytest.mark.parametrize(("enabled", "repository"), [(False, REPO), (True, None)])

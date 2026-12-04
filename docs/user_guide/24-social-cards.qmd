@@ -199,7 +199,7 @@ Cards use the page's meta description. Great Docs chooses it in this order:
 1. Use `description` or `description-meta` from the page's front matter, or the docstring summary for an API reference page.
 2. Use the `<meta name="description">` in the site's header includes, if there is one.
 3. Use the page's opening paragraph if it has at least 30 characters of text.
-4. Use `seo.default_description` from `great-docs.yml`, falling back to the package description in `pyproject.toml`.
+4. Use `seo.default_description`, then `quarto.website.description`, then the package description in `pyproject.toml`.
 
 For the best previews, add a `description` to important pages' frontmatter:
 

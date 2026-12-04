@@ -8,12 +8,16 @@ reference sidebars before Quarto renders pages.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .._term_player import prerender as term_prerender
 from .._website import prerender, quarto_yml, repo_links
+from .._website.homepage import aliases
 from .._website.navigation import shared_sidebar
-from . import content, freeze
+from .._yaml import YamlValue
+from . import content, facts, freeze
 from .steps import Outcome, Skipped
 
 if TYPE_CHECKING:
@@ -26,6 +30,7 @@ if TYPE_CHECKING:
 __all__ = [
     "d2_diagrams",
     "freeze_cache",
+    "homepage_alias",
     "mock_cells",
     "repository_links",
     "shared_sidebars",
@@ -73,7 +78,7 @@ def freeze_cache(
             config,
             default_description,
             structured_data,
-            authored_dir=layout.source_dir if layout.freeze_dir.is_dir() else None,
+            authored_dir=layout.source_dir,
         )
     if frozen_pages:
         return f"Using {len(frozen_pages)} page(s) from the freeze cache", frozen_pages
@@ -167,6 +172,21 @@ def terminal_recordings(run: Run, config: Config, layout: Layout, log: BuildLog)
         quarto_yml.apply(run.quarto_config, done.contribution, config)
 
 
+def homepage_alias(run: Run, config: Config, layout: Layout, log: BuildLog) -> None:
+    """
+    Resolve a homepage alias after the project's final render exclusions are known
+
+    Full versioned builds resolve aliases in each version, after excluding its pages.
+    """
+    if config.has_versions and not run.watch:
+        return
+    target = aliases.preserve_root_alias(
+        layout.build_dir, run.quarto_config, config, layout, warn=log.warn
+    )
+    if target:
+        log.detail(f"Using the root alias from {target}")
+
+
 def repository_links(run: Run, config: Config, layout: Layout, log: BuildLog) -> Outcome:
     """
     Point the repository links of each page at its authored source
@@ -188,7 +208,21 @@ def repository_links(run: Run, config: Config, layout: Layout, log: BuildLog) ->
         `None`; the result is a detail line of the previous step.
     """
     pages = content.page_map(config, layout, run.user_guide)
-    count = repo_links.prepare(layout.build_dir, run.quarto_config, pages, layout.package_root)
+    root = layout.package_root
+    if not layout.source_dir.is_relative_to(root):
+        checkout = facts.checkout_root(root)
+        root = (
+            checkout
+            if checkout is not None and layout.source_dir.is_relative_to(checkout)
+            else Path(os.path.commonpath((root, layout.source_dir)))
+        )
+        website: YamlValue = run.quarto_config.get("website")
+        if isinstance(website, dict) and isinstance(subdir := website.get("repo-subdir"), str):
+            # Quarto already includes this directory in the URL before the page path.
+            subdir_path = (root / subdir).resolve()
+            if subdir_path.is_relative_to(root) and layout.source_dir.is_relative_to(subdir_path):
+                root = subdir_path
+    count = repo_links.prepare(layout.build_dir, run.quarto_config, pages, root)
     if count:
         log.detail(f"Linking {count} page(s) to their authored sources")
     return None

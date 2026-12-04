@@ -8,11 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from great_docs import BuildError, GreatDocs
-from great_docs import core
+from great_docs import BuildError, GreatDocs, core
 from great_docs._build import quarto
 from great_docs._build.quarto import QuartoNotFoundError, QuartoVersionError
-
+from great_docs.config import Config
 
 TROUBLESHOOTING_URL = "https://posit-dev.github.io/great-docs/recipes/fix-common-build-errors.html"
 
@@ -206,10 +205,29 @@ def test_render_reports_quarto_2_pages_and_warnings_when_it_ends(
     assert result.page_timings == []
     assert result.reported_output
     assert events == [
+        quarto.Progress(1, 2, os.path.join("_site", "a.html")),
+        quarto.Progress(2, 2, os.path.join("_site", "b.html")),
         "WARN [Q-2-9] naked HTML in a.qmd (and 1 more like it)",
         "WARN no code here",
         "WARN interlinks: no match for fill_null (and 1 more like it)",
         "WARN [termshow] 'file' attribute is required",
-        quarto.Progress(1, 2, os.path.join("_site", "a.html")),
-        quarto.Progress(2, 2, os.path.join("_site", "b.html")),
     ]
+
+
+def test_environment_names_the_selected_source_directory_and_package_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    settings = Path("package/website/settings.yml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("freeze: true\n")
+    config = Config(Path("package"), config_path=settings)
+    monkeypatch.setenv("GREAT_DOCS_SOURCE_DIR", "stale-source")
+    monkeypatch.setenv("GREAT_DOCS_PACKAGE_ROOT", "stale-package")
+
+    env = quarto.environment(config)
+
+    assert env["GREAT_DOCS_SOURCE_DIR"] == str(settings.resolve().parent)
+    assert env["GREAT_DOCS_PACKAGE_ROOT"] == str((tmp_path / "package").resolve())
+    assert os.environ["GREAT_DOCS_SOURCE_DIR"] == "stale-source"
+    assert os.environ["GREAT_DOCS_PACKAGE_ROOT"] == "stale-package"

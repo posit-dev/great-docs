@@ -1,5 +1,5 @@
 """
-The user guide: authored pages that the build publishes under `user-guide/`
+Discovery, publication and navigation for the user guide
 
 A list in the `user_guide` setting defines the page and section order and preserves file
 names. Otherwise, discovery collects Markdown pages and notebooks from the guide directory,
@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from .._yaml import split_front_matter
 from . import notebooks, publish
-from .naming import published_path, strip_numeric_prefix, title_from_name
+from .naming import (
+    DEFAULT_USER_GUIDE_OUTPUT,
+    published_path,
+    strip_numeric_prefix,
+    title_from_name,
+)
 from .sections import source_dirs as section_source_dirs
 
 if TYPE_CHECKING:
@@ -159,9 +164,9 @@ def discover(config: Config, layout: Layout, *, report: Callable[[str], None]) -
     if user_guide_dir is None:
         return None
 
-    user_guide_config = config.user_guide
-    if isinstance(user_guide_config, list):
-        return _discover_explicit(user_guide_dir, user_guide_config, report=report)
+    explicit_sections = config.user_guide_sections
+    if explicit_sections is not None:
+        return _discover_explicit(user_guide_dir, explicit_sections, report=report)
 
     dir_contents = list(user_guide_dir.iterdir())
     if not dir_contents:
@@ -371,7 +376,7 @@ def read_page(path: Path) -> GuidePage | None:
 
 def published(guide: UserGuide, page: GuidePage) -> Path:
     """
-    Find a page's published path relative to `user-guide/`
+    Find a page's published path relative to the guide's output directory
 
     Parameters
     ----------
@@ -390,7 +395,7 @@ def published(guide: UserGuide, page: GuidePage) -> Path:
     return published_path(rel_path, strip_prefix=not guide.get("explicit", False))
 
 
-def entry(guide: UserGuide) -> str:
+def entry(guide: UserGuide, *, output: str = DEFAULT_USER_GUIDE_OUTPUT) -> str:
     """
     Find the navbar target for the guide's first published page
 
@@ -398,6 +403,8 @@ def entry(guide: UserGuide) -> str:
     ----------
     guide
         The user guide.
+    output
+        The guide's published directory relative to the site root.
 
     Returns
     -------
@@ -408,8 +415,8 @@ def entry(guide: UserGuide) -> str:
         the first section's first page. A sidebar that lists no pages falls back to the
         guide's first file.
     """
-    hrefs = [f"{SIDEBAR_ID}/{published(guide, page)}" for page in guide["files"]]
-    listed = set(_hrefs(sidebar(guide)["contents"]))
+    hrefs = [f"{output}/{published(guide, page).as_posix()}" for page in guide["files"]]
+    listed = set(_hrefs(sidebar(guide, output=output)["contents"]))
     return next((href for href in hrefs if href in listed), hrefs[0])
 
 
@@ -488,11 +495,11 @@ def copy_pages(
             show_breadcrumbs=show_breadcrumbs,
             published=pages.destination(source.resolve()) or dst_path,
         )
-        copied.append(f"{SIDEBAR_ID}/{dest_rel_path}")
+        copied.append(dst_path.relative_to(layout.build_dir).as_posix())
     return copied
 
 
-def sidebar(guide: UserGuide) -> dict[str, Any]:
+def sidebar(guide: UserGuide, *, output: str = DEFAULT_USER_GUIDE_OUTPUT) -> dict[str, Any]:
     """
     Build the guide's sidebar
 
@@ -500,6 +507,8 @@ def sidebar(guide: UserGuide) -> dict[str, Any]:
     ----------
     guide
         The user guide.
+    output
+        The guide's published directory relative to the site root.
 
     Returns
     -------
@@ -508,11 +517,15 @@ def sidebar(guide: UserGuide) -> dict[str, Any]:
         sections and labels. Automatic guides group pages by `guide-section` when set,
         or by subdirectory otherwise. A subdirectory's `index.qmd` supplies its title.
     """
-    contents = _explicit_contents(guide) if guide.get("explicit") else _auto_contents(guide)
+    contents = (
+        _explicit_contents(guide, output)
+        if guide.get("explicit")
+        else _auto_contents(guide, output)
+    )
     return {"id": SIDEBAR_ID, "title": "User Guide", "contents": contents}
 
 
-def _explicit_contents(guide: UserGuide) -> list[Any]:
+def _explicit_contents(guide: UserGuide, output: str) -> list[Any]:
     """
     List an explicit guide's sidebar entries
 
@@ -520,6 +533,8 @@ def _explicit_contents(guide: UserGuide) -> list[Any]:
     ----------
     guide
         An explicit user guide.
+    output
+        The guide's published directory relative to the site root.
 
     Returns
     -------
@@ -550,7 +565,7 @@ def _explicit_contents(guide: UserGuide) -> list[Any]:
             if not (source_dir / filename).exists():
                 continue
 
-            href = f"{SIDEBAR_ID}/{filename}"
+            href = f"{output}/{filename}"
             text = custom_text or title_lookup.get(filename)
             items.append({"text": text, "href": href} if text else href)
 
@@ -560,7 +575,7 @@ def _explicit_contents(guide: UserGuide) -> list[Any]:
     return contents
 
 
-def _auto_contents(guide: UserGuide) -> list[Any]:
+def _auto_contents(guide: UserGuide, output: str) -> list[Any]:
     """
     List a discovered guide's sidebar entries
 
@@ -568,6 +583,8 @@ def _auto_contents(guide: UserGuide) -> list[Any]:
     ----------
     guide
         A user guide discovered from its directory.
+    output
+        The guide's published directory relative to the site root.
 
     Returns
     -------
@@ -582,8 +599,7 @@ def _auto_contents(guide: UserGuide) -> list[Any]:
     sections = guide["sections"]
 
     def link(page: GuidePage) -> Any:
-        rel_path = page["path"].relative_to(source_dir)
-        href = f"{SIDEBAR_ID}/{published_path(rel_path, strip_prefix=True)}"
+        href = f"{output}/{published(guide, page).as_posix()}"
         if page.get("title"):
             return {"text": page["title"], "href": href}
         return href

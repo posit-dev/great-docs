@@ -19,9 +19,10 @@ if TYPE_CHECKING:
     from ..._project.layout import Layout
     from ...config import Config
 
-__all__ = ["FILENAME", "write_page"]
+__all__ = ["FILENAME", "SOURCE_FILENAME", "write_page"]
 
 FILENAME = "citation.qmd"
+SOURCE_FILENAME = "CITATION.cff"
 
 
 def write_page(
@@ -64,10 +65,10 @@ def write_page(
     Returns
     -------
     :
-        The path of the written page, or `None` if the project has no `CITATION.cff` file.
+        The written page, or `None` when disabled or missing `CITATION.cff`.
     """
-    source = layout.package_root / "CITATION.cff"
-    if not source.exists():
+    source = layout.package_root / SOURCE_FILENAME
+    if not config.show_citation or not source.is_file():
         return None
 
     with open(source, encoding="utf-8") as f:

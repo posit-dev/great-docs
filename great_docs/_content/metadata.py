@@ -61,6 +61,7 @@ _ANGLE_BRACKETS = re.compile(r"\{\{\{<(?P<shortcode>.*?)>\}\}\}|[<>]")
 
 _HEADING = re.compile(r"#{1,6}(\s|$)")
 _SETEXT_UNDERLINE = re.compile(r"(=+|-+)\s*")
+_LINK_DEFINITION = re.compile(r" {0,3}\[(?:\\.|[^\[\]\\])+\]:")
 _LIST_ITEM = re.compile(r"([-*+]|\d+[.)])\s")
 _TABLE = re.compile(r"(\||\+[-=]+\+)")
 _SHORTCODE = re.compile(r"\{\{<.*>\}\}\s*")
@@ -184,7 +185,7 @@ def first_paragraph(
     """
     Find the paragraph a page opens with
 
-    Skip blank lines, headings and HTML comments, then judge the first block.
+    Skip blank lines, headings, HTML comments and link definitions, then judge the first block.
     A plain paragraph longer than 30 characters is the description, unless
     citations resolve on the page and the paragraph cites a reference in its
     text, as in `@key argues`: before rendering, such a citation has no author
@@ -210,6 +211,7 @@ def first_paragraph(
     """
     shortcodes = shortcodes or Shortcodes()
     lines = body.splitlines()
+    definitions: list[str] = []
     i = 0
     while i < len(lines):
         line = lines[i].strip()
@@ -222,10 +224,16 @@ def first_paragraph(
             i += 1
             continue
 
+        start = i
         block: list[str] = []
         while i < len(lines) and lines[i].strip():
             block.append(lines[i])
             i += 1
+        if consumed := _leading_link_definitions(block):
+            definitions.extend(block[:consumed])
+            definitions.append("")
+            i = start + consumed
+            continue
         if len(block) == 2 and _SETEXT_UNDERLINE.fullmatch(block[1].strip()):
             continue
 
@@ -236,12 +244,27 @@ def first_paragraph(
             return FirstParagraph(
                 fallback="opens with a paragraph that cites a reference in its text"
             )
-        text = plain_text(paragraph)
+        text = plain_text("\n".join([*definitions, paragraph]))
         if text is None or len(text) <= SHORT_PARAGRAPH:
             return FirstParagraph(fallback="opens with a paragraph of 30 characters or fewer")
         return FirstParagraph(text=text)
 
     return FirstParagraph(fallback="has no content")
+
+
+def _leading_link_definitions(block: list[str]) -> int:
+    """
+    Count the leading lines the Markdown parser consumes as link definitions
+
+    The longest consumed prefix includes continuation lines for destinations and titles.
+    Keep the remaining source lines for Quarto's shortcode and citation syntax.
+    """
+    if not block[0].lstrip().startswith("[") or not _LINK_DEFINITION.match("\n".join(block)):
+        return 0
+    for end in range(len(block), 0, -1):
+        if parse("\n".join(block[:end])).first_child is None:
+            return end
+    return 0
 
 
 def _non_paragraph(line: str, shortcodes: Shortcodes) -> str | None:
@@ -301,10 +324,13 @@ def default_description(config: Config, package_description: str | None) -> str 
     Returns
     -------
     :
-        `seo.default_description`, else the package description, or `None`
-        when neither has text.
+        The first configured description from `seo.default_description`,
+        `quarto.website.description` or the package metadata. Return `None` when
+        the selected description has no text.
     """
-    source = config.seo_default_description or package_description
+    website = config.quarto_website.get("description")
+    website_description = website if isinstance(website, str) else None
+    source = config.seo_default_description or website_description or package_description
     return plain_text(source) if source else None
 
 

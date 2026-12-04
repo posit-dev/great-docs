@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from great_docs._apiref._settings import Settings
 from great_docs._build.content import page_map
 from great_docs._build.facts import Facts
 from great_docs._content.user_guide import discover
@@ -249,6 +250,86 @@ class TestAssembly:
         assert "navbar_order has no effect" in warnings[0]
         assert "Changelog (changelog.qmd) is not linked" in warnings[1]
 
+    @pytest.mark.parametrize(
+        ("navbar", "sidebar"),
+        [
+            ('["tutorials/02-example.qmd?view=brief#setup"]', "null"),
+            ('["/tutorials/example.html?view=brief#setup"]', "null"),
+            ("[]", '{id: manual, contents: ["tutorials/02-example.qmd#setup"]}'),
+        ],
+    )
+    def test_other_links_keep_a_section_reachable(
+        self, tmp_path: Path, navbar: str, sidebar: str
+    ) -> None:
+        """Resolve links to any page in a section while retaining unrelated warnings"""
+        tutorials = tmp_path / "tutorials"
+        tutorials.mkdir()
+        for name in ("01-start.qmd", "02-example.qmd"):
+            (tutorials / name).write_text("# Tutorials\n", encoding="utf-8")
+        recipes = tmp_path / "recipes"
+        recipes.mkdir()
+        (recipes / "index.qmd").write_text("# Recipes\n", encoding="utf-8")
+        contributions = (
+            Contribution(
+                navbar=(
+                    NavbarLink("Tutorials", "tutorials/start.qmd"),
+                    NavbarLink("Recipes", "recipes/index.qmd"),
+                    NavbarLink("Changelog", "changelog.qmd"),
+                ),
+                sidebars=(
+                    Sidebar("tutorials", None, ("tutorials/start.qmd", "tutorials/example.qmd")),
+                ),
+            ),
+        )
+        settings = (
+            "sections:\n"
+            "  - {title: Tutorials, dir: tutorials}\n"
+            "  - {title: Recipes, dir: recipes}\n"
+            "quarto:\n"
+            "  website:\n"
+            f"    navbar: {{left: {navbar}}}\n"
+            f"    sidebar: {sidebar}\n"
+        )
+
+        _, messages = _assemble(tmp_path, settings, contributions=contributions)
+
+        assert [
+            message.split(" is not linked", 1)[0]
+            for message in messages
+            if " is not linked" in message
+        ] == ["Warning: Recipes (recipes/index.qmd)", "Warning: Changelog (changelog.qmd)"]
+
+    def test_nested_sections_use_their_full_published_directory(self, tmp_path: Path) -> None:
+        """Keep a parent section warning when navigation reaches only a nested section"""
+        nested = tmp_path / "topics" / "models"
+        nested.mkdir(parents=True)
+        (nested / "02-examples.qmd").write_text("# Examples\n", encoding="utf-8")
+        settings = (
+            "sections:\n"
+            "  - {title: Topics, dir: topics}\n"
+            "  - {title: Models, dir: topics/models}\n"
+            "quarto:\n"
+            "  website:\n"
+            "    navbar: {left: ['topics/models/examples.html']}\n"
+            "    sidebar: null\n"
+        )
+        contributions = (
+            Contribution(
+                navbar=(
+                    NavbarLink("Topics", "topics/index.qmd"),
+                    NavbarLink("Models", "topics/models/index.qmd"),
+                ),
+            ),
+        )
+
+        _, messages = _assemble(tmp_path, settings, contributions=contributions)
+
+        assert [
+            message.split(" is not linked", 1)[0]
+            for message in messages
+            if " is not linked" in message
+        ] == ["Warning: Topics (topics/index.qmd)"]
+
 
 class TestSourceLinks:
     def test_links_to_sources_become_published_paths(self, tmp_path: Path):
@@ -289,9 +370,21 @@ class TestValidation:
         ("settings", "message"),
         [
             ("quarto: [website]", "must be a mapping"),
-            ("quarto:\n  format:\n    pdf: {}", "Only `quarto.format.html` and `quarto.website`"),
+            ("quarto:\n  format:\n    pdf: {}", "quarto.format.pdf is not supported"),
             ("quarto:\n  format: [html]", "quarto.format: .* must be a mapping"),
-            ("quarto:\n  project: {}", "Only `quarto.format.html` and `quarto.website`"),
+            ("quarto:\n  project: [post-render]", "quarto.project: .* must be a mapping"),
+            (
+                "quarto:\n  project: {render: [index.qmd]}",
+                "quarto.project.render must be a list of quoted exclusion patterns",
+            ),
+            (
+                "quarto:\n  project: {post-render: [site.py, 42]}",
+                "quarto.project.post-render must be a non-empty script path",
+            ),
+            (
+                "quarto:\n  project: {post-render: ' '}",
+                "quarto.project.post-render must be a non-empty script path",
+            ),
             ("quarto:\n  website:\n    navbar: [a]", "navbar"),
             ("quarto:\n  website:\n    sidebar: [main]", "must be a mapping"),
             ("quarto:\n  website:\n    sidebar:\n      - id: gd-full-reference", "reserves"),
@@ -302,7 +395,7 @@ class TestValidation:
             _ = write_config(tmp_path, settings)
 
 
-def test_reference_pruning_keeps_the_links_a_user_adds():
+def test_reference_pruning_keeps_the_links_a_user_adds() -> None:
     # The reference sidebar is pruned after the merge, so it holds the user's links too.
     section = {
         "section": "Mine",
@@ -311,7 +404,7 @@ def test_reference_pruning_keeps_the_links_a_user_adds():
     quarto_config = {"website": {"sidebar": [{"id": "reference", "contents": [section]}]}}
     api_reference = SimpleNamespace(
         manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]),
-        settings=SimpleNamespace(dir="reference"),
+        settings=Settings(),
     )
 
     reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
@@ -319,4 +412,60 @@ def test_reference_pruning_keeps_the_links_a_user_adds():
     assert quarto_config["website"]["sidebar"][0]["contents"][0]["contents"] == [
         "tutorials/intro.qmd",
         {"href": "index.qmd"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "href", ["api/index.qmd", "api/index.html", "/api/index.html", "./api/index.qmd"]
+)
+def test_reference_pruning_keeps_a_nested_index_link_and_its_children(href: str) -> None:
+    nested = {
+        "section": "API Reference",
+        "href": href,
+        "contents": [{"section": "Package", "contents": ["api/f.qmd"]}],
+    }
+    reference = {"section": "Reference", "contents": ["reference/schema.qmd", nested]}
+    sidebar = {"id": "reference", "contents": [reference]}
+    quarto_config = {"website": {"sidebar": [sidebar]}}
+    api_reference = SimpleNamespace(
+        manifest=SimpleNamespace(pages=[SimpleNamespace(path="f")]),
+        settings=Settings(dir="api"),
+    )
+
+    reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
+
+    assert sidebar["contents"] == [reference]
+
+
+def test_reference_pruning_keeps_groups_with_surviving_links() -> None:
+    disabled = {"href": "api/disabled.qmd"}
+    contents = [
+        {"section": "All links disabled", "contents": [disabled]},
+        {"section": "Index", "href": "api/index.qmd#methods", "contents": [disabled]},
+        {"href": "https://example.org/api/disabled.qmd"},
+        {"href": "api/static.html"},
+        {
+            "section": "Tutorials",
+            "href": "api/disabled.qmd",
+            "contents": [
+                {"section": "Usage", "contents": ["tutorials/example.qmd", disabled]},
+            ],
+        },
+    ]
+    sidebar = {"id": "reference", "contents": contents}
+    quarto_config = {"website": {"sidebar": [sidebar]}}
+    api_reference = SimpleNamespace(
+        manifest=SimpleNamespace(pages=[]), settings=Settings(dir="api")
+    )
+
+    reference_sections.prune_sidebar(quarto_config, cast("APIReference", api_reference))
+
+    assert sidebar["contents"] == [
+        {"section": "Index", "href": "api/index.qmd#methods", "contents": []},
+        {"href": "https://example.org/api/disabled.qmd"},
+        {"href": "api/static.html"},
+        {
+            "section": "Tutorials",
+            "contents": [{"section": "Usage", "contents": ["tutorials/example.qmd"]}],
+        },
     ]

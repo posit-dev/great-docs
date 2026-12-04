@@ -299,6 +299,33 @@ exactly. A misspelled name, a name that was renamed or removed, or a name that a
 expected after a build, check that the name in your `reference` config matches what your package
 exports.
 
+### Grouped Reference Pages
+
+Use a `kind: page` entry to document related objects on one page. Set `path` to the page's
+path within the reference directory, omitting `.qmd` or `.html`. List the objects in `contents`,
+using the same names and member options as for entries directly in a section.
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  - title: Authentication
+    contents:
+      - kind: page
+        path: sessions
+        summary:
+          name: Login sessions
+          desc: Create and end login sessions.
+        contents:
+          - login
+          - logout
+```
+
+This publishes `reference/sessions.html` with a heading and link target for each object.
+`summary.name` labels the page in the title, sidebar and reference index. If omitted, it
+defaults to the filename stem. `summary.desc` adds a description to the reference index.
+
+Historical versions that use `api_snapshot` or `git_ref` reconstruct their reference from
+individual symbols. Each symbol gets its own page in those versions.
+
 ### Custom Title and Description
 
 You can customize the heading and introductory text of the API reference page using the `title` and

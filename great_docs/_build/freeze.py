@@ -13,15 +13,20 @@ import hashlib
 import json
 import shutil
 import subprocess
+from functools import cache
+from glob import has_magic
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
+from urllib.parse import unquote, urlsplit
+
+from yaml12 import read_yaml
 
 from .._content.naming import strip_numeric_prefix
 from .._subprocess import TEXT_MODE_KWARGS
 from .._website import page_metadata
 from .._yaml import split_front_matter
 from . import quarto
-from .ownership import recognised_build_dirs, validate_tree_symlinks
+from .ownership import RENDER_SCRIPTS_DIR, recognised_build_dirs, validate_tree_symlinks
 from .steps import count_listed, run_steps
 
 if TYPE_CHECKING:
@@ -37,6 +42,7 @@ __all__ = ["find_page", "merge", "prepare", "render_page", "save", "write_page_m
 
 # Keep these names in sync with the restore script copied into Quarto projects.
 _VERSIONS_DIR = "_versions"
+_RESOURCES_DIR = "_gd_resources"
 _OPTIONS = "_gd_options.json"
 _PRESENTATION_KEYS = {"author", "body-classes", "bread-crumbs", "date", "date-modified"}
 
@@ -49,6 +55,7 @@ class _PageInput(TypedDict):
     authored: str | None
     prepared_yaml: str
     rendered_yaml: str
+    resources: NotRequired[list[str]]
 
 
 def _quarto_hash(source: str) -> str:
@@ -67,6 +74,59 @@ def _authored_hash(path: Path, page: page_metadata.Page) -> str | None:
     original = {k: v for k, v in metadata.data.items() if k not in _PRESENTATION_KEYS}
     prepared = {k: v for k, v in page.front_matter.data.items() if k not in _PRESENTATION_KEYS}
     return _quarto_hash(authored) if original == prepared else None
+
+
+def _freeze_mode(metadata: object) -> str | bool | None:
+    if not isinstance(metadata, dict):
+        return None
+    data = cast("dict[object, object]", metadata)
+    execute = data.get("execute")
+    if execute is False:
+        return False
+    if isinstance(execute, dict):
+        settings = cast("dict[object, object]", execute)
+        if settings.get("enabled") is False:
+            return False
+        mode = settings.get("freeze", data.get("freeze"))
+    else:
+        mode = data.get("freeze")
+    if isinstance(mode, bool):
+        return mode
+    return "auto" if mode == "auto" else None
+
+
+def _missing_resources(
+    page: page_metadata.Page, project_dir: Path, authored_dir: Path | None
+) -> list[str]:
+    """Find missing local files the page declares as images or resources"""
+    paths = page.front_matter.strings("resources")
+    if (image := page.front_matter.string("image")) and image != "auto":
+        paths.append(image)
+    candidates: list[str] = []
+    for value in paths:
+        if not value or not value.strip():
+            continue
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            continue
+        name = unquote(url.path)
+        if url.scheme or url.netloc or not name or has_magic(name) or "\x00" in name:
+            continue
+        root = project_dir if name.startswith("/") else page.path.parent
+        target = (root / name.lstrip("/")).resolve()
+        if not target.is_relative_to(project_dir) or target.exists() or target == project_dir:
+            continue
+        relative = target.relative_to(project_dir)
+        if authored_dir is not None and (authored_dir / relative).exists():
+            continue
+        if relative.parts[0] in {"_freeze", "_site", ".quarto", RENDER_SCRIPTS_DIR} or (
+            relative.name.startswith(("_", "."))
+            or relative.suffix.lower() in {".qmd", ".md", ".rmd", ".ipynb"}
+        ):
+            continue
+        candidates.append(relative.as_posix())
+    return list(dict.fromkeys(candidates))
 
 
 def write_page_metadata(
@@ -97,17 +157,37 @@ def write_page_metadata(
     structured_data
         The JSON-LD to add to eligible pages.
     authored_dir
-        Documentation sources beside a native Quarto cache, when available.
+        Documentation sources, when available, including their native Quarto cache.
     """
     inputs: dict[str, _PageInput] = {}
+    project_root = project_dir.resolve()
+
+    @cache
+    def directory_freeze(directory: Path) -> str | bool | None:
+        if directory == project_dir.parent:
+            return _freeze_mode(quarto_config)
+        for name in ("_metadata.yml", "_metadata.yaml"):
+            if (path := directory / name).is_file():
+                try:
+                    mode = _freeze_mode(read_yaml(path))
+                except (OSError, ValueError):
+                    break
+                if mode is not None:
+                    return mode
+                break
+        return directory_freeze(directory.parent)
 
     def record(page: page_metadata.Page, content: str) -> None:
         relative = page.path.relative_to(project_dir)
         stem = relative.with_suffix("")
+        mode = _freeze_mode(page.front_matter.data)
+        if mode is None:
+            mode = directory_freeze(page.path.parent)
+        resources = _missing_resources(page, project_root, authored_dir) if mode else []
         authored = None
         if authored_dir and (authored_dir / "_freeze" / stem / "execute-results").is_dir():
             authored = _authored_hash(authored_dir / relative, page)
-        if content == page.content and authored is None:
+        if content == page.content and authored is None and not resources:
             return
         prepared = _quarto_hash(page.content)
         inputs[stem.as_posix()] = {
@@ -117,6 +197,8 @@ def write_page_metadata(
             "prepared_yaml": page.content.removesuffix(page.body),
             "rendered_yaml": content.removesuffix(page.body),
         }
+        if resources:
+            inputs[stem.as_posix()]["resources"] = resources
 
     _ = page_metadata.write_to_pages(
         project_dir, quarto_config, config, default, structured_data, record=record
@@ -157,6 +239,28 @@ def _persist_result(source: Path, target: Path, page: _PageInput) -> bool:
             output["markdown"] = page["prepared_yaml"] + markdown[len(front_matter) :]
     _ = target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return True
+
+
+def _save_resources(destination: Path, resource_dir: Path, page: _PageInput) -> int:
+    """Save published files belonging to a matching frozen HTML result"""
+    resources = page.get("resources", [])
+    if not resources:
+        return 0
+    copied = 0
+    resource_dir = resource_dir.resolve()
+    cache = destination.resolve() / _RESOURCES_DIR / page["prepared"]
+    for name in resources:
+        asset = resource_dir / name
+        target = cache / name
+        if not asset.resolve().is_relative_to(resource_dir) or target.resolve() != target:
+            continue
+        if asset.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _ = shutil.copy2(asset, target)
+            copied += 1
+        elif target.is_file():
+            target.unlink()
+    return copied
 
 
 def prepare(steps: Iterable[Step], log: BuildLog, build_dir: Path) -> None:
@@ -246,7 +350,7 @@ def render_page(config: Config, build_dir: Path, page: Path) -> subprocess.Compl
     )
 
 
-def merge(source: Path, destination: Path) -> int:
+def merge(source: Path, destination: Path, *, rendered_pages: Iterable[Path] | None = None) -> int:
     """
     Merge freeze cache files while preserving destination files absent from the source
 
@@ -260,6 +364,10 @@ def merge(source: Path, destination: Path) -> int:
         The cache to copy.
     destination
         The cache to update, created if missing.
+    rendered_pages
+        Pages refreshed by a page-only render. Cache their generated files from the Quarto
+        project, where it may leave listing thumbnails. A complete build instead caches
+        the published files of every rendered page.
 
     Returns
     -------
@@ -267,6 +375,13 @@ def merge(source: Path, destination: Path) -> int:
         The number of files copied.
     """
     inputs = cast("dict[str, _PageInput]", _restore_options(source.parent).get("freeze_inputs", {}))
+    resource_dir = source.parent / "_site"
+    resource_stems = None
+    if rendered_pages is not None:
+        resource_dir = source.parent
+        resource_stems = {
+            path.relative_to(resource_dir).with_suffix("").as_posix() for path in rendered_pages
+        }
     copied = 0
     for item in source.rglob("*"):
         if not item.is_file():
@@ -274,13 +389,17 @@ def merge(source: Path, destination: Path) -> int:
         relative = item.relative_to(source)
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        page = inputs.get(relative.parent.parent.as_posix())
+        stem = relative.parent.parent.as_posix()
+        page = inputs.get(stem)
         if (
-            page is None
-            or relative.parent.name != "execute-results"
-            or item.suffix != ".json"
-            or not _persist_result(item, target, page)
+            page is not None
+            and relative.parent.name == "execute-results"
+            and item.suffix == ".json"
+            and _persist_result(item, target, page)
         ):
+            if item.name == "html.json" and (resource_stems is None or stem in resource_stems):
+                copied += _save_resources(destination, resource_dir, page)
+        else:
             _ = shutil.copy2(item, target)
         if target.suffix == ".js":
             data = target.read_bytes()
@@ -326,8 +445,8 @@ def save(layout: Layout) -> int | None:
     if not caches:
         return None
 
-    for cache in (persisted, *caches):
-        validate_tree_symlinks(cache)
+    for directory in (persisted, *caches):
+        validate_tree_symlinks(directory)
     if persisted.exists():
         shutil.rmtree(persisted)
     persisted.mkdir(parents=True)

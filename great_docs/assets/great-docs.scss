@@ -1672,12 +1672,10 @@ div.sidebar-item-container {
     }
 }
 
-/* ── Single-page section: expand content into sidebar space ──
-   When a custom section has only one page the left sidebar is omitted.
-   Shift the content column leftward so it occupies the sidebar area too,
-   keeping the TOC on the right intact. */
+/* A section can widen its content when Quarto renders no sidebar.
+   Keep the regular grid when the page uses an authored sidebar. */
 @media (min-width: 992px) {
-    body.gd-section-no-sidebar #quarto-content {
+    body.gd-section-no-sidebar:not(.nav-sidebar) #quarto-content {
         grid-template-columns:
             [screen-start] 1.5em
             [screen-start-inset] 4.65fr

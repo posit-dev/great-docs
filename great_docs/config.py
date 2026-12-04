@@ -37,9 +37,11 @@ from urllib.parse import urlsplit
 from yaml12 import read_yaml
 
 from ._config_compat import normalise_member_placement
+from ._content.naming import DEFAULT_USER_GUIDE_OUTPUT
 from ._yaml import YamlMapping
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Any, TypeAlias
 
     ConfigDict: TypeAlias = dict[str, Any]
@@ -81,12 +83,37 @@ _PARSERS: tuple[str, ...] = ("numpy", "google", "sphinx")
 # The list form of `reference` has nowhere to declare `output`, so its default lives here.
 _DEFAULT_REFERENCE_OUTPUT = "reference"
 
-# A single URL path segment that is not hidden from Quarto or the site.
-_REFERENCE_OUTPUT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+# A directory name visible to Quarto and safe to use in a URL.
+_REFERENCE_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+_CONTENT_OUTPUT_SEGMENT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_ -]*")
 
 
 class ConfigError(ValueError):
     """A configuration value that great-docs cannot build with"""
+
+
+def read_user_settings(path: Path, *, report: Callable[[str], None]) -> ConfigDict:
+    """Read authored settings and report unreadable or non-mapping configuration"""
+    try:
+        with open(path, encoding="utf-8") as file:
+            value = read_yaml(file)
+    except FileNotFoundError:
+        return {}
+    except ValueError as error:
+        report(f"Warning: Error parsing great-docs.yml: {error}")
+        return {}
+    except OSError as error:
+        report(f"Warning: Could not read great-docs.yml: {error}")
+        return {}
+
+    if isinstance(value, dict):
+        return cast("ConfigDict", value)
+    if value is not None:
+        report(
+            "Warning: great-docs.yml must be a mapping of options; "
+            f"got {type(value).__name__}. Using defaults."
+        )
+    return {}
 
 
 class Config:
@@ -135,29 +162,7 @@ class Config:
             The loaded configuration merged with defaults.
         """
         config = copy.deepcopy(DEFAULT_CONFIG)
-        self._user_config: ConfigDict = {}
-
-        if self.config_path.exists():
-            try:
-                with open(self.config_path, "r", encoding="utf-8") as f:
-                    user_config = read_yaml(f)
-
-                if user_config is None:
-                    user_config = {}
-
-                if not isinstance(user_config, dict):
-                    # A valid YAML document that isn't a mapping (a list, a bare
-                    # scalar) has no config to contribute; the defaults stand.
-                    print(
-                        "Warning: great-docs.yml must be a mapping of options; "
-                        f"got {type(user_config).__name__}. Using defaults."
-                    )
-                else:
-                    self._user_config = cast("ConfigDict", user_config)
-            except ValueError as e:
-                print(f"Warning: Error parsing great-docs.yml: {e}")
-            except OSError as e:
-                print(f"Warning: Could not read great-docs.yml: {e}")
+        self._user_config = read_user_settings(self.config_path, report=print)
 
         normalised = normalise_member_placement(
             self._user_config,
@@ -176,16 +181,16 @@ class Config:
                 f"{self.config_path}: max_members_on_same_page: {maximum!r} "
                 "must be a non-negative integer."
             )
-        reference = config["reference"]
-        if isinstance(reference, dict) and not isinstance(
-            cast("ConfigDict", reference).get("show_bases", False), bool
-        ):
-            raise ConfigError(f"{self.config_path}: reference.show_bases must be true or false.")
+        reference: object = config["reference"]
+        self._validate_reference_packages(reference)
         if isinstance(reference, dict):
-            self._validate_reference_output(
-                cast("ConfigDict", reference).get("output"), self.config_path
-            )
+            options = cast("ConfigDict", reference)
+            for key in ("show_bases", "sidebar", "include_empty"):
+                if key in options and not isinstance(options[key], bool):
+                    raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
+            self._validate_reference_output(options.get("output"), self.config_path)
 
+        self._validate_content_paths(config)
         config = self._normalize_shorthands(config)
         self._validate_repository(config)
         extension = config["api_reference_extension"]
@@ -208,6 +213,41 @@ class Config:
                 "must be true, false or null."
             )
         return config
+
+    def _validate_reference_packages(self, reference: object) -> None:
+        """Require dotted Python names or null for reference package scopes"""
+
+        def validate(options: ConfigDict, key: str) -> None:
+            if (package := options.get("package")) is None:
+                return
+            if not isinstance(package, str) or not all(
+                part.isidentifier() for part in package.split(".")
+            ):
+                raise ConfigError(
+                    f"{self.config_path}: {key}.package must be a dotted Python name or null."
+                )
+
+        sections = reference
+        if isinstance(reference, dict):
+            options = cast("ConfigDict", reference)
+            validate(options, "reference")
+            sections = options.get("sections")
+        if not isinstance(sections, list):
+            return
+
+        for index, section in enumerate(cast("list[object]", sections), 1):
+            if not isinstance(section, dict):
+                continue
+            section_options = cast("ConfigDict", section)
+            label = f"reference section {index}"
+            validate(section_options, label)
+            contents = section_options.get("contents")
+            if not isinstance(contents, list):
+                continue
+            for entry in cast("list[object]", contents):
+                if isinstance(entry, dict):
+                    entry_options = cast("ConfigDict", entry)
+                    validate(entry_options, f"{label}, entry {entry_options.get('name')!r}")
 
     def _validate_repository(self, config: ConfigDict) -> None:
         """
@@ -300,19 +340,48 @@ class Config:
         Raises
         ------
         ConfigError
-            If `quarto` is not a mapping, has a path other than `format.html` and
-            `website`, or `format.html` is not a mapping, or the website's `navbar`,
-            `sidebar` or `page-footer` has the wrong shape, or a sidebar `id` starts with
-            the prefix Great Docs reserves for its shared sidebars.
+            If a path is unsupported, a value has the wrong shape, or a sidebar id
+            starts with the prefix reserved for shared sidebars.
         """
         from ._website.navigation.shared_sidebar import FULL_PREFIX
 
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
-        supported = "Only `quarto.format.html` and `quarto.website` are supported."
+        supported = (
+            "Only `quarto.format.html`, `quarto.website`, "
+            "`quarto.project.render` (exclusions only) and "
+            "`quarto.project.post-render` are supported."
+        )
         for key in cast("ConfigDict", value):
-            if key not in ("format", "website"):
+            if key not in ("format", "website", "project"):
                 raise ConfigError(f"{config_path}: quarto.{key} is not supported. {supported}")
+        project = cast("ConfigDict", value)["project"]
+        if not isinstance(project, dict):
+            raise ConfigError(f"{config_path}: quarto.project: {project!r} must be a mapping.")
+        for key in cast("ConfigDict", project):
+            if key not in ("render", "post-render"):
+                raise ConfigError(
+                    f"{config_path}: quarto.project.{key} is not supported. {supported}"
+                )
+        render = cast("ConfigDict", project)["render"]
+        if not isinstance(render, list) or not all(
+            isinstance(pattern, str)
+            and pattern.startswith("!")
+            and pattern[1:].strip()
+            and not pattern.startswith("!!")
+            for pattern in cast("list[object]", render)
+        ):
+            raise ConfigError(
+                f"{config_path}: quarto.project.render must be a list of quoted "
+                'exclusion patterns such as "!guide/downloads/".'
+            )
+        scripts = cast("ConfigDict", project)["post-render"]
+        paths = cast("list[object]", scripts) if isinstance(scripts, list) else [scripts]
+        if not all(isinstance(path, str) and path.strip() for path in paths):
+            raise ConfigError(
+                f"{config_path}: quarto.project.post-render must be a non-empty script path "
+                "or a list of non-empty script paths."
+            )
         formats = cast("ConfigDict", value)["format"]
         if not isinstance(formats, dict):
             raise ConfigError(f"{config_path}: quarto.format: {formats!r} must be a mapping.")
@@ -361,10 +430,49 @@ class Config:
                     f"{FULL_PREFIX!r}, which Great Docs reserves for its own sidebars."
                 )
 
+    def _validate_content_paths(self, config: ConfigDict) -> None:
+        """Validate the configured paths of guides and sections"""
+        guide = config["user_guide"]
+        if isinstance(guide, dict):
+            options = cast("ConfigDict", guide)
+            self._validate_content_output(options.get("output"), "user_guide.output")
+            if options.get("dir") is not None and not isinstance(options["dir"], str):
+                raise ConfigError(f"{self.config_path}: user_guide.dir must be a directory path.")
+            if options.get("sections") is not None and not isinstance(options["sections"], list):
+                raise ConfigError(f"{self.config_path}: user_guide.sections must be a list.")
+        entries = config["sections"]
+        if isinstance(entries, list):
+            for index, entry in enumerate(cast("list[object]", entries), start=1):
+                if not isinstance(entry, dict):
+                    continue
+                section = cast("ConfigDict", entry)
+                key = f"sections[{index}]"
+                self._validate_content_output(section.get("output"), f"{key}.output")
+                if "keep_numeric_prefixes" in section and not isinstance(
+                    section["keep_numeric_prefixes"], bool
+                ):
+                    raise ConfigError(
+                        f"{self.config_path}: {key}.keep_numeric_prefixes must be true or false."
+                    )
+
+    def _validate_content_output(self, value: object, key: str) -> None:
+        """Require a relative path Quarto can discover through its render globs"""
+        if value is None:
+            return
+        if not isinstance(value, str) or not all(
+            _CONTENT_OUTPUT_SEGMENT.fullmatch(part) and part == part.rstrip()
+            for part in value.split("/")
+        ):
+            raise ConfigError(
+                f"{self.config_path}: {key}: {value!r} must be a relative directory path. "
+                "Each directory name must start with a letter or digit and may contain "
+                "letters, digits, hyphens, underscores and internal spaces."
+            )
+
     @staticmethod
     def _validate_reference_output(value: object, config_path: Path) -> None:
         """
-        Check that `reference.output` is one directory name
+        Validate the relative path for the published reference
 
         Parameters
         ----------
@@ -381,15 +489,19 @@ class Config:
         Raises
         ------
         ConfigError
-            If `value` is not one path segment of letters, digits, `-` and `_` that starts
-            with a letter or digit.
+            If `value` is neither null nor a relative path whose directory names
+            each start with a letter, digit or underscore and contain only letters,
+            digits, hyphens and underscores.
         """
         if value is None:
             return
-        if not isinstance(value, str) or not _REFERENCE_OUTPUT_PATTERN.fullmatch(value):
+        if not isinstance(value, str) or not all(
+            _REFERENCE_OUTPUT_SEGMENT.fullmatch(part) for part in value.split("/")
+        ):
             raise ConfigError(
-                f"{config_path}: reference.output: {value!r} must be one directory name of "
-                "letters, digits, '-' and '_' that starts with a letter or digit."
+                f"{config_path}: reference.output: {value!r} must be a relative directory path. "
+                "Each directory name must start with a letter, digit or underscore and "
+                "contain only letters, digits, hyphens and underscores."
             )
 
     @staticmethod
@@ -1399,6 +1511,11 @@ class Config:
         return self["display_name"]
 
     @property
+    def show_homepage_metadata(self) -> bool:
+        """Whether to show the generated metadata margin on the homepage"""
+        return bool(self["show_homepage_metadata"])
+
+    @property
     def homepage(self) -> str:
         """
         Get the homepage mode ('index' or 'user_guide')
@@ -1416,29 +1533,43 @@ class Config:
         return value
 
     @property
-    def user_guide(self) -> str | list[Any] | None:
+    def user_guide(self) -> str | list[Any] | ConfigDict | None:
         """
         Get the user guide configuration
 
-        Returns
-        -------
-        :
-            - None: auto-discover from conventional directories
-            - str: custom directory path for user guide files
-            - list: explicit section ordering (list of section dicts)
+        A string selects the source directory. A list orders the sections and pages.
+        A mapping can set both and name the published directory. A null value finds
+        pages in the conventional source directory.
         """
         return self["user_guide"]
 
     @property
     def user_guide_is_explicit(self) -> bool:
-        """Check if user guide uses explicit section ordering."""
-        return isinstance(self["user_guide"], list)
+        """Check whether the user guide lists its pages"""
+        return self.user_guide_sections is not None
 
     @property
     def user_guide_dir(self) -> str | None:
-        """Get the user guide directory path (only when it's a string)."""
-        val = self["user_guide"]
-        return val if isinstance(val, str) else None
+        """Get the configured source directory of the user guide"""
+        guide = self.user_guide
+        if isinstance(guide, dict):
+            return guide.get("dir")
+        return guide if isinstance(guide, str) else None
+
+    @property
+    def user_guide_sections(self) -> list[Any] | None:
+        """Get the configured user guide sections in reading order"""
+        guide = self.user_guide
+        if isinstance(guide, dict):
+            return guide.get("sections")
+        return guide if isinstance(guide, list) else None
+
+    @property
+    def user_guide_output(self) -> str:
+        """Get the published directory of the user guide"""
+        guide = self.user_guide
+        output = guide.get("output") if isinstance(guide, dict) else None
+        return output if isinstance(output, str) else DEFAULT_USER_GUIDE_OUTPUT
 
     @property
     def reference_enabled(self) -> bool:
@@ -1484,10 +1615,22 @@ class Config:
                 return cast("list[ConfigDict]", sections)
         return []
 
+    def reference_package(self, default: str) -> str | None:
+        """
+        Look up the package scope for authored reference entries
+
+        Use `default` when the setting is absent. An explicit `None` means that
+        entry names are fully qualified.
+        """
+        reference = self["reference"]
+        if isinstance(reference, dict):
+            return cast("ConfigDict", reference).get("package", default)
+        return default
+
     @property
     def reference_output(self) -> str:
         """
-        The directory of the published API, CLI and MCP references
+        The path of the published API, CLI and MCP references relative to the site root
 
         The mapping form of `reference` sets it with `output`. Otherwise, including when
         `reference` is `false`, it is `reference`.
@@ -1533,11 +1676,28 @@ class Config:
         return None
 
     @property
+    def reference_sidebar_enabled(self) -> bool:
+        """Whether the site generates a sidebar for the API reference"""
+        reference = self["reference"]
+        return self.reference_enabled and not (
+            isinstance(reference, dict) and cast("ConfigDict", reference).get("sidebar") is False
+        )
+
+    @property
     def reference_show_bases(self) -> bool:
         """Whether class documentation shows direct base classes"""
         reference = self["reference"]
         return (
             isinstance(reference, dict) and cast("ConfigDict", reference).get("show_bases") is True
+        )
+
+    @property
+    def reference_include_empty(self) -> bool:
+        """Whether the reference includes members without docstrings by default"""
+        reference = self["reference"]
+        return (
+            isinstance(reference, dict)
+            and cast("ConfigDict", reference).get("include_empty") is True
         )
 
     @property
@@ -1642,6 +1802,16 @@ class Config:
         return bool(self["show_security"])
 
     @property
+    def show_licence(self) -> bool:
+        """Whether to generate a page for the project's licence file"""
+        return bool(self["show_licence"])
+
+    @property
+    def show_citation(self) -> bool:
+        """Whether to generate a page for the project's citation file"""
+        return bool(self["show_citation"])
+
+    @property
     def lang(self) -> str:
         """The site language as a BCP 47 tag, from `quarto.format.html.lang`"""
         return self["quarto.format.html.lang"]
@@ -1652,9 +1822,22 @@ class Config:
         return self["jupyter"]
 
     @property
-    def interlinks_aliases(self) -> list[str]:
-        """The names prose uses for this project's own package."""
-        return YamlMapping(self["interlinks"]).strings("aliases")
+    def interlinks_aliases(self) -> list[str] | dict[str, str]:
+        """
+        Import aliases for the project's package or its modules
+
+        A single string or a list names the package. A mapping gives the
+        full module path for each alias.
+        """
+        interlinks = YamlMapping(self["interlinks"])
+        aliases = interlinks.get("aliases")
+        if isinstance(aliases, dict):
+            return {
+                alias: module
+                for alias, module in aliases.items()
+                if isinstance(alias, str) and isinstance(module, str)
+            }
+        return interlinks.strings("aliases")
 
     @property
     def interlinks_sources(self) -> ConfigDict:
@@ -1855,6 +2038,28 @@ class Config:
                 if isinstance(s, str) and s not in scripts:
                     scripts.append(s)
         return scripts
+
+    @property
+    def render_excludes(self) -> list[str]:
+        """Get the paths and globs to exclude from rendering, relative to the built site"""
+        patterns = cast("list[str]", self["quarto.project.render"])
+        return [pattern[1:] for pattern in patterns]
+
+    @property
+    def post_render(self) -> list[str]:
+        """
+        Get the scripts to run after Quarto renders the site
+
+        Accept a single path or a list of paths relative to the configuration directory.
+        Run each path once, in the order given.
+
+        Returns
+        -------
+        :
+            The configured script paths.
+        """
+        paths = cast("str | list[str]", self["quarto.project.post-render"])
+        return [paths] if isinstance(paths, str) else list(dict.fromkeys(paths))
 
     @property
     def bibliography(self) -> list[str]:

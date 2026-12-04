@@ -15,10 +15,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from dataclasses import fields as dc_fields
 from functools import partial
-from typing import Any, Final, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 from ._walkable import MISSING, MissingType, Walkable
+from .content import SummaryItem
 from .introspect import validate_dynamic
+
+if TYPE_CHECKING:
+    from .typing import DisplayNameFormat
 
 
 @dataclass(frozen=True)
@@ -59,7 +63,7 @@ def _validate_members(members: list[str] | None, owner: object) -> None:
 class SpecOptions(Walkable):
     """Documentation options that apply to a `SpecObject` element and, optionally, its members"""
 
-    signature_name: str = "relative"
+    signature_name: DisplayNameFormat | None = None
     members: list[str] | None = None
     include_private: bool = False
     include_imports: bool = False
@@ -272,6 +276,77 @@ class SpecText(Walkable):
     contents: str = ""
 
 
+@dataclass(kw_only=True)
+class SpecPage(Walkable):
+    """A reference page with an authored path and one or more named objects"""
+
+    path: str
+    contents: list[SpecObject]
+    summary: SummaryItem = field(default_factory=SummaryItem)
+    kind: str = "page"
+
+    @classmethod
+    def make(cls, raw: dict[str, Any]) -> SpecPage:
+        """Validate a page path, summary and list of object entries"""
+        path = raw.get("path")
+        if (
+            not isinstance(path, str)
+            or path.casefold().endswith((".qmd", ".html"))
+            or not all(
+                re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) and not part.endswith(".")
+                for part in path.split("/")
+            )
+        ):
+            raise ValueError(
+                f"Reference page path {path!r} must be relative to the reference directory "
+                "and omit the filename extension."
+            )
+
+        if unsupported := raw.keys() - {"kind", "path", "summary", "contents"}:
+            keys = ", ".join(sorted(map(str, unsupported)))
+            raise ValueError(f"Unsupported options for reference page `{path}`: {keys}.")
+
+        contents = raw.get("contents")
+        if not isinstance(contents, list) or not contents:
+            raise ValueError(
+                f"Reference page `{path}` must list at least one object in `contents`."
+            )
+
+        entries: list[SpecObject] = []
+        for value in cast("list[object]", contents):
+            if isinstance(value, SpecObject):
+                entries.append(value)
+                continue
+            if isinstance(value, str) and value.strip():
+                entries.append(SpecObject(name=value))
+                continue
+            if isinstance(value, dict):
+                item = cast("dict[str, Any]", value)
+                name = item.get("name")
+                if (
+                    item.get("kind", "object") == "object"
+                    and isinstance(name, str)
+                    and name.strip()
+                ):
+                    entries.append(_coerce_spec_object(item))
+                    continue
+            raise ValueError(f"Each entry on reference page `{path}` must name a Python object.")
+
+        summary = raw.get("summary", {})
+        if not isinstance(summary, dict) or summary.keys() - {"name", "desc"}:
+            raise ValueError(
+                f"Reference page `{path}` `summary` must be a mapping of `name` and `desc`."
+            )
+        summary = cast("dict[str, object]", summary)
+        name = summary.get("name", path.rsplit("/", 1)[-1])
+        desc = summary.get("desc", "")
+        if not isinstance(name, str) or not name.strip() or not isinstance(desc, str):
+            raise ValueError(
+                f"Reference page `{path}` must have a non-empty name and a text description."
+            )
+        return cls(path=path, contents=entries, summary=SummaryItem(name=name, desc=desc))
+
+
 @dataclass
 class SpecSection(Walkable):
     """A section of the reference index page, as written in the config"""
@@ -300,16 +375,20 @@ class SpecSection(Walkable):
             raise ValueError("Section must specify a title, subtitle, or contents field")
         elif self.title is not None and self.subtitle is not None:
             raise ValueError("Section cannot specify both title and subtitle fields.")
-        # Raw YAML entries (strings/dicts) become `SpecObject`; already-built
-        # nodes pass through unchanged.
         raw_contents = cast("list[Any]", self.contents)
-        self.contents = cast(
-            "list[SpecEntry]",
-            [c if isinstance(c, Walkable) else _coerce_spec_object(c) for c in raw_contents],
-        )
+        self.contents = [_coerce_spec_entry(c) for c in raw_contents]
 
 
-SpecEntry = SpecSection | SpecObject | SpecText
+SpecEntry = SpecSection | SpecObject | SpecPage | SpecText
+
+
+def _coerce_spec_entry(value: SpecEntry | str | dict[str, Any]) -> SpecEntry:
+    """Turn a YAML entry into a single object or a named reference page"""
+    if isinstance(value, Walkable):
+        return value
+    if isinstance(value, dict) and value.get("kind") == "page":
+        return SpecPage.make(value)
+    return _coerce_spec_object(value)
 
 
 def _coerce_spec_object(value: str | dict[str, Any]) -> SpecObject:
@@ -332,7 +411,11 @@ def _coerce_spec_object(value: str | dict[str, Any]) -> SpecObject:
 
 
 def claim_page_path(
-    path: str, claimed: dict[str, str], label: Callable[[], str | None] | None = None
+    path: str,
+    claimed: dict[str, str],
+    label: Callable[[], str | None] | None = None,
+    *,
+    allow_same: bool = True,
 ) -> str:
     """
     Claim a reference page path that no other page shares on a case-insensitive filesystem
@@ -343,7 +426,7 @@ def claim_page_path(
     claimed keeps its name. A later path that matches it case-insensitively is
     suffixed with the label shown on its page (`template-function`), then with
     a number if that is taken too (`FOO-class-2`). Claiming the exact same path
-    twice returns it unchanged.
+    twice returns it unchanged unless `allow_same` is false.
 
     Parameters
     ----------
@@ -355,6 +438,8 @@ def claim_page_path(
         Returns the label of the object documented on the page, or `None` when
         it cannot be determined. Only called when `path` collides, so no object
         is looked up for a page that keeps its name.
+    allow_same
+        Whether a previously claimed path can be reused with identical spelling.
 
     Returns
     -------
@@ -378,7 +463,7 @@ def claim_page_path(
             Whether `candidate` can be claimed without a clash.
         """
         owner = claimed.get(candidate.casefold())
-        return owner is None or owner == candidate
+        return owner is None or (allow_same and owner == candidate)
 
     candidate = path
     if not is_free(path):
@@ -390,12 +475,15 @@ def claim_page_path(
         while not is_free(candidate):
             candidate = f"{base}-{n}"
             n += 1
-        warnings.warn(
-            f"Reference page `{path}` differs from `{claimed[path.casefold()]}` only by "
-            f"case; writing it to `{candidate}` so both pages survive on "
-            "case-insensitive filesystems.",
-            stacklevel=2,
-        )
+        owner = claimed[path.casefold()]
+        if owner == path:
+            message = f"Reference page `{path}` is already in use; writing it to `{candidate}`."
+        else:
+            message = (
+                f"Reference page `{path}` differs from `{owner}` only by case; writing it to "
+                f"`{candidate}` so both pages survive on case-insensitive filesystems."
+            )
+        warnings.warn(message, stacklevel=2)
     claimed[candidate.casefold()] = candidate
     return candidate
 
@@ -403,6 +491,8 @@ def claim_page_path(
 def unique_page_paths(
     sections: list[SpecSection],
     label: Callable[[SpecSection, SpecObject], str | None] | None = None,
+    *,
+    index_path: str = "index",
 ) -> list[SpecSection]:
     """
     Give every documented entry a page path no other entry shares case-insensitively
@@ -418,6 +508,8 @@ def unique_page_paths(
         Returns the label of the object that an entry of a section documents,
         or `None` when it cannot be determined. Only called for an entry whose
         page path collides.
+    index_path
+        The reference index's path without its filename suffix.
 
     Returns
     -------
@@ -426,6 +518,8 @@ def unique_page_paths(
         Sections without a collision are returned as-is.
     """
     claimed: dict[str, str] = {}
+    authored: dict[str, str] = {index_path.casefold(): index_path}
+    grouped: dict[str, str] = {}
 
     def visit(section: SpecSection) -> SpecSection:
         """
@@ -445,9 +539,25 @@ def unique_page_paths(
         for entry in section.contents:
             if isinstance(entry, SpecSection):
                 contents.append(visit(entry))
+            elif isinstance(entry, SpecPage):
+                path = entry.path
+                key = path.casefold()
+                if key in authored or key in grouped:
+                    raise ValueError(
+                        f"Reference page `{path}` conflicts with another reference page."
+                    )
+                grouped[key] = path
+                contents.append(entry)
             elif isinstance(entry, SpecObject):
                 entry_label = None if label is None else partial(label, section, entry)
                 path = claim_page_path(entry.page_path, claimed, entry_label)
+                for candidate in (entry.page_path, path):
+                    key = candidate.casefold()
+                    if key in grouped:
+                        raise ValueError(
+                            f"Reference page `{grouped[key]}` conflicts with an object page."
+                        )
+                    authored[key] = candidate
                 contents.append(entry if path == entry.page_path else entry.with_page_path(path))
             else:
                 contents.append(entry)

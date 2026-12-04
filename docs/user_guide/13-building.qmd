@@ -119,6 +119,17 @@ great-docs build
 
 Edit `docs/great-docs.yml` and authored sources, not files inside `docs/_quarto/`.
 
+### Skip Code Execution
+
+Use `--no-execute` to check the rendered pages and navigation without running the code cells.
+This is useful in CI when cells need credentials or external services.
+
+```{.bash filename="Terminal"}
+great-docs build --no-execute
+```
+
+Great Docs still prepares the project and runs its configured render scripts.
+
 ### Parallel Rendering [version-badge new 0.18] {#parallel-rendering}
 
 For large sites, `--jobs` renders the pages with several Quarto processes at once. Use a number, or

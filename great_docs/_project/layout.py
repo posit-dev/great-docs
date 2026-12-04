@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
+from pathlib import Path, PureWindowsPath
 
-from ..config import Config
+from ..config import Config, read_user_settings
 
 _PROJECT_MANIFESTS = ("pyproject.toml", "setup.py", "go.mod", "Cargo.toml")
 CONVENTIONAL_DOC_DIRS = ("docs", "docs-website", "doc", "website")
@@ -30,6 +30,7 @@ class Layout:
     site_dir: Path
     freeze_dir: Path
     cache_dir: Path
+    package_root_override: str | None = field(default=None, kw_only=True)
 
     @classmethod
     def make(
@@ -38,13 +39,15 @@ class Layout:
         config_path: Path | None = None,
         *,
         create: bool = False,
+        checkout: Path | None = None,
     ) -> Layout:
         """
         Resolve a documentation layout from project context
 
         Automatic selection considers configuration files at the package root
-        and in `docs/`, `docs-website/`, `doc/`, or `website/`. An explicit
-        configuration must remain within the discovered package root.
+        and in `docs/`, `docs-website/`, `doc/`, or `website/`. A configuration
+        can set `package_root` relative to its directory. This also permits
+        a configuration outside the discovered package root.
 
         Parameters
         ----------
@@ -56,6 +59,8 @@ class Layout:
         create
             Permit a missing explicit file or select `docs/great-docs.yml`
             when neither conventional configuration exists.
+        checkout
+            Limit the configuration and package to a cloned repository.
 
         Returns
         -------
@@ -66,17 +71,37 @@ class Layout:
         ------
         LayoutError
             If automatic selection is ambiguous, an explicit file is missing,
-            or the selected configuration is outside the package root.
+            or the configuration and package directories are incompatible.
         """
         package_root = _find_package_root(project_path.resolve())
-        selected = _select_config(package_root, config_path, create=create)
-        resolved_config = selected.resolve()
-        if not resolved_config.is_relative_to(package_root):
+        selected = _select_config(package_root, config_path, create=create).resolve()
+        if checkout is not None:
+            checkout = checkout.resolve()
+            if not selected.is_relative_to(checkout):
+                raise LayoutError("Remote configuration must remain inside the checkout")
+        source_dir = selected.parent
+        override: object = read_user_settings(selected, report=lambda _: None).get("package_root")
+        if override is not None:
+            if (
+                not isinstance(override, str)
+                or not override.strip()
+                or Path(override).is_absolute()
+                or PureWindowsPath(override).anchor
+            ):
+                raise LayoutError(f"{selected}: package_root must be a non-empty relative path")
+            package_root = (source_dir / override).resolve()
+        elif not selected.is_relative_to(package_root):
             raise LayoutError(
-                f"Configuration must be inside the package root {package_root}: {selected}"
+                f"Configuration must be inside the package root {package_root}: {selected}. "
+                "Set package_root in the configuration to select a separate package directory."
             )
+        if checkout is not None and not package_root.is_relative_to(checkout):
+            raise LayoutError("Remote package root must remain inside the checkout")
+        if override is not None and not any(
+            (package_root / name).is_file() for name in _PROJECT_MANIFESTS
+        ):
+            raise LayoutError(f"{selected}: package_root has no project manifest: {package_root}")
 
-        source_dir = resolved_config.parent
         if source_dir == package_root:
             build_dir = package_root / "great-docs"
             site_dir = build_dir / "_site"
@@ -88,12 +113,13 @@ class Layout:
 
         return cls(
             package_root=package_root,
-            config_path=resolved_config,
+            config_path=selected,
             source_dir=source_dir,
             build_dir=build_dir,
             site_dir=site_dir,
             freeze_dir=source_dir / "_freeze",
             cache_dir=cache_dir,
+            package_root_override=override,
         )
 
     def is_reserved_directory(self, path: Path) -> bool:

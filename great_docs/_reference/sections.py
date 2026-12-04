@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 from .._contribution import Contribution, NavbarLink, Sidebar
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .._apiref.api_reference import APIReference
     from .._apiref.spec import ReferenceSpec
     from ..config import Config
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
 
 def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
     """
-    Preserve member selection and page placement for a reference entry
+    Translate an authored entry to the reference options it supplies
     """
     if "inline_methods" in item:
         raise ValueError(
@@ -32,6 +34,10 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
             "to give each member a page, or use `members` to select which members to document."
         )
     name = item["name"]
+    options = ("members_on_same_page", "include_empty", "dynamic", "signature_name", "package")
+    if unsupported := item.keys() - {"name", "members", "include_inherited", *options}:
+        keys = ", ".join(sorted(map(str, unsupported)))
+        raise ValueError(f"Unsupported options for reference entry `{name}`: {keys}.")
     members = item.get("members", True)
     entry: dict[str, Any] = {"name": name}
     if members is False:
@@ -40,33 +46,68 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
         entry["members"] = members
     if members is not False and item.get("include_inherited") is not None:
         entry["include_inherited"] = item["include_inherited"]
-    if "members_on_same_page" in item:
-        if not isinstance(item["members_on_same_page"], bool):
-            raise ValueError("Per-entry `members_on_same_page` must be true or false.")
-        entry["members_on_same_page"] = item["members_on_same_page"]
+    for key in ("members_on_same_page", "include_empty"):
+        if key in item and not isinstance(item[key], bool):
+            raise ValueError(f"Per-entry `{key}` must be true or false.")
+    entry.update({key: item[key] for key in options if key in item})
     return entry if len(entry) > 1 else name
 
 
-def from_reference_config(reference_config: Sequence[object] | None) -> list[dict[str, Any]] | None:
-    """
-    Build API sections from explicit configuration without checking exports
+def configured_objects(contents: Sequence[object]) -> Iterator[object]:
+    """List object entries in a section, including those on its named pages"""
+    for entry in contents:
+        item = cast("dict[str, object]", entry) if isinstance(entry, dict) else {}
+        if item.get("kind") == "page":
+            items = item.get("contents")
+            if isinstance(items, list):
+                yield from cast("list[object]", items)
+        else:
+            yield entry
 
-    Use these sections when export discovery fails. Preserve configured names
-    even when they cannot be found in the package.
+
+def _configured_page(page: dict[str, Any]) -> dict[str, Any]:
+    """Apply the normal object options to the entries on an authored page"""
+    contents = page.get("contents")
+    if not isinstance(contents, list):
+        return page
+    objects: list[object] = []
+    for entry in cast("list[object]", contents):
+        value: object = entry
+        if isinstance(entry, dict):
+            item = cast("dict[str, Any]", entry)
+            if item.get("name") and item.get("kind", "object") == "object":
+                value = _configured_entry({key: val for key, val in item.items() if key != "kind"})
+        objects.append(value)
+    return {**page, "contents": objects}
+
+
+def from_reference_config(
+    reference_config: Sequence[object] | None,
+    *,
+    module_members: dict[str, list[str]] | None = None,
+) -> list[dict[str, Any]] | None:
+    """
+    Build API sections from explicit configuration
+
+    A heading with a description can stand alone on the reference index. Keep
+    configured names when discovery does not provide members for them.
 
     Parameters
     ----------
     reference_config
         The reference configuration from `great-docs.yml`.
+    module_members
+        The names that replace a module entry, when its exports were discovered.
 
     Returns
     -------
     :
-        Sections for configured entries, or `None` when none are usable.
+        Sections in their configured order, or `None` when none have content.
     """
     if not reference_config:
         return None
 
+    module_members = module_members or {}
     sections: list[dict[str, Any]] = []
 
     for section_config in reference_config:
@@ -76,31 +117,37 @@ def from_reference_config(reference_config: Sequence[object] | None) -> list[dic
         title = section_config.get("title")
         subtitle = section_config.get("subtitle")
         desc = section_config.get("desc", "")
-        contents_config = section_config.get("contents", [])
-
-        if not contents_config:
-            continue
+        contents_config: list[object] = section_config.get("contents") or []
 
         section_contents: list[Any] = []
 
         for item in contents_config:
             if isinstance(item, str):
-                section_contents.append(item)
+                section_contents.extend(module_members.get(item, [item]))
             elif isinstance(item, dict):
                 item = cast("dict[str, Any]", item)
+                if item.get("kind") == "page":
+                    section_contents.append(_configured_page(item))
+                    continue
                 name = item.get("name", "")
                 if not name:
                     continue
 
                 section_contents.append(_configured_entry(item))
 
-        if section_contents:
+        has_description = isinstance(desc, str) and bool(desc.strip())
+        if section_contents or (not contents_config and (title or subtitle) and has_description):
             sections.append(
                 {
                     **(
                         {"subtitle": subtitle}
                         if subtitle is not None
                         else {"title": title or "Untitled"}
+                    ),
+                    **(
+                        {"package": section_config["package"]}
+                        if "package" in section_config
+                        else {}
                     ),
                     "desc": desc,
                     "contents": section_contents,
@@ -270,50 +317,7 @@ def from_explicit_config(
                 mod_prefix = qualified.split(".")[0]
                 module_members.setdefault(mod_prefix, []).append(qualified)
 
-    sections: list[dict[str, Any]] = []
-
-    for section_config in reference_config:
-        if not isinstance(section_config, dict):
-            continue
-        section_config = cast("dict[str, Any]", section_config)
-        title = section_config.get("title")
-        subtitle = section_config.get("subtitle")
-        desc = section_config.get("desc", "")
-        contents_config = section_config.get("contents", [])
-
-        if not contents_config:
-            continue
-
-        section_contents: list[Any] = []
-
-        for item in contents_config:
-            if isinstance(item, str):
-                section_contents.extend(module_members.get(item, [item]))
-            elif isinstance(item, dict):
-                item = cast("dict[str, Any]", item)
-                name = item.get("name", "")
-                if not name:
-                    continue
-
-                section_contents.append(_configured_entry(item))
-
-        if section_contents:
-            sections.append(
-                {
-                    **(
-                        {"subtitle": subtitle}
-                        if subtitle is not None
-                        else {"title": title or "Untitled"}
-                    ),
-                    "desc": desc,
-                    "contents": section_contents,
-                }
-            )
-
-    if sections:
-        print(f"Generated {len(sections)} section(s) from reference config")
-
-    return sections if sections else None
+    return from_reference_config(reference_config, module_members=module_members)
 
 
 def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
@@ -337,6 +341,7 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
         The sidebar, with `reference` as its `id`.
     """
     from .._apiref import APIReference, SpecObject
+    from .._apiref.spec import SpecPage
     from .._translations import translate
 
     directory = config.reference_output
@@ -348,12 +353,17 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
 
     for section in sections:
         heading = section.title or section.subtitle or ""
-        links = [
-            {"text": entry.name, "href": _page_href(directory, entry.page_path)}
-            for entry in section.contents
-            if isinstance(entry, SpecObject)
-        ]
-        contents.append({"section": heading, "contents": links})
+        links: list[dict[str, str]] = []
+        for entry in section.contents:
+            if isinstance(entry, SpecObject):
+                label, path = entry.name, entry.page_path
+            elif isinstance(entry, SpecPage):
+                label, path = entry.summary.name, entry.path
+            else:
+                continue
+            links.append({"text": label, "href": _page_href(directory, path)})
+        if links:
+            contents.append({"section": heading, "contents": links})
 
     return Sidebar("reference", None, tuple(contents))
 
@@ -382,8 +392,8 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
     Remove reference sidebar links to pages that the API reference did not generate
 
     The sidebar lists the configured objects before the extension runs, so it still
-    links to objects that an object hook excludes. Remove those links, and any section
-    that loses all of its links.
+    links to objects that an object hook excludes. Keep the reference index and each
+    section's surviving links, including links in nested sections.
 
     Parameters
     ----------
@@ -402,32 +412,44 @@ def prune_sidebar(quarto_config: dict[str, Any], api_reference: APIReference) ->
     if reference is None:
         return
 
-    directory = api_reference.settings.dir
-    generated = {_page_href(directory, page.path) for page in api_reference.manifest.pages}
-    prefix = _page_href(directory, "").removesuffix(".qmd")
+    settings = api_reference.settings
+    prefix = f"{settings.dir}/"
+    published = {_page_href(settings.dir, page.path) for page in api_reference.manifest.pages}
+    published.add(f"{prefix}{settings.out_index}")
 
-    def dropped(link: object) -> bool:
-        # Links a user adds through `quarto.website` may be bare paths or point
-        # outside the reference, so only missing reference pages are dropped.
-        href = cast("dict[str, Any]", link).get("href") if isinstance(link, dict) else None
-        return isinstance(href, str) and href.startswith(prefix) and href not in generated
-
-    contents: list[Any] = []
-    for item in cast("list[Any]", reference.get("contents") or []):
-        section = cast("dict[str, Any]", item) if isinstance(item, dict) else None
-        if section is not None and isinstance(section.get("contents"), list):
-            links = cast("list[Any]", section["contents"])
-            kept = [link for link in links if not dropped(link)]
-            if links and not kept:
+    def prune(items: list[Any]) -> list[Any]:
+        kept: list[Any] = []
+        for item in items:
+            if not isinstance(item, dict):
+                kept.append(item)
                 continue
-            item = {**section, "contents": kept}
-        contents.append(item)
-    reference["contents"] = contents
+            entry = cast("dict[str, Any]", item)
+            href = entry.get("href")
+            path = href.split("#", 1)[0].split("?", 1)[0] if isinstance(href, str) else ""
+            missing = (
+                path.startswith(prefix)
+                and path.endswith(settings.out_page_suffix)
+                and path not in published
+            )
+            contents = entry.get("contents")
+            if isinstance(contents, list) and contents:
+                contents = prune(cast("list[Any]", contents))
+                if not contents and (not href or missing):
+                    continue
+                entry = {**entry, "contents": contents}
+            if missing:
+                if not contents:
+                    continue
+                entry = {key: value for key, value in entry.items() if key != "href"}
+            kept.append(entry)
+        return kept
+
+    reference["contents"] = prune(cast("list[Any]", reference.get("contents") or []))
 
 
 def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
     """
-    Build the API reference sidebar and navbar link
+    Build the API reference navbar link and optional sidebar
 
     Parameters
     ----------
@@ -440,13 +462,14 @@ def contribution(config: Config, spec: ReferenceSpec) -> Contribution:
     Returns
     -------
     :
-        The `reference` sidebar and a navbar link to the reference index. The navbar label
-        is `reference.title` when set, otherwise "Reference" in the site's language.
+        A navbar link to the reference index and the `reference` sidebar when enabled.
+        The navbar label is `reference.title` when set, otherwise "Reference" in the site's
+        language.
     """
     from .._translations import translate
 
     label = config.reference_title or translate("reference", config.lang)
     return Contribution(
         navbar=(NavbarLink(text=label, href=f"{config.reference_output}/index.qmd"),),
-        sidebars=(sidebar(config, spec),),
+        sidebars=(sidebar(config, spec),) if config.reference_sidebar_enabled else (),
     )

@@ -19,6 +19,7 @@ import yaml
 
 from great_docs import GreatDocs
 from great_docs._apiref.api_reference import APIReference
+from great_docs._apiref.spec import ReferenceSpec
 from great_docs._build import reference
 from great_docs._build.log import BuildLog
 from great_docs._build.ownership import QUARTO_YML_HEADER
@@ -26,6 +27,7 @@ from great_docs._build.pipeline import Run
 from great_docs._build.steps import Outcome, Skipped
 from great_docs._interlinks.sphinx_inventory import decode
 from great_docs._reference import discovery_cache
+from great_docs._reference import sections as reference_sections
 from great_docs._reference.exports import Exports
 from great_docs._website import quarto_yml
 from great_docs._website.ai_agents import llms_txt
@@ -39,6 +41,17 @@ from tests.support import (
     write_config,
     write_pyproject,
 )
+
+
+def test_reference_sidebar_opt_out_keeps_the_navbar_link(tmp_path: Path) -> None:
+    config = write_config(tmp_path, "reference: {sidebar: false, output: api, title: API Docs}")
+    spec = ReferenceSpec("demo", [])
+
+    contribution = reference_sections.contribution(config, spec)
+
+    assert contribution.sidebars == ()
+    assert [link.href for link in contribution.navbar] == ["api/index.qmd"]
+    assert [link.text for link in contribution.navbar] == ["API Docs"]
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
@@ -106,6 +119,149 @@ def test_case_collision_links_match_pages_from_an_uninstalled_source_package(
             }
     finally:
         sys.modules.pop(name, None)
+
+
+@pytest.mark.parametrize("object_names", [[], ["greet"]])
+def test_reference_index_keeps_description_only_sections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, object_names: list[str]
+) -> None:
+    name = "api_section_text"
+    write_pyproject(tmp_path, name)
+    package = tmp_path / name
+    package.mkdir()
+    (package / "__init__.py").write_text('def greet():\n    """Say hello."""\n', encoding="utf-8")
+    write_config(
+        tmp_path,
+        {
+            "dynamic": False,
+            "reference": {
+                "sections": [
+                    {"title": "Input file", "desc": "[Options](/guide/options.qmd)"},
+                    {
+                        "subtitle": "Command line",
+                        "desc": "[Arguments](../guide/command.qmd)",
+                        "contents": None,
+                    },
+                    {"title": "Blank", "desc": "  ", "contents": []},
+                    {"title": "Python API", "contents": object_names},
+                ]
+            },
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(tmp_path)
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    sidebar = run.contributions[0].sidebars[0]
+
+    monkeypatch.chdir(docs.layout.build_dir)
+    outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+
+    assert outcome == "API reference generated"
+    assert ref is not None
+    assert [page.path for page in ref.manifest.pages] == object_names
+    index = (docs.layout.build_dir / "reference/index.qmd").read_text(encoding="utf-8")
+    assert "## Input file" in index
+    assert "[Options](/guide/options.qmd)" in index
+    assert "### Command line" in index
+    assert "[Arguments](../guide/command.qmd)" in index
+    assert "## Blank" not in index
+    assert [item.get("section") for item in sidebar.contents[1:]] == (
+        ["Python API"] if object_names else []
+    )
+
+
+@pytest.mark.parametrize("site_include_empty", [None, True])
+def test_authored_entries_control_member_selection_and_signatures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site_include_empty: bool | None
+) -> None:
+    """
+    Apply entry options when building the reference pages and inventory
+    """
+    name = "reference_entry_options"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.delitem(sys.modules, f"{name}.tools", raising=False)
+    write_pyproject(tmp_path, name)
+    package = tmp_path / name
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "tools.py").write_text(
+        dedent("""
+        class Inherit:
+            "A class that uses the site's member selection"
+
+            def silent(self):
+                pass
+
+        class Include(Inherit):
+            "A class that opts in"
+
+            def silent(self):
+                pass
+
+        class Exclude(Inherit):
+            "A class that opts out"
+
+            def silent(self):
+                pass
+
+        def static_example(source):
+            "The source signature"
+
+        def dynamic_example(live):
+            "The runtime signature"
+
+        globals()["static_example"] = dynamic_example
+        """),
+        encoding="utf-8",
+    )
+    reference_config: dict[str, Any] = {
+        "sections": [
+            {
+                "title": "API",
+                "contents": [
+                    "tools.Inherit",
+                    {"name": "tools.Include", "include_empty": True},
+                    {"name": "tools.Exclude", "include_empty": False},
+                    {"name": "tools.static_example", "signature_name": "short", "dynamic": False},
+                    "tools.dynamic_example",
+                ],
+            }
+        ]
+    }
+    if site_include_empty is not None:
+        reference_config["include_empty"] = site_include_empty
+    write_config(tmp_path, {"reference": reference_config})
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(tmp_path)
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    monkeypatch.chdir(docs.layout.build_dir)
+
+    outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+    assert outcome == "API reference generated"
+    assert ref is not None
+    reference_dir = docs.layout.build_dir / "reference"
+    static_page = (reference_dir / "tools.static_example.qmd").read_text(encoding="utf-8")
+    dynamic_page = (reference_dir / "tools.dynamic_example.qmd").read_text(encoding="utf-8")
+    assert "static_example(source)" in static_page
+    assert "tools.static_example(source)" not in static_page
+    assert "tools.dynamic_example(live)" in dynamic_page
+
+    entries = decode((docs.layout.build_dir / "objects.inv").read_bytes()).entries
+    names = {entry.name for entry in entries}
+    assert f"{name}.tools.Include.silent" in names
+    assert f"{name}.tools.Exclude.silent" not in names
+    assert (f"{name}.tools.Inherit.silent" in names) is bool(site_include_empty)
+
+
+def test_reference_entry_reports_unknown_keys() -> None:
+    """Identify unsupported options and the entry that supplies them"""
+    configured = [{"title": "API", "contents": [{"name": "Widget", "signature_names": "short"}]}]
+    with pytest.raises(ValueError, match="Widget.*signature_names"):
+        reference_sections.from_reference_config(configured)
 
 
 def _source_linked_project(root: Path, name: str, branch: str) -> GreatDocs:
@@ -419,6 +575,45 @@ def test_api_imports_the_package_from_the_project_root(
     assert root in sys.path
 
 
+def test_api_keeps_dynamic_source_links_with_builtin_aliases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "source_link_builtin_aliases"
+    docs = _source_linked_project(tmp_path / name, name, "main")
+    source = docs.layout.package_root / name / "__init__.py"
+    source.write_text(
+        "from collections import defaultdict\n"
+        "flag = bool\n"
+        "buckets = defaultdict\n\n"
+        "def greet():\n"
+        '    """Greeting from the source"""\n'
+        '    return "hi"\n\n'
+        'greet.__doc__ = "Greeting from the runtime"\n',
+        encoding="utf-8",
+    )
+    quarto_config = quarto_yml.read(docs.layout.build_dir)
+    block = quarto_config["api-reference"]
+    block["dynamic"] = True
+    block["sections"][0]["contents"] += [{"name": "flag"}, {"name": "buckets"}]
+    run = make_run(docs, quarto_config=quarto_config, api_spec=reference_spec(block))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.chdir(docs.layout.build_dir)
+
+    try:
+        outcome, _ = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+    finally:
+        sys.modules.pop(name, None)
+
+    assert outcome == "API reference generated"
+    pages = docs.layout.build_dir / "reference"
+    repository = f"https://github.com/owner/{name}/blob/main/"
+    greet = (pages / "greet.qmd").read_text(encoding="utf-8")
+    assert "Greeting from the runtime" in greet
+    assert f"{repository}{name}/__init__.py#L5-L7" in greet
+    for alias in ("flag", "buckets"):
+        assert repository not in (pages / f"{alias}.qmd").read_text(encoding="utf-8")
+
+
 def test_api_retry_with_static_analysis_uses_the_documentation_config(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -543,23 +738,21 @@ def test_api_documents_only_an_unimportable_member_from_static_analysis(
     assert f"{_WIDGET_PACKAGE}:Widget.checked" in warning
 
 
-def test_api_names_the_unimportable_entry_that_makes_the_reference_static(
+def test_api_documents_only_an_unimportable_entry_from_static_analysis(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """
-    Name a configured entry that cannot be imported and say the whole reference is static
-    """
+) -> None:
     outcome, pages, warnings = _write_widget_reference(
         tmp_path, monkeypatch, ["greet", "Widget.checked"]
     )
 
     greet = (pages / "greet.qmd").read_text(encoding="utf-8")
-    assert outcome == "API reference generated (static analysis)"
-    assert "Greeting from the source" in greet
-    assert warnings == [
-        f"   [!!] Could not import {_WIDGET_PACKAGE}:Widget.checked; documenting the whole"
-        " API reference from static analysis"
-    ]
+    checked = (pages / "Widget.checked.qmd").read_text(encoding="utf-8")
+    assert outcome == "API reference generated"
+    assert "Greeting from the runtime" in greet
+    assert "Exists only for type checkers" in checked
+    assert warnings and len(warnings) == 1
+    assert f"{_WIDGET_PACKAGE}:Widget.checked" in warnings[0]
+    assert "documented it from static analysis" in warnings[0]
 
 
 def test_cli_reports_a_command_tree_without_pages(tmp_path: Path):
@@ -696,9 +889,10 @@ def test_api_leaves_objects_that_an_extension_excludes_out_of_the_sidebar(
     assert not (docs.layout.build_dir / "reference" / "excluded.qmd").exists()
 
 
+@pytest.mark.parametrize("directory", ["api", "pkg/python"])
 def test_api_publishes_under_the_configured_reference_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
     """
     Publish pages, navigation, `llms.txt` and the inventory under `reference.output`
     """
@@ -714,7 +908,7 @@ def test_api_publishes_under_the_configured_reference_output(
         {
             "dynamic": False,
             "reference": {
-                "output": "api",
+                "output": directory,
                 "sections": [{"title": "Functions", "contents": ["greet"]}],
             },
         },
@@ -738,22 +932,23 @@ def test_api_publishes_under_the_configured_reference_output(
     build_dir = docs.layout.build_dir
     website = run.quarto_config["website"]
     (sidebar,) = [s for s in website["sidebar"] if s["id"] == "reference"]
-    assert run.quarto_config["api-reference"]["dir"] == "api"
-    assert [item["href"] for item in website["navbar"]["left"]] == ["api/index.qmd"]
+    assert run.quarto_config["api-reference"]["dir"] == directory
+    assert [item["href"] for item in website["navbar"]["left"]] == [f"{directory}/index.qmd"]
     assert sidebar["contents"] == [
-        {"text": "API Index", "href": "api/index.qmd"},
-        {"section": "Functions", "contents": [{"text": "greet", "href": "api/greet.qmd"}]},
+        {"text": "API Index", "href": f"{directory}/index.qmd"},
+        {"section": "Functions", "contents": [{"text": "greet", "href": f"{directory}/greet.qmd"}]},
     ]
-    assert {p.name for p in (build_dir / "api").glob("*.qmd")} == {"index.qmd", "greet.qmd"}
+    assert {p.name for p in (build_dir / directory).glob("*.qmd")} == {"index.qmd", "greet.qmd"}
     assert not (build_dir / "reference").exists()
-    assert "[greet](https://example.org/api/greet.html)" in llms_index
+    assert f"[greet](https://example.org/{directory}/greet.html)" in llms_index
     inventory = decode((build_dir / "objects.inv").read_bytes())
-    assert {entry.uri.split("#")[0] for entry in inventory.entries} == {"api/greet.html"}
+    assert {entry.uri.split("#")[0] for entry in inventory.entries} == {f"{directory}/greet.html"}
 
 
+@pytest.mark.parametrize("directory", ["api", "pkg/python"])
 def test_cli_and_mcp_references_publish_under_the_reference_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory: str
+) -> None:
     """
     Nest the CLI and MCP references in `reference.output` behind one Reference link
     """
@@ -768,7 +963,7 @@ def test_cli_and_mcp_references_publish_under_the_reference_output(
         tmp_path,
         {
             "dynamic": False,
-            "reference": {"output": "api"},
+            "reference": {"output": directory},
             "cli": {"enabled": True},
             "mcp": {"enabled": True},
         },
@@ -796,18 +991,18 @@ def test_cli_and_mcp_references_publish_under_the_reference_output(
     quarto_config = quarto_yml.read(build_dir)
     sidebars = {s["id"]: s["contents"] for s in quarto_config["website"]["sidebar"]}
     assert quarto_config["website"]["navbar"]["left"] == [
-        {"text": "Reference", "href": "api/index.qmd"}
+        {"text": "Reference", "href": f"{directory}/index.qmd"}
     ]
     assert sidebars["cli-reference"] == [
-        {"text": "CLI Index", "href": "api/cli/index.qmd"},
-        "api/cli/tool.qmd",
+        {"text": "CLI Index", "href": f"{directory}/cli/index.qmd"},
+        f"{directory}/cli/tool.qmd",
     ]
     assert sidebars["mcp-reference"] == [
-        {"text": "MCP Index", "href": "api/mcp/index.qmd"},
-        {"section": "General", "contents": ["api/mcp/hello.qmd"]},
+        {"text": "MCP Index", "href": f"{directory}/mcp/index.qmd"},
+        {"section": "General", "contents": [f"{directory}/mcp/hello.qmd"]},
     ]
-    assert (build_dir / "api/cli/tool.qmd").is_file()
-    assert (build_dir / "api/mcp/hello.qmd").is_file()
+    assert (build_dir / directory / "cli/tool.qmd").is_file()
+    assert (build_dir / directory / "mcp/hello.qmd").is_file()
     assert not (build_dir / "reference").exists()
     headers = quarto_config["format"]["html"]["include-in-header"]
-    assert {"text": '<meta name="gd-reference-dir" content="api">'} in headers
+    assert {"text": f'<meta name="gd-reference-dir" content="{directory}">'} in headers

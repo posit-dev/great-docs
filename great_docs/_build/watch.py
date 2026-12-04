@@ -312,6 +312,7 @@ def serve(
     *,
     inputs: WatchInputs | None = None,
     port: int | None = None,
+    no_execute: bool = False,
 ) -> None:
     """
     Preview a prepared project and rebuild it after source edits
@@ -344,6 +345,8 @@ def serve(
         them is watched only after a restart.
     port
         The requested localhost port, or `None` to let Quarto choose.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Raises
     ------
@@ -360,6 +363,8 @@ def serve(
     command = [quarto.executable(), "preview", "--no-browser"]
     if port is not None:
         command.extend(["--port", str(port)])
+    if no_execute:
+        command.append("--no-execute")
     preview = subprocess.Popen(command, cwd=layout.build_dir, env=env)
 
     def wait_for_preview() -> None:

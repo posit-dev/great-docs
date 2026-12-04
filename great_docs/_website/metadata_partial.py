@@ -14,8 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._build import quarto
-from . import i18n, page_dates, social_cards
-from . import quarto_yml as quarto_files
+from . import i18n, page_dates, quarto_yml, social_cards
 from .seo import title as seo_title
 
 if TYPE_CHECKING:
@@ -32,6 +31,7 @@ Name of the partial in the bundled assets and in the Quarto project
 """
 
 _BUNDLED = Path(__file__).parents[1] / "assets" / FILENAME
+_SITE_NAME = "gd-seo-site-name"
 
 _OWN_TAGS = ("<meta charset=", '<meta name="viewport"')
 """Partial tags that Quarto 2 writes itself"""
@@ -146,6 +146,14 @@ def write(
             # Use a callable replacement so backslashes and `$` remain literal.
             partial = re.sub(r"<title>.*</title>", lambda _match: title_line, partial)
 
+    site_name = quarto_config.get("website", {}).get("title")
+    if isinstance(site_name, str) and seo_title.has_site_name_markup(site_name):
+        quarto_config[_SITE_NAME] = site_name
+        quarto_yml.entries(html_config, "filters").append("gd-site-title")
+        partial = partial.replace(
+            "$title-prefix$", f"$if({_SITE_NAME})$${_SITE_NAME}$$else$$title-prefix$$endif$"
+        )
+
     meta_tag = i18n.meta_tag(config)
     if meta_tag is not None:
         # Pandoc templates require `$$` to render a literal `$`.
@@ -162,7 +170,7 @@ def write(
 
     if quarto.is_q2():
         # Quarto 2 ignores the partial; the gd-quarto2 filter writes its page tags
-        header = quarto_files.includes(quarto_config, "include-in-header")
+        header = quarto_yml.includes(quarto_config, "include-in-header")
         for line in constant_lines(partial):
             if {"text": line} not in header:
                 header.append({"text": line})

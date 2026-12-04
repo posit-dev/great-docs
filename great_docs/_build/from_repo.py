@@ -46,6 +46,7 @@ def build(
     version_tags: list[str] | None = None,
     latest_only: bool = False,
     shallow: bool = False,
+    no_execute: bool = False,
     report: Callable[[str], None],
 ) -> Path:
     """
@@ -79,6 +80,8 @@ def build(
     shallow
         Whether to keep the shallow clone without fetching history. Versioned docs, page dates
         and tag-based source links then do not work.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
     report
         A callback that receives each progress line for the user.
 
@@ -118,7 +121,7 @@ def build(
             else Path.cwd() / layout.site_dir.relative_to(checkout.resolve())
         )
         _check_replaceable(output_path)
-        scripts = _install(checkout, Path(temporary) / "venv", report=report)
+        scripts = _install(layout.package_root, Path(temporary) / "venv", report=report)
 
         report("🔨 Building documentation...")
         command = [str(scripts / _executable("great-docs")), "build"]
@@ -127,6 +130,8 @@ def build(
             command += ["--config", str(layout.config_path)]
         if not refresh:
             command.append("--no-refresh")
+        if no_execute:
+            command.append("--no-execute")
         if version_tags:
             command += ["--versions", ",".join(version_tags)]
         if latest_only:
@@ -288,7 +293,7 @@ def _clone(
     selected = (checkout / config_path).resolve() if config_path else None
     if selected is not None and not selected.is_relative_to(checkout.resolve()):
         raise LayoutError("Remote configuration must remain inside the checkout")
-    layout = Layout.make(checkout, selected)
+    layout = Layout.make(checkout, selected, checkout=checkout)
 
     # Fetch failures leave the shallow history, which builds with fewer features
     if not shallow:

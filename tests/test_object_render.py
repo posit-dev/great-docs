@@ -158,6 +158,14 @@ def test_source_links_use_provider_routes(provider: str, anchor: str) -> None:
     assert anchor in str(link)
 
 
+def test_a_nested_package_keeps_its_full_repository_path(tmp_path: Path) -> None:
+    package = tmp_path / "python-package"
+    obj = gf.Module("sample", filepath=package / "src" / "sample" / "__init__.py")
+    links = SourceLinks(package_root=package, repository_root=tmp_path)
+
+    assert source_relative_path(obj, links) == "python-package/src/sample/__init__.py"
+
+
 class TestSourceLinkCompiledExtension:
     def test_so_extension_returns_none(self):
         """When source path ends with .so, returns None."""

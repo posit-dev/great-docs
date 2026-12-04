@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -430,6 +431,24 @@ def test_creation_selects_docs_or_custom_config(
     assert not (tmp_path / "great-docs.yml").exists()
 
 
+@pytest.mark.parametrize("command", ["config", "init"])
+def test_config_regeneration_keeps_sibling_package_root(tmp_path: Path, command: str) -> None:
+    package = tmp_path / "python" / "example"
+    package.mkdir(parents=True)
+    (package / "pyproject.toml").write_text('[project]\nname = "example"\n')
+    source = tmp_path / "docs"
+    source.mkdir()
+    config = source / "great-docs.yml"
+    config.write_text("package_root: ../python/example\n")
+
+    result = CliRunner().invoke(cli, [command, "--project-path", str(tmp_path), "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert "package_root: ../python/example" in config.read_text()
+    assert not (package / "great-docs.yml").exists()
+    assert "/_quarto/" in (source / ".gitignore").read_text().splitlines()
+
+
 @pytest.mark.parametrize(
     ("selection", "ignore_entry"),
     [("great-docs.yml", "/great-docs/"), ("docs/great-docs.yml", "/docs/_quarto/")],
@@ -650,6 +669,22 @@ def test_build_command_uses_selected_config(
     )
     assert result.exit_code == 0, result.output
     assert (tmp_path / "website/_quarto/default/selection.txt").read_text() == "selected"
+
+
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto not installed")
+def test_build_no_execute_renders_pages_with_a_failing_code_cell(tmp_path: Path) -> None:
+    (tmp_path / "great-docs.yml").write_text("reference: false\nfreeze: false\n")
+    (tmp_path / "index.qmd").write_text(
+        "---\ntitle: Structure check\njupyter: python3\n---\n\n"
+        "Text beside the code cell.\n\n"
+        '```{python}\nraise RuntimeError("This cell requires a service")\n```\n'
+    )
+
+    result = CliRunner().invoke(cli, ["build", "--project-path", str(tmp_path), "--no-execute"])
+
+    assert result.exit_code == 0, result.output
+    page = tmp_path / "great-docs" / "_site" / "index.html"
+    assert "Text beside the code cell." in page.read_text()
 
 
 @pytest.mark.parametrize("command", ["build", "preview"])

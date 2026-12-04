@@ -55,7 +55,7 @@ def content_dirs(config: Config, layout: Layout, *, reference: bool) -> list[Con
     """
     List the build directory's authored page directories
 
-    Directories appear in this order: `user-guide/`, `recipes/`, the reference directory
+    Directories appear in this order: the user guide, `recipes/`, the reference directory
     when requested, then each custom section's destination. Missing directories and duplicate
     paths are excluded.
 
@@ -77,7 +77,7 @@ def content_dirs(config: Config, layout: Layout, *, reference: bool) -> list[Con
     """
     build_dir = layout.build_dir
     candidates = [
-        ContentDir(build_dir / "user-guide", "User Guide"),
+        ContentDir(build_dir / config.user_guide_output, "User Guide"),
         ContentDir(build_dir / "recipes", "Recipes"),
     ]
     if reference:

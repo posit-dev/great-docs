@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -11,7 +12,7 @@ from yaml12 import write_yaml
 
 from great_docs import GreatDocs
 from great_docs._build import content as content_steps
-from great_docs._build import freeze, prepare
+from great_docs._build import freeze, parallel_render, prepare
 from great_docs._build.ownership import QUARTO_YML_HEADER
 from great_docs._build.pipeline import Run
 from great_docs._build.steps import Outcome
@@ -238,6 +239,64 @@ def test_build_reuses_quarto_freeze_after_adding_and_changing_metadata(tmp_path:
             assert cache.read_bytes() == persisted
 
 
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+def test_build_preserves_files_declared_by_a_frozen_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docs = tmp_path / "docs"
+    section = docs / "examples"
+    section.mkdir(parents=True)
+    (tmp_path / "README.md").write_text("# Freeze demo\n", encoding="utf-8")
+    (docs / "great-docs.yml").write_text(
+        "freeze: auto\nsections:\n  - title: Examples\n    dir: examples\n", encoding="utf-8"
+    )
+    (section / "index.qmd").write_text(
+        "---\ntitle: Gallery\nlisting:\n  contents: example.qmd\n  type: grid\n---\n",
+        encoding="utf-8",
+    )
+    page = section / "example.qmd"
+    front_matter = "---\ntitle: Example\nimage: plot.svg\nresources: [generated.csv]\n---\n"
+    page.write_text(
+        front_matter
+        + """
+[Download the generated values](generated.csv).
+
+```{python}
+import os
+from pathlib import Path
+
+assert os.environ.get("FAIL_IF_EXECUTED") is None
+Path("plot.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>')
+Path("generated.csv").write_text("value\\n42\\n")
+print("Cached example output.")
+```
+""",
+        encoding="utf-8",
+    )
+    gd = make_docs(tmp_path, docs)
+    output = gd.layout.build_dir / "_site/examples"
+    gd.build()
+    image = (output / "plot.svg").read_bytes()
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n42\n"
+
+    monkeypatch.setenv("FAIL_IF_EXECUTED", "1")
+    gd.build()
+    assert (output / "plot.svg").read_bytes() == image
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n42\n"
+    assert "Cached example output." in (output / "example.html").read_text(encoding="utf-8")
+
+    (section / "generated.csv").write_text("value\n10\n", encoding="utf-8")
+    gd.build()
+    assert (output / "generated.csv").read_text(encoding="utf-8") == "value\n10\n"
+    assert not list((docs / "_freeze").glob("_gd_resources/**/generated.csv"))
+
+    monkeypatch.delenv("FAIL_IF_EXECUTED")
+    page.write_text(front_matter + '\n```{python}\nprint("New output.")\n```\n', encoding="utf-8")
+    gd.build()
+    assert not (output / "plot.svg").exists()
+    assert "New output." in (output / "example.html").read_text(encoding="utf-8")
+
+
 def test_freeze_restore_without_own_cache(
     source_project: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
 ):
@@ -330,6 +389,71 @@ def test_site_inventory_protects_added_content(
     assert (gd.layout.build_dir / "_site/index.html").read_text() == "home"
 
 
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_post_render_scripts_publish_owned_files(
+    tmp_path: Path, jobs: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(parallel_render, "render", partial(parallel_render.render, min_pages=1))
+    docs = tmp_path / "docs"
+    hooks = docs / "hooks"
+    scripts = docs / "scripts"
+    hooks.mkdir(parents=True)
+    scripts.mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\nversion = "1.0"\n')
+    (docs / "great-docs.yml").write_text(
+        "freeze: auto\npre_render: hooks/prepare.py\nsite_root:\n"
+        '  files: ["scripts/*.py", "**/restore-freeze.py", "**/prepared*.txt"]\n'
+        "quarto:\n  project:\n"
+        "    post-render: [hooks/write schema.py, hooks/append.py]\n"
+    )
+    (docs / "index.qmd").write_text("---\ntitle: Home\n---\n\nHome page.\n")
+    (docs / "details.qmd").write_text("---\ntitle: Details\n---\n\nDetails page.\n")
+    downloads = {"diff.py": b"# Public download\n", "prepare.py": b"# Public example\n"}
+    for name, source in downloads.items():
+        (scripts / name).write_bytes(source)
+    (hooks / "prepare.py").write_text(
+        'from pathlib import Path\nPath("prepared.txt").write_text("prepared")\n'
+    )
+    (hooks / "write schema.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'site = Path(os.environ["QUARTO_PROJECT_OUTPUT_DIR"])\n'
+        'assert Path("prepared.txt").read_text() == "prepared"\n'
+        'assert (site / "index.html").is_file()\n'
+        'assert (site / "details.html").is_file()\n'
+        'target = site / "schema/brand.yml"\n'
+        "target.parent.mkdir()\n"
+        'target.write_text("schema")\n'
+    )
+    (hooks / "append.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'target = Path(os.environ["QUARTO_PROJECT_OUTPUT_DIR"]) / "schema/brand.yml"\n'
+        'with target.open("a") as stream:\n'
+        '    stream.write(" completed")\n'
+    )
+    gd = make_docs(tmp_path, docs)
+    site = gd.layout.site_dir
+    for _ in range(2):
+        gd.build(jobs=jobs)
+        assert (site / "schema/brand.yml").read_text() == "schema completed"
+        assert (site / "prepared.txt").read_text() == "prepared"
+        assert not (site / "_gd_scripts").exists()
+        manifest = json.loads((site / ".great-docs-site.json").read_text())
+        assert {"schema", "schema/brand.yml"} <= set(manifest["paths"])
+        for name, source in downloads.items():
+            assert (site / "scripts" / name).read_bytes() == source
+            assert f"scripts/{name}" in manifest["paths"]
+        if jobs > 1:
+            timings = json.loads((site / "build-timings.json").read_text())
+            assert timings["render"]["processes"] == jobs
+
+    external = site / "external.txt"
+    external.write_text("keep")
+    with pytest.raises(ValueError, match="unrecognised"):
+        prepare_build_directory(gd, make_run(gd))
+    assert external.read_text() == "keep"
+
+
 def test_build_collision_precedes_config_refresh(source_project: tuple[Path, Path]) -> None:
     root, source = source_project
     config = source / "great-docs.yml"
@@ -356,7 +480,7 @@ def test_freeze_custom_config_name(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     gd = GreatDocs(str(tmp_path), config_path=str(config))
     prepare_build_directory(gd, make_run(gd))
     monkeypatch.chdir(gd.layout.build_dir)
-    runpy.run_path(str(gd.layout.build_dir / "scripts/restore-freeze.py"))
+    runpy.run_path(str(gd.layout.build_dir / "_gd_scripts/restore-freeze.py"))
     assert (gd.layout.build_dir / "_freeze/result.json").read_text() == "cached"
 
 
@@ -413,7 +537,7 @@ def test_documentation_sources(source_project: tuple[Path, Path], explicit: bool
         "references.bib",
         "citation.csl",
         "style.css",
-        "scripts/prepare.py",
+        "_gd_scripts/prepare.py",
         "assets/logo.svg",
         "recipes/start.qmd",
         "custom/about.qmd",
@@ -426,7 +550,7 @@ def test_documentation_sources(source_project: tuple[Path, Path], explicit: bool
     assert (build / "user-guide" / guide_name).is_file()
     config = run.quarto_config
     assert config["project"]["output-dir"] == "_site"
-    assert "scripts/prepare.py" in config["project"]["pre-render"]
+    assert "_gd_scripts/prepare.py" in config["project"]["pre-render"]
     assert config["bibliography"] == "references.bib"
     assert {"file": "_includes/header.html"} in config["format"]["html"]["include-in-header"]
     assert gd.layout.package_root == root
@@ -458,13 +582,24 @@ def test_landing_precedence_and_shared_references(source_project: tuple[Path, Pa
     assert not (source / "_quarto/assets").exists()
 
 
-def test_duplicate_hook_names_fail_before_copy(source_project: tuple[Path, Path]) -> None:
+@pytest.mark.parametrize(
+    "hooks",
+    [
+        {"pre_render": ["a/prepare.py", "b/prepare.py"]},
+        {"pre_render": "a/prepare.py", "quarto": {"project": {"post-render": "b/prepare.py"}}},
+        {"quarto": {"project": {"post-render": "repo-links.py"}}},
+        {"quarto": {"project": {"post-render": "share-sidebars.py"}}},
+    ],
+)
+def test_duplicate_hook_names_fail_before_copy(
+    source_project: tuple[Path, Path], hooks: dict[str, Any]
+) -> None:
     root, source = source_project
     for directory in ("a", "b"):
         (source / directory).mkdir()
         (source / directory / "prepare.py").write_text(directory)
     write_yaml(
-        {"module": "sample", "pre_render": ["a/prepare.py", "b/prepare.py"]},
+        {"module": "sample", **hooks},
         source / "great-docs.yml",
     )
     gd = make_docs(root, source)

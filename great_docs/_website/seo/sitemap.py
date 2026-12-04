@@ -9,6 +9,9 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+from ..._content.naming import DEFAULT_USER_GUIDE_OUTPUT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,8 +26,13 @@ _NOINDEX = re.compile(
 )
 """A robots `<meta>` element that asks search engines not to index the page"""
 
+_DRAFT_STUB = re.compile(r"\s*<!doctype html>\s*<html\b[^>]*>\s*</html>\s*", re.IGNORECASE)
+"""
+The empty HTML document Quarto leaves at a draft address in `gone` mode
+"""
 
-def page_type(path: str, reference_dir: str) -> str:
+
+def page_type(path: str, reference_dir: str, guide_dir: str = DEFAULT_USER_GUIDE_OUTPUT) -> str:
     """
     Classify a rendered page for its sitemap settings
 
@@ -35,6 +43,8 @@ def page_type(path: str, reference_dir: str) -> str:
         backslashes are accepted as separators.
     reference_dir
         The directory of the API, CLI and MCP references.
+    guide_dir
+        The directory of the user guide.
 
     Returns
     -------
@@ -48,7 +58,7 @@ def page_type(path: str, reference_dir: str) -> str:
         return "homepage"
     elif path.startswith(f"{reference_dir}/"):
         return "reference"
-    elif path.startswith("user-guide/"):
+    elif path.startswith(f"{guide_dir}/"):
         return "user_guide"
     elif path == "changelog.html":
         return "changelog"
@@ -68,9 +78,10 @@ def write(
     """
     Write `sitemap.xml` for HTML pages in the rendered site
 
-    Exclude site-relative paths that start with `_` or `.`, `404.html`, pages with a
-    `noindex` robots directive, and redirect stubs. In a site with versions, also exclude everything under
-    `v/`: the older versions and the version aliases. Sort entries by descending
+    Include the reference at its configured address, including an underscore directory.
+    Exclude other site-relative paths that start with `_` or `.`, `404.html`, pages with a
+    `noindex` robots directive, and draft and redirect stubs. In a versioned site,
+    exclude the older versions and aliases under `v/`. Sort entries by descending
     priority, then by URL. Use each file's modification time for its page's last modification
     date. Write nothing when the sitemap is disabled, the site directory does not exist, or
     no base URL is known.
@@ -111,10 +122,15 @@ def write(
     entries: list[tuple[float, str, str, str]] = []
     for html_file in site_dir.rglob("*.html"):
         rel_path = html_file.relative_to(site_dir).as_posix()
+        kind = page_type(rel_path, config.reference_output, config.user_guide_output)
 
         # Keep internal site files and the page for missing addresses out of search-engine
         # discovery.
-        if rel_path.startswith("_") or rel_path.startswith(".") or rel_path == "404.html":
+        if (
+            (rel_path.startswith("_") and kind != "reference")
+            or rel_path.startswith(".")
+            or rel_path == "404.html"
+        ):
             continue
 
         # Older versions canonicalise to the latest version, which is the site root.
@@ -123,18 +139,16 @@ def write(
 
         # `great-docs seo` recognises redirect stubs by the same refresh directive.
         html = html_file.read_text(encoding="utf-8", errors="ignore")
-        if _NOINDEX.search(html) or 'http-equiv="refresh"' in html:
+        if _NOINDEX.search(html) or 'http-equiv="refresh"' in html or _DRAFT_STUB.fullmatch(html):
             continue
-
-        kind = page_type(rel_path, config.reference_output)
 
         # A directory's `index.html` is served at the directory's address.
         if rel_path == "index.html":
             loc = base_url
         elif rel_path.endswith("/index.html"):
-            loc = base_url + rel_path[: -len("index.html")]
+            loc = base_url + quote(rel_path[: -len("index.html")])
         else:
-            loc = base_url + rel_path
+            loc = base_url + quote(rel_path)
 
         lastmod = datetime.fromtimestamp(html_file.stat().st_mtime).strftime("%Y-%m-%d")
         entries.append(

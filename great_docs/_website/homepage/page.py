@@ -115,18 +115,17 @@ def write_readme(
     pages: PageMap,
     page_authors: list[dict[str, Any]],
     has_api_reference: bool,
-    has_user_guide: Callable[[], bool],
+    user_guide_entry: Callable[[], str | None],
     llms_txt: Sequence[str],
     report: Callable[[str], None],
 ) -> Path:
     """
     Write the homepage from the project's index page or README
 
-    Use the first available source, or generate a landing page from package metadata if no
-    source exists. Preserve the source's front matter and lower its headings by one level,
-    and fence a README's HTML blocks as raw HTML.
-    Honour an explicit `toc` setting; otherwise, disable the table of contents. Add
-    `gd-homepage` to the source's `body-classes`.
+    Preserve an index page's title and headings, and let it inherit an explicit site
+    table of contents setting. Lower README headings to fit the homepage layout, and
+    fence a README's HTML blocks as raw HTML. Generate a landing page from package
+    metadata when there is no source. Add `gd-homepage` to the page's `body-classes`.
 
     Parameters
     ----------
@@ -148,10 +147,9 @@ def write_readme(
         The configured authors, with local portrait paths replaced by site URLs.
     has_api_reference
         Whether the site has an API reference, which a landing page links to.
-    has_user_guide
-        A callback that reports whether the site has a user guide. User guide discovery
-        reports directory problems, so the callback is called only for a landing page,
-        which links to the guide when present.
+    user_guide_entry
+        Supplies the guide's first published page for a landing page link, or `None` if
+        the site has no guide.
     llms_txt
         The `llms.txt` files the site publishes, which the sidebar links to.
     report
@@ -164,6 +162,7 @@ def write_readme(
     """
     index_qmd = layout.build_dir / "index.qmd"
     sources = source.find(layout)
+    authored_index = bool(sources and sources[0].name in source.INDEX_NAMES)
     if len(sources) > 1:
         others = ", ".join(path.name for path in sources[1:])
         report(
@@ -181,7 +180,7 @@ def write_readme(
             package_name,
             metadata.get("description", ""),
             reference_index=f"{config.reference_output}/index.qmd" if has_api_reference else None,
-            has_user_guide=has_user_guide(),
+            user_guide_entry=user_guide_entry(),
         )
     else:
         source_file = sources[0]
@@ -208,7 +207,7 @@ def write_readme(
 
     # Test that the hero rendered, not `hero.enabled`: a logo-hero file or a README hero
     # block also turns the hero on.
-    if hero_html:
+    if hero_html and not authored_index:
         hero_name = config.hero_name
         if hero_name is None:
             hero_name = metadata.get("name") or package_name
@@ -226,26 +225,33 @@ def write_readme(
         if opening:
             page_description = {"description-meta": text_metadata.as_metadata(opening)}
 
-    if sources:
-        # The README's headings sit one level below the homepage's
+    if sources and not authored_index:
+        # README headings sit below the homepage title.
         body = readme.bump_heading_levels(body)
         # A README is written for GitHub, which reads no Markdown in its HTML blocks
         if sources[0].name in source.README_NAMES:
             body = readme.fence_html_blocks(body)
 
-    sidebar = _sidebar(
+    community_pages = community.write_pages(config, layout, page_authors)
+    sidebar = margin.render(
         config,
         layout,
         metadata=metadata,
         repository=repository,
         package_name=package_name,
-        page_authors=page_authors,
+        community_pages=community_pages,
         llms_txt=llms_txt,
     )
 
-    # An explicit `toc` setting overrides the homepage's default of no table of contents.
     page_keys: dict[str, YamlValue] = {"title": title, **page_description, **options}
-    _ = page_keys.setdefault("toc", False)
+    site_settings = YamlMapping(config.user_settings)
+    site_html = site_settings.mapping("quarto").mapping("format").mapping("html")
+    toc_configured = "toc" in site_html or "toc" in site_settings.mapping("site")
+    if not authored_index or not toc_configured:
+        _ = page_keys.setdefault("toc", False)
+    if authored_index and "shift-heading-level-by" not in config.quarto_html:
+        # Cancel the site default shift used to render title-first documentation pages.
+        _ = page_keys.setdefault("shift-heading-level-by", 0)
 
     # Homepage styles require `gd-homepage` alongside any classes the source sets.
     authored_classes = page_keys.pop("body-classes", None)
@@ -321,13 +327,14 @@ def write_blended(
     # Preserve the front matter title so Quarto's title block matches other user guide pages.
     content = set_front_matter_option(content, "toc", False)
 
-    sidebar = _sidebar(
+    community_pages = community.write_pages(config, layout, page_authors)
+    sidebar = margin.render(
         config,
         layout,
         metadata=metadata,
         repository=repository,
         package_name=package_name,
-        page_authors=page_authors,
+        community_pages=community_pages,
         llms_txt=llms_txt,
     )
     hero_html, _ = _hero(
@@ -410,50 +417,3 @@ def _hero(
         pages=pages,
     )
     return html, found.body if html else None
-
-
-def _sidebar(
-    config: Config,
-    layout: Layout,
-    *,
-    metadata: Manifest,
-    repository: Repository | None,
-    package_name: str | None,
-    page_authors: list[dict[str, Any]],
-    llms_txt: Sequence[str],
-) -> str:
-    """
-    Write the community pages and render the homepage's metadata sidebar
-
-    Parameters
-    ----------
-    config
-        The Great Docs configuration.
-    layout
-        The package root to read community pages and discover curated skills, and
-        the build directory to write community pages and check for linked pages.
-    metadata
-        The package metadata.
-    repository
-        The selected repository, used for GitHub author-profile fallbacks.
-    package_name
-        The package name, or `None` if it is unknown.
-    page_authors
-        The configured authors, with local portrait paths replaced by site URLs.
-    llms_txt
-        The `llms.txt` files the site publishes.
-
-    Returns
-    -------
-    :
-        The sidebar's Markdown, or `""` when it has no sections.
-    """
-    return margin.render(
-        config,
-        layout,
-        metadata=metadata,
-        repository=repository,
-        package_name=package_name,
-        community_pages=community.write_pages(config, layout, page_authors),
-        llms_txt=llms_txt,
-    )

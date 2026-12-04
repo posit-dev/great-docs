@@ -8,6 +8,13 @@
 # from its directory, including assets, bibliography, CSS, and render hooks.
 # Keep package metadata and Python source paths relative to the package root.
 
+# Package Root
+# ------------
+# Use this when a repository keeps the docs and package in separate directories.
+# : null - (default) detect the package root from the project directory
+# : type(str) - path from this file to the package directory, e.g. ../python/my_package
+package_root: null
+
 # Module Name
 # -----------
 # Importable module name, when it differs from the project name
@@ -248,7 +255,7 @@ funding: null
 # Quarto Settings
 # ---------------
 # Merged into the _quarto.yml that Great Docs generates, at the same path:
-# `format.html` and `website` are the supported keys.
+# Use `format.html`, `website` and `project.post-render`.
 # - Mappings merge key by key, and your value wins.
 # - Lists replace the generated list. The string "{{ contents }}" in a
 #   `website` list stands for the generated items, e.g.
@@ -294,6 +301,13 @@ quarto:
       # Translates navbar labels, widget text, tooltips, and accessibility labels.
       lang: en
   website: {}
+  project:
+    # Exclude paths from rendering with quoted ! patterns, such as "!guide/downloads/".
+    render: []
+    # Run one script or a list of scripts after Quarto renders. Paths are
+    # relative to great-docs.yml. Scripts run from the build directory.
+    # Read QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site.
+    post-render: []
 
 # Page Metadata
 # -------------
@@ -303,8 +317,21 @@ show_dates: false
 # Show author attribution with dates
 show_author: true
 
-# Show security policy page (from SECURITY.md)
+# Generated Community Pages
+# -------------------------
+# Write these pages when their corresponding project files exist.
+# Generate a page from CONTRIBUTING.md
+show_contributing: true
+# Generate a page from CODE_OF_CONDUCT.md
+show_code_of_conduct: true
+# Generate a page from ROADMAP.md
+show_roadmap: true
+# Generate a page from SECURITY.md
 show_security: true
+# Generate a page from LICENSE
+show_licence: true
+# Generate a page from CITATION.cff
+show_citation: true
 
 # Changelog (repository releases)
 # ---------------------------
@@ -380,6 +407,9 @@ site_root:
 # : user_guide - the first user-guide page becomes the landing page
 homepage: index
 
+# Show the generated metadata margin on the homepage.
+show_homepage_metadata: true
+
 # User Guide
 # ----------
 # Where the User Guide .qmd files live, and optionally how they are ordered.
@@ -446,9 +476,11 @@ csl: null
 # reference:
 #   title: "API Reference"     # Index page title (default: translated "API Reference")
 #   desc: "Text shown under the index title"
-#   output: reference          # URL path of the API, CLI and MCP references, a single
-#                              # segment such as `api` (default: reference)
+#   output: reference          # URL path of the API, CLI and MCP references. Use a
+#                              # relative path such as `api` or `pkg/python`.
 #   show_bases: false          # Show each class's direct base classes
+#   include_empty: false       # Include members without docstrings
+#   package: example.core      # Default scope for the names in the sections
 #   sections:                  # The sections, written as in the list form above
 #     - title: "Core Classes"
 #       contents:
@@ -889,4 +921,4 @@ seo:
   structured_data:
     enabled: true # Add JSON-LD to pages
     type: SoftwareSourceCode # Schema.org type
-  default_description: null # Falls back to the package description when null
+  default_description: null # Falls back to the website or package description

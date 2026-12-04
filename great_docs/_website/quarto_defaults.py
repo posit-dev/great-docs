@@ -1,7 +1,7 @@
 """
 Quarto project defaults and settings from `quarto.format.html`
 
-Project defaults set the output directory, pre-render scripts and freeze mode.
+Project defaults set the output directory, render scripts and freeze mode.
 HTML defaults merge the user's `quarto.format.html` mapping into `format.html`
 and add Great Docs' theme, signature grammar, stylesheets and header includes.
 Extension settings register Great Docs' Lua filters and publish the interlinks
@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from .._build.ownership import RENDER_SCRIPTS_DIR
 from .._content import publish
+from .._content.naming import is_private_path
 from .._interlinks.sphinx_inventory import INVENTORY_FILENAME
 from ..config import Config
 from . import i18n, quarto_yml
@@ -52,11 +54,11 @@ _PATH_ENTRY_KEYS = ("file", "light", "dark")
 
 def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
     """
-    Set the output directory, the pre-render scripts and the freeze mode
+    Set the output directory, render inputs, scripts and freeze mode
 
     The freeze restore script runs first when freeze mode is configured or a
-    freeze cache exists. The user's `pre_render` scripts follow it. A single
-    script is stored as a string.
+    freeze cache exists. The user's `pre_render` scripts follow it. The user's
+    `quarto.project.post-render` scripts run after Quarto renders the site.
 
     Parameters
     ----------
@@ -75,15 +77,32 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     project = cast("dict[str, Any]", quarto_config["project"])
     project["output-dir"] = "_site"
 
+    if is_private_path(Path(config.reference_output)):
+        # Quarto's render globs skip underscore directories.
+        if project.get("render") is None:
+            project["render"] = list(quarto_yml.RENDER_GLOBS)
+        render = quarto_yml.entries(project, "render")
+        reference = f"{config.reference_output}/"
+        if reference not in render:
+            render.append(reference)
+
+    if render_excludes := config.render_excludes:
+        quarto_yml.add_render_excludes(quarto_config, render_excludes)
+
     pre_render: list[str] = []
     if config.freeze is not None or layout.freeze_dir.is_dir():
-        pre_render.append("scripts/restore-freeze.py")
+        pre_render.append(f"{RENDER_SCRIPTS_DIR}/restore-freeze.py")
     for script in config.pre_render:
-        entry = f"scripts/{Path(script).name}"
+        entry = f"{RENDER_SCRIPTS_DIR}/{Path(script).name}"
         if entry not in pre_render:
             pre_render.append(entry)
     if pre_render:
         project["pre-render"] = pre_render[0] if len(pre_render) == 1 else pre_render
+
+    post_render = [f"{RENDER_SCRIPTS_DIR}/{Path(path).name}" for path in config.post_render]
+    if post_render:
+        entries = [f'"{entry}"' if " " in entry else entry for entry in post_render]
+        project["post-render"] = entries[0] if len(entries) == 1 else entries
 
     if config.freeze is not None:
         execute = cast("dict[str, Any]", quarto_config.setdefault("execute", {}))
@@ -102,7 +121,8 @@ def register_site(
 
     The user's mapping overrides `format.html` key by key, except that its
     include entries are appended to the existing include lists. Its file paths
-    are relative to `great-docs.yml`.
+    are relative to `great-docs.yml`. Quarto's conventional brand files keep
+    their paths in the build so Quarto can discover them.
 
     Great Docs disables Quarto's code-copy button and lightbox in favour of
     its own scripts, and HTML table processing to preserve styled tables.
@@ -137,6 +157,11 @@ def register_site(
     FileNotFoundError
         If a header include file does not exist.
     """
+    for name in ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml"):
+        source = layout.source_dir / name
+        if source.is_file():
+            _ = publish.copy_asset(layout, source, layout.build_dir / name)
+
     user_html = _user_settings(config, layout)
     settings = {key: value for key, value in user_html.items() if key not in _INCLUDES}
     formats = cast("dict[str, Any]", quarto_config["format"])

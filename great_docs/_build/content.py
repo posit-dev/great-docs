@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import shutil
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from glob import has_magic
+from typing import TYPE_CHECKING, Any, cast
 
 from .._content import custom_pages as authored_pages
 from .._content import homepage as homepage_source
@@ -22,7 +23,7 @@ from .._content import notebooks, publish, site_root
 from .._content import sections as authored_sections
 from .._content import user_guide as authored_guide
 from .._content.naming import title_from_name
-from .._content.pages import PageMap
+from .._content.pages import PageMap, output_destination
 from .._contribution import Contribution, NavbarLink, Sidebar
 from .._website import page_dates, quarto_yml, social_cards, website_overlay
 from .._website.ai_agents import llms_txt as llms_files
@@ -31,6 +32,7 @@ from .._website.navigation import navbar as nav_navbar
 from .._website.project_pages import citation, licence, package_info
 from . import site
 from .facts import source_ref
+from .ownership import RENDER_SCRIPTS_DIR
 from .steps import Outcome, Skipped, print_warning
 
 if TYPE_CHECKING:
@@ -142,7 +144,9 @@ def homepage(
     _ = licence.write_page(config, layout, metadata["license"], page_authors, report=print)
     citation_ref = (
         source_ref(config, layout.package_root, warn=print_warning)
-        if run.project.repository is not None and (layout.package_root / "CITATION.cff").is_file()
+        if config.show_citation
+        and run.project.repository is not None
+        and (layout.package_root / citation.SOURCE_FILENAME).is_file()
         else "main"
     )
     _ = citation.write_page(
@@ -181,7 +185,9 @@ def homepage(
         pages=pages,
         page_authors=page_authors,
         has_api_reference=run.api_spec is not None,
-        has_user_guide=lambda: guide is not None,
+        user_guide_entry=lambda: (
+            authored_guide.entry(guide, output=config.user_guide_output) if guide else None
+        ),
         llms_txt=llms_files.published(config, run.api_spec),
         report=print,
     )
@@ -250,7 +256,7 @@ def user_guide(
         blend_homepage = False
 
     copied_files, resources = _publish_guide_pages(config, layout, guide, page_authors=page_authors)
-    print(f"   Copied {len(copied_files)} file(s) to docs/user-guide/")
+    print(f"   Copied {len(copied_files)} file(s) to {config.user_guide_output}/")
 
     blended_first_page = None
     if blend_homepage:
@@ -302,10 +308,9 @@ def _publish_guide_pages(
         Both are relative to the build directory.
     """
     source_dir = guide["source_dir"]
-    target_dir = layout.build_dir / authored_guide.SIDEBAR_ID
+    target_dir = output_destination(layout, config.user_guide_output)
     strip_prefix = not guide.get("explicit", False)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
-    # Copy asset directories first so published pages replace their raw copies
     resources = publish.copy_asset_dirs(
         layout,
         source_dir,
@@ -346,7 +351,7 @@ def _promote_first_page(
     """
     Promote the first user guide page to `index.qmd` in blended homepage mode
 
-    Remove the original page from `user-guide/` after writing the homepage.
+    Remove the original page from the guide's directory after writing the homepage.
 
     Parameters
     ----------
@@ -367,14 +372,14 @@ def _promote_first_page(
     Returns
     -------
     :
-        The promoted page's former path under `user-guide/`, or `None` when no page was
+        The promoted page's former path in the guide, or `None` when no page was
         promoted.
     """
     if not guide["files"]:
         return None
 
     dest_rel = authored_guide.published(guide, guide["files"][0])
-    first_ug_path = layout.build_dir / authored_guide.SIDEBAR_ID / dest_rel
+    first_ug_path = layout.build_dir / config.user_guide_output / dest_rel
 
     if not first_ug_path.exists():
         print(f"   ⚠️  First UG page '{first_ug_path}' not found for blended homepage")
@@ -395,7 +400,7 @@ def _promote_first_page(
     first_ug_path.unlink()
 
     print("   📄 Blended homepage: first UG page → index.qmd")
-    return f"user-guide/{dest_rel}"
+    return first_ug_path.relative_to(layout.build_dir).as_posix()
 
 
 def _guide_navigation(
@@ -411,7 +416,7 @@ def _guide_navigation(
     guide
         The user guide.
     blended_first_page
-        The promoted page's former path under `user-guide/`, or `None` when no page was
+        The promoted page's former path in the guide, or `None` when no page was
         promoted.
 
     Returns
@@ -420,7 +425,8 @@ def _guide_navigation(
         The sidebar and, unless the guide's first page became the homepage, a navbar
         link to that page.
     """
-    sidebar = authored_guide.sidebar(guide)
+    output = config.user_guide_output
+    sidebar = authored_guide.sidebar(guide, output=output)
 
     # The sidebar must link to the homepage after the first guide page moves there.
     if blended_first_page:
@@ -430,7 +436,7 @@ def _guide_navigation(
     navbar: tuple[NavbarLink, ...] = ()
     if not blended_first_page:
         label = nav_navbar.USER_GUIDE.label(config)
-        navbar = (NavbarLink(label, authored_guide.entry(guide), kind="user_guide"),)
+        navbar = (NavbarLink(label, authored_guide.entry(guide, output=output), kind="user_guide"),)
     return Contribution(navbar=navbar, sidebars=(_sidebar(sidebar),))
 
 
@@ -484,16 +490,34 @@ def sections(
     if not found:
         return "No sections to process"
 
+    section_ids = {section.sidebar_id for section in found}
+    generated_ids = {
+        sidebar.id for contribution in run.contributions for sidebar in contribution.sidebars
+    }
+    # An API sidebar keeps its ID for overlays even when its pages publish elsewhere.
+    reference_section_id = "reference"
+    if run.api_spec is not None and "reference" in section_ids & generated_ids:
+        reserved_ids = section_ids | generated_ids
+        for entry in quarto_yml.entries(dict(config.quarto_website), "sidebar"):
+            if isinstance(entry, dict):
+                sidebar_id = cast("dict[str, object]", entry).get("id")
+                if isinstance(sidebar_id, str):
+                    reserved_ids.add(sidebar_id)
+        reference_section_id = "reference-section"
+        suffix = 2
+        while reference_section_id in reserved_ids:
+            reference_section_id = f"reference-section-{suffix}"
+            suffix += 1
+
     pages = page_map(config, layout, run.user_guide)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
     for section in found:
         section.destination.mkdir(parents=True, exist_ok=True)
-        # Copy asset directories first so published pages replace their raw copies
         resources = publish.copy_asset_dirs(
             layout,
             section.source,
             section.destination,
-            strip_prefix=not section.blog,
+            strip_prefix=section.strip_prefix,
             pages=section.files,
         )
 
@@ -506,17 +530,20 @@ def sections(
                 section.files,
                 section.source,
                 section.destination,
-                strip_prefix=True,
+                strip_prefix=section.strip_prefix,
                 report=print_warning,
             )
 
         link = published.navbar
+        sidebar = published.sidebar
+        if sidebar is not None and sidebar["id"] == "reference":
+            sidebar = {**sidebar, "id": reference_section_id}
         run.contributions.append(
             Contribution(
                 navbar=(
                     NavbarLink(link.text, link.href, kind="authored", after=published.navbar_after),
                 ),
-                sidebars=(_sidebar(published.sidebar),) if published.sidebar is not None else (),
+                sidebars=(_sidebar(sidebar),) if sidebar is not None else (),
                 resources=tuple(resources),
             )
         )
@@ -727,8 +754,8 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
     """
     Copy the files `site_root.files` lists into the build
 
-    List each file in `project.resources`, where Quarto publishes it unchanged. An entry
-    that matches no file is listed as written, so a `pre_render` script can write it.
+    List each file in `project.resources` at its path from the build root. Keep unmatched
+    entries so a `pre_render` script can create the files they name.
 
     Parameters
     ----------
@@ -751,24 +778,28 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
         entry names a directory.
     """
     files = site_root.select_files(config, layout)
-    for path in files.copies:
+    for path, source in files.copy_sources.items():
         try:
-            _ = publish.copy_asset(layout, layout.source_dir / path, layout.build_dir / path)
+            _ = publish.copy_asset(layout, layout.source_dir / source, layout.build_dir / path)
         except ValueError as error:
             raise ValueError(
                 f"Cannot publish {path} from site_root.files: the build already wrote a "
                 "different file there. Remove it from the list or rename the file"
             ) from error
-    if not files.resources:
+    paths = files.resources
+    if not paths:
         return Skipped("no files")
+    # Quarto searches at every depth unless the resource path starts with `/`.
+    resources = [f"/{path}" for path in paths]
+    # Quarto's resource globs also match private directories.
+    if any(has_magic(path) for path in paths):
+        resources.append(f"!/{RENDER_SCRIPTS_DIR}/**")
     quarto_yml.apply(
         run.quarto_config,
-        Contribution(
-            resources=tuple(files.resources), render_excludes=tuple(files.render_excludes)
-        ),
+        Contribution(resources=tuple(resources), render_excludes=tuple(files.render_excludes)),
         config,
     )
-    return f"{len(files.resources)} file(s) published at the site root"
+    return f"{len(paths)} file(s) published at the site root"
 
 
 def assets(run: Run, config: Config, layout: Layout, *, remote: Remote) -> Outcome:

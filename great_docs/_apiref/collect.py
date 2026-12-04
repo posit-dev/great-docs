@@ -40,6 +40,14 @@ class _ManifestBuilder(NodeVisitor):
         self.items: list[InventoryItem] = []
         self.pages: list[Page] = []
 
+    def visit(self, el: object) -> object:
+        """
+        Collect the objects and pages that the reference publishes
+        """
+        if isinstance(el, MemberPage) and el.link_only:
+            return el
+        return super().visit(el)
+
     def enclosing_page(self) -> Page:
         """
         Find the nearest `Page` enclosing the current node
@@ -257,9 +265,14 @@ def remove_package_prefix(sections: list[Section], package: str) -> list[Section
 
 
 class _MemberPagePathClaimer(NodeTransformer):
-    """A node tree whose member pages have paths no other page shares case-insensitively"""
+    """A tree whose member links and generated pages use their published paths"""
 
-    def __init__(self, claimed: dict[str, str]) -> None:
+    def __init__(
+        self,
+        claimed: dict[str, str],
+        authored: dict[tuple[str, str], tuple[str, str]],
+        grouped_paths: set[str],
+    ) -> None:
         """
         Claim member page paths that do not clash with the paths already claimed
 
@@ -268,8 +281,27 @@ class _MemberPagePathClaimer(NodeTransformer):
         claimed
             The paths already claimed, keyed by their casefolded form. Each claimed member
             page path is added to it.
+        authored
+            The page path and fragment for each authored lookup path and canonical object.
+        grouped_paths
+            Authored page paths reserved for groups of objects.
         """
         self.claimed = claimed
+        self.authored = authored
+        self.grouped_paths = grouped_paths
+
+    def enter(self, el: object) -> object:
+        """
+        Replace a duplicated member page with a link before visiting its own members
+        """
+        if isinstance(el, MemberPage):
+            doc = el.contents[0]
+            if doc.lookup_path is not None:
+                target = self.authored.get((doc.lookup_path, doc.obj.canonical_path))
+                if target is not None:
+                    path, anchor = target
+                    return el.replace(path=path, target_anchor=anchor, link_only=True)
+        return super().enter(el)
 
     def exit(self, el: object) -> object:
         """
@@ -285,21 +317,25 @@ class _MemberPagePathClaimer(NodeTransformer):
         :
             The node, or a copy of a member page with a new path.
         """
-        if isinstance(el, MemberPage):
-            path = claim_page_path(el.path, self.claimed, partial(get_label, el.obj))
+        if isinstance(el, MemberPage) and not el.link_only:
+            path = claim_page_path(
+                el.path,
+                self.claimed,
+                partial(get_label, el.obj),
+                allow_same=el.path.casefold() not in self.grouped_paths,
+            )
             return el if path == el.path else el.replace(path=path)
         return super().exit(el)
 
 
 def unique_member_page_paths(sections: list[Section]) -> list[Section]:
     """
-    Give every member page a path no other page shares case-insensitively
+    Resolve generated member links and page paths against the authored entries
 
-    Top-level pages already carry unique paths (see `spec.unique_page_paths()`)
-    and the sidebar and `llms.txt` link to them by those paths, so they are
-    claimed first and never move. A member page (from `members_on_same_page: false`)
-    that would share a file with another page on a case-insensitive filesystem
-    gets the member's label as a suffix instead (`Widget.Run-method`).
+    Authored pages already have unique paths and keep them. A parent links to
+    an authored page when it documents the same member under the same lookup path.
+    A generated page whose name differs from another page only by case gets the
+    member's label as a suffix (`Widget.Run-method`).
 
     Parameters
     ----------
@@ -309,13 +345,23 @@ def unique_member_page_paths(sections: list[Section]) -> list[Section]:
     Returns
     -------
     :
-        The sections with any clashing member page paths replaced.
+        The sections with member links and generated page paths resolved.
     """
     claimed: dict[str, str] = {}
+    authored: dict[tuple[str, str], tuple[str, str]] = {}
+    grouped_paths: set[str] = set()
     for section in sections:
         for entry in section.contents:
             if isinstance(entry, Page) and not isinstance(entry, MemberPage):
                 _ = claim_page_path(entry.path, claimed)
+                if entry.summary is not None:
+                    grouped_paths.add(entry.path.casefold())
+                for doc in entry.contents:
+                    if doc.lookup_path is not None:
+                        _ = authored.setdefault(
+                            (doc.lookup_path, doc.obj.canonical_path),
+                            (entry.path, doc.anchor if entry.summary is not None else ""),
+                        )
 
-    claimer = _MemberPagePathClaimer(claimed)
+    claimer = _MemberPagePathClaimer(claimed, authored, grouped_paths)
     return claimer.visit(sections)  # type: ignore[return-value]

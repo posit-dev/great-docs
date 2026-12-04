@@ -8,6 +8,7 @@ a group with neither is omitted, and hidden members stay in the inventory.
 
 from __future__ import annotations
 
+import posixpath
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, cast
@@ -352,9 +353,12 @@ class MembersRendererMixin(ObjectRenderer):
         }[group]
         member_renderers = [
             self.make_renderer(
-                Doc.from_griffe(page.obj.name, page.obj, anchor=""),
+                Doc.from_griffe(page.obj.name, page.obj, anchor=page.target_anchor),
                 contained=False,
-                page_path=f"{page.path}.qmd",
+                page_path=posixpath.relpath(
+                    f"{page.path}{self.settings.out_page_suffix}",
+                    start=posixpath.dirname(self.page_path or "") or ".",
+                ),
             )
             for page in pages
         ]
@@ -454,19 +458,3 @@ class MembersRendererMixin(ObjectRenderer):
             reference. Groups of members on their own pages have no body.
         """
         return Blocks(renderers) if renderers else None
-
-    def render_attributes_section(self, el: gf.DocstringSectionAttributes) -> BlockContent:
-        """
-        Render an `Attributes` section
-
-        Parameters
-        ----------
-        el
-            The parsed section.
-
-        Returns
-        -------
-        :
-            The section's attributes as definition items.
-        """
-        return self.render_definition_items(el)

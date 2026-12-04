@@ -242,6 +242,54 @@ def test_external_config_is_rejected(tmp_path: Path) -> None:
         Layout.make(project, config)
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_config_selects_sibling_package_root(tmp_path: Path, explicit: bool) -> None:
+    package = tmp_path / "python" / "example"
+    package.mkdir(parents=True)
+    (package / "pyproject.toml").touch()
+    config = _write_config(tmp_path / "docs" / "great-docs.yml")
+    config.write_text("package_root: ../python/example\n")
+
+    layout = Layout.make(package, config) if explicit else Layout.make(tmp_path)
+
+    assert layout.package_root == package
+    assert layout.config_path == config
+    assert layout.source_dir == config.parent
+    assert layout.site_dir == config.parent / "_site"
+    assert layout.build_dir == config.parent / "_quarto/default"
+    assert layout.load_config().project_root == package
+
+
+@pytest.mark.parametrize("value", ["''", "[]", "/tmp/package", "C:/package"])
+def test_package_root_requires_a_relative_path(tmp_path: Path, value: str) -> None:
+    config = _write_config(tmp_path / "great-docs.yml")
+    config.write_text(f"package_root: {value}\n")
+
+    with pytest.raises(LayoutError, match="package_root must be a non-empty relative path"):
+        Layout.make(tmp_path)
+
+
+def test_package_root_requires_a_project_manifest(tmp_path: Path) -> None:
+    (tmp_path / "package").mkdir()
+    config = _write_config(tmp_path / "great-docs.yml")
+    config.write_text("package_root: package\n")
+
+    with pytest.raises(LayoutError, match="package_root has no project manifest"):
+        Layout.make(tmp_path)
+
+
+def test_remote_package_root_cannot_escape_the_checkout(tmp_path: Path) -> None:
+    package = tmp_path / "package"
+    package.mkdir()
+    (package / "pyproject.toml").touch()
+    checkout = tmp_path / "repo"
+    config = _write_config(checkout / "docs" / "great-docs.yml")
+    config.write_text("package_root: ../../package\n")
+
+    with pytest.raises(LayoutError, match="package root must remain inside the checkout"):
+        Layout.make(checkout, checkout=checkout)
+
+
 def test_symlinked_config_cannot_escape_package_root(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()

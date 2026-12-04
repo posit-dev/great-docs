@@ -244,8 +244,14 @@ def publish(
                 continue
 
             content = src_path.read_text(encoding="utf-8")
+            root_resources: list[str] = []
             content = page_publish.rebase_references(
-                content, src_path, dest_path, layout=layout, pages=pages
+                content,
+                src_path,
+                dest_path,
+                layout=layout,
+                pages=pages,
+                record_root_resource=root_resources.append,
             )
             front_matter, body = split_front_matter(content)
             body = body.lstrip("\n")
@@ -263,6 +269,7 @@ def publish(
                 _ = dest_path.write_text(
                     _add_head_tags(body, output_path, config=config, head=head), encoding="utf-8"
                 )
+                resources.extend(root_resources)
                 resources.append(output_path)
                 render_excludes.append(output_path)
                 href = output_path

@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from great_docs._content import metadata
-from great_docs._content.shortcodes import Shortcodes
 from great_docs._content.metadata import (
     FirstParagraph,
     as_metadata,
@@ -17,6 +16,7 @@ from great_docs._content.metadata import (
     page_description,
     plain_text,
 )
+from great_docs._content.shortcodes import Shortcodes
 from great_docs._website.seo.description import add_to_raw_page
 from great_docs._yaml import YamlMapping, split_front_matter
 
@@ -80,6 +80,9 @@ def test_metadata_value():
         f"# Title\n\n## Subtitle\n\n{LONG}\n",
         f"Title\n=====\n\n{LONG}\n",
         f"<!-- A comment\nover two lines -->\n\n{LONG}\n",
+        f"[quarto]: https://quarto.org\n[shiny]: https://shiny.posit.co\n\n{LONG}\n",
+        f'[quarto]:\n  https://quarto.org\n  "A title spanning\n  two lines"\n{LONG}\n',
+        f"[quarto]: https://quarto.org\n## Heading\n{LONG}\n",
     ],
 )
 def test_first_paragraph_after_headings_and_comments(body: str):
@@ -91,6 +94,19 @@ def test_first_paragraph_joins_lines():
     assert first_paragraph(body).text == "This paragraph is written across two separate lines."
 
 
+@pytest.mark.parametrize("gap", ["\n", "\n\n"])
+def test_first_paragraph_resolves_links_defined_before_it(gap: str):
+    body = f"[quarto]: https://quarto.org{gap}Read the [Quarto documentation][quarto]. {LONG}"
+
+    assert first_paragraph(body).text == f"Read the Quarto documentation. {LONG}"
+
+
+def test_first_paragraph_ignores_citation_syntax_inside_a_link_definition():
+    body = f'[quarto]: https://quarto.org "@reference"\nAn escaped \\@handle. {LONG}'
+
+    assert first_paragraph(body, citations=True).text == f"An escaped @handle. {LONG}"
+
+
 @pytest.mark.parametrize(
     ("body", "fallback"),
     [
@@ -98,6 +114,10 @@ def test_first_paragraph_joins_lines():
         (f"~~~\nx = 1\n~~~\n\n{LONG}", "starts with a code block"),
         (f"    x = 1\n\n{LONG}", "starts with a code block"),
         (f"::: {{.callout-note}}\n{LONG}\n:::", "starts with a callout or other fenced div"),
+        (
+            f"[quarto]: https://quarto.org\n::: {{.callout-note}}\n{LONG}\n:::",
+            "starts with a callout or other fenced div",
+        ),
         (f"![Logo](logo.png)\n\n{LONG}", "starts with an image"),
         (f"- one\n- two\n\n{LONG}", "starts with a list"),
         (f"1. one\n\n{LONG}", "starts with a list"),
@@ -108,6 +128,7 @@ def test_first_paragraph_joins_lines():
         (f"$$\nx\n$$\n\n{LONG}", "starts with display math"),
         (f"Too short.\n\n{LONG}", "opens with a paragraph of 30 characters or fewer"),
         ("# Only a title\n", "has no content"),
+        ("[quarto]: https://quarto.org\n", "has no content"),
         ("", "has no content"),
     ],
 )
@@ -156,12 +177,16 @@ def test_resolves_citations(bibliography: list[str], front_matter: str, expected
     assert metadata.resolves_citations(parsed, config) is expected
 
 
-def _config(default: str | None = None) -> Any:
-    return SimpleNamespace(seo_default_description=default)
+def _config(default: str | None = None, website: object = None) -> Any:
+    return SimpleNamespace(seo_default_description=default, quarto_website={"description": website})
 
 
 def test_default_description_prefers_the_configured_value():
-    assert default_description(_config("Configured `docs`"), "Package") == "Configured docs"
+    assert (
+        default_description(_config("Configured `docs`", "Website"), "Package") == "Configured docs"
+    )
+    assert default_description(_config(website="Website `docs`"), "Package") == "Website docs"
+    assert default_description(_config(website=["Invalid description"]), "Package") == "Package"
     assert default_description(_config(), "Package") == "Package"
     assert default_description(_config(), None) is None
 
@@ -254,6 +279,9 @@ def test_first_paragraph_drops_shortcodes_without_values():
 def test_a_line_holding_only_a_variable_opens_a_paragraph(shortcodes: Shortcodes):
     body = "{{< var release.name >}}\n" + TAIL + "\n"
     assert first_paragraph(body, shortcodes=shortcodes).text == "Ruby " + TAIL
+    assert first_paragraph("[quarto]: https://quarto.org\n" + body, shortcodes=shortcodes).text == (
+        "Ruby " + TAIL
+    )
     assert first_paragraph("{{< include _intro.qmd >}}\n" + TAIL, shortcodes=shortcodes) == (
         FirstParagraph(fallback="starts with a shortcode")
     )

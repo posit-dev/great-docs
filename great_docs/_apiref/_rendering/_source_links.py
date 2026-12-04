@@ -1,8 +1,8 @@
 """
 Links from API documentation to an object's source in the repository
 
-Links follow the repository's layout, whether flat, `src/` or a monorepo with an
-explicit source path. Objects that only a stub declares link to the stub, and an
+Links follow the repository's layout, including flat, `src/` and nested packages.
+Objects that only a stub declares link to the stub, and an
 installed stub links to the repository's copy, or not at all when there is none.
 """
 
@@ -69,9 +69,9 @@ def source_relative_path(obj: gf.Object | gf.Alias, links: SourceLinks) -> str |
     Resolve an object's source path relative to the repository root
 
     Griffe's package-relative path drops leading directories such as `src/`, so try
-    an explicit `source.path` override for monorepos first, then the path relative to
-    the repository root, and only then Griffe's path. Objects that only a merged stub
-    declares link to the stub, and an installed stub links to the repository's copy.
+    an explicit `source.path` override first, then use the path relative to the checkout
+    or package root, and finally fall back to Griffe's path. Objects that only a merged
+    stub declares link to the stub, and an installed stub links to the repository's copy.
 
     Parameters
     ----------
@@ -89,6 +89,8 @@ def source_relative_path(obj: gf.Object | gf.Alias, links: SourceLinks) -> str |
     # as synthetic objects. A `getattr` default only handles missing attributes.
     try:
         filepath = obj.filepath
+    except gf.BuiltinModuleError:
+        return None
     except (ValueError, AttributeError):
         filepath = None
 
@@ -109,9 +111,10 @@ def source_relative_path(obj: gf.Object | gf.Alias, links: SourceLinks) -> str |
         return f"{links.path}/{Path(filepath).name}"
 
     # 2. Path relative to the repository root, preserving the real layout.
-    if links.package_root and filepath is not None:
+    root = links.repository_root or links.package_root
+    if root is not None and filepath is not None:
         try:
-            rel = Path(filepath).resolve().relative_to(links.package_root.resolve())
+            rel = Path(filepath).resolve().relative_to(root.resolve())
             return rel.as_posix()
         except (ValueError, OSError):
             pass
@@ -127,9 +130,9 @@ def stub_relative_path(obj: gf.Object | gf.Alias, stub: Path, links: SourceLinks
     """
     Resolve a stub file's path relative to the repository root
 
-    A stub inside the repository keeps its path. An installed stub, including one in
-    a virtual environment inside the repository, is looked up under its
-    package-relative path, also within `src/` and `python/`. A package's
+    A stub inside the repository keeps its path. For an installed stub, search the
+    package root for its package-relative path, including within `src/` and `python/`.
+    Keep the full repository path of the copy. A package's
     `__init__.pyi` is also looked up as `<package>.pyi`, where maturin keeps the stub
     of a Rust-only project.
 
@@ -155,10 +158,11 @@ def stub_relative_path(obj: gf.Object | gf.Alias, stub: Path, links: SourceLinks
     except (ValueError, AttributeError):
         rel = None
 
-    if links.package_root is None:
+    repository_root = links.repository_root or links.package_root
+    if repository_root is None:
         return rel.as_posix() if rel else None
 
-    root = links.package_root.resolve()
+    root = repository_root.resolve()
     try:
         inside = stub.resolve().relative_to(root)
     except (ValueError, OSError):
@@ -172,10 +176,12 @@ def stub_relative_path(obj: gf.Object | gf.Alias, stub: Path, links: SourceLinks
     names = [rel]
     if rel.name == "__init__.pyi" and rel.parent != Path():
         names.append(rel.parent.with_suffix(".pyi"))
+    package_root = links.package_root.resolve() if links.package_root is not None else root
     for name in names:
         for candidate in (name, "src" / name, "python" / name):
-            if (root / candidate).is_file():
-                return candidate.as_posix()
+            path = package_root / candidate
+            if path.is_relative_to(root) and path.is_file():
+                return path.relative_to(root).as_posix()
     return None
 
 

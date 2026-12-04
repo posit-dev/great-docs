@@ -623,31 +623,56 @@ def test_every_table_entry_names_a_real_method():
     assert not orphans, f"SECTION_METHOD names methods that do not exist: {orphans}"
 
 
-@requires_pep695
-def test_attributes_section_on_a_type_alias_is_unhandled(caplog):
-    """
-    A type alias has no attributes, so the section has no renderer
-
-    `Attributes` describes the members of a class or a module. Anything else
-    documenting one is an authoring mistake worth reporting.
-    """
+@pytest.mark.parametrize("name", ["make_theme", "theme"])
+def test_attributes_section_on_a_function_or_attribute_renders(name: str) -> None:
     source = '''
-        type Pair = tuple[int, int]
+        def make_theme():
+            """
+            Make a theme.
+
+            Attributes
+            ----------
+            background : str
+                The background colour.
+            """
+
+        theme = make_theme()
         """
-        Two integers.
+        The default theme.
 
         Attributes
         ----------
-        first : int
-            Not a real attribute.
+        background : str
+            The background colour.
         """
     '''
-    with caplog.at_level("WARNING"):
-        qmd = _render(source, "Pair")
+    qmd = _render(source, name)
 
-    assert "Not a real attribute." not in qmd
-    assert "object at 0x" not in qmd
-    assert any("no renderer" in r.message for r in caplog.records)
+    assert qmd.count("## Attributes {.doc-attributes}") == 1
+    assert "[background]{.doc-parameter-name}" in qmd
+    assert "[str]{.doc-parameter-annotation}" in qmd
+    assert "The background colour." in qmd
+
+
+@requires_pep695
+def test_attributes_section_on_a_type_alias_renders() -> None:
+    source = '''
+        type StringIndex = dict[str, str]
+        """
+        A string index.
+
+        Attributes
+        ----------
+        size : int
+            The current size of the index.
+        """
+    '''
+    qmd = _render(source, "StringIndex")
+
+    assert qmd.count("## Attributes {.doc-attributes}") == 1
+    assert "[size]{.doc-parameter-name}" in qmd
+    assert "[int]{.doc-parameter-annotation}" in qmd
+    assert "The current size of the index." in qmd
 
 
 def test_attributes_section_on_a_class_still_renders():

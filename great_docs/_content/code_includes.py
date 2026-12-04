@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from .._project.layout import Layout
 
-__all__ = ["expand", "rewrite_paths"]
+__all__ = ["expand", "project_file", "rewrite_paths"]
 
 # `{{{< include ... >}}}` is Quarto's escape for showing a shortcode literally
 _INCLUDE = re.compile(r"(?<!\{)\{\{<\s*include\s+(.*?)\s*>\}\}(?!\})")
@@ -76,7 +76,13 @@ _LANGUAGES: dict[str, str] = {
 }
 
 
-def expand(content: str, page_dir: Path, layout: Layout) -> str:
+def expand(
+    content: str,
+    page_dir: Path,
+    layout: Layout,
+    *,
+    report_missing: Callable[[str], None] | None = None,
+) -> str:
     """
     Replace code-file includes in prose with fenced code blocks
 
@@ -92,8 +98,11 @@ def expand(content: str, page_dir: Path, layout: Layout) -> str:
     page_dir
         The directory of the page's source file.
     layout
-        The project layout. An include path is looked up relative to `page_dir`, then to the
-        documentation source directory, then to the package root.
+        The project layout. A path beginning with `/` is relative to the directory
+        containing the configuration. A relative path is looked up from `page_dir`, then
+        from the documentation source directory, then from the package root.
+    report_missing
+        Receives the path of a missing project-root code include.
 
     Returns
     -------
@@ -117,6 +126,8 @@ def expand(content: str, page_dir: Path, layout: Layout) -> str:
 
         resolved = _resolve(file_path_str, page_dir, layout)
         if resolved is None:
+            if file_path_str.startswith("/") and report_missing is not None:
+                report_missing(file_path_str)
             return f"<!-- include error: file not found: {file_path_str} -->"
 
         try:
@@ -154,6 +165,18 @@ def expand(content: str, page_dir: Path, layout: Layout) -> str:
         offset = end
     parts.append(_INCLUDE.sub(_replace, content[offset:]))
     return "".join(parts)
+
+
+def project_file(path: str, layout: Layout) -> Path | None:
+    """
+    Find the source of an include that begins with `/`
+
+    Resolve the include from the configuration directory. A path such as
+    `/../examples/demo.py` can reach a file beside the documentation directory.
+    Return `None` if the file is absent.
+    """
+    target = (layout.source_dir / path.lstrip("/")).resolve()
+    return target if target.is_file() else None
 
 
 def rewrite_paths(content: str, rewrite: Callable[[str], str]) -> str:
@@ -240,9 +263,11 @@ def _resolve(file_path_str: str, page_dir: Path, layout: Layout) -> Path | None:
     Returns
     -------
     :
-        The first existing file, looking in `page_dir`, the documentation source directory
-        and the package root in that order, or `None` when the file is absent from all three.
+        The first existing file, or `None` if the file is absent. Relative paths are
+        searched from the page directory, documentation source directory and package root.
     """
+    if file_path_str.startswith("/"):
+        return project_file(file_path_str, layout)
     candidates = [
         page_dir / file_path_str,
         layout.source_dir / file_path_str,

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from great_docs._project.layout import Layout
-from great_docs._website import quarto_defaults
+from great_docs._website import quarto_defaults, quarto_yml
 from tests.support import write_config
 
 
@@ -32,7 +32,7 @@ class TestRegister:
         config = write_config(tmp_path)
         quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
         assert quarto_config["project"]["output-dir"] == "_site"
-        assert quarto_config["project"]["pre-render"] == "scripts/restore-freeze.py"
+        assert quarto_config["project"]["pre-render"] == "_gd_scripts/restore-freeze.py"
         assert quarto_config["execute"] == {"freeze": "auto"}
 
     def test_freeze_cache_alone_restores_without_freezing(self, tmp_path: Path):
@@ -43,9 +43,9 @@ class TestRegister:
         )
         quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
         assert quarto_config["project"]["pre-render"] == [
-            "scripts/restore-freeze.py",
-            "scripts/a.py",
-            "scripts/b.py",
+            "_gd_scripts/restore-freeze.py",
+            "_gd_scripts/a.py",
+            "_gd_scripts/b.py",
         ]
         assert "execute" not in quarto_config
 
@@ -57,6 +57,47 @@ class TestRegister:
             "project": {"type": "website", "output-dir": "_site"},
             "format": {"html": {"theme": "flatly"}},
         }
+
+    @pytest.mark.parametrize("output", ["_reference", "pkg/_reference"])
+    def test_underscore_reference_gets_an_explicit_render_directory(
+        self, tmp_path: Path, output: str
+    ) -> None:
+        quarto_config = _initial()
+        config = write_config(tmp_path, f"reference: {{output: {output}}}\n")
+        layout = Layout.make(tmp_path)
+
+        quarto_defaults.register(quarto_config, config, layout)
+        quarto_yml.add_render_excludes(quarto_config, ["skill.md"])
+        quarto_defaults.register(quarto_config, config, layout)
+
+        assert quarto_config["project"]["render"] == [
+            *quarto_yml.RENDER_GLOBS,
+            f"{output}/",
+            "!skill.md",
+        ]
+
+    def test_user_exclusions_keep_render_inputs_and_generated_exclusions(
+        self, tmp_path: Path
+    ) -> None:
+        quarto_config = _initial()
+        config = write_config(
+            tmp_path,
+            "reference: {output: _reference}\n"
+            'quarto: {project: {render: ["!guide/examples/", "!downloads/*.md", "!guide/examples/"]}}\n',
+        )
+        layout = Layout.make(tmp_path)
+
+        quarto_defaults.register(quarto_config, config, layout)
+        quarto_yml.add_render_excludes(quarto_config, ["skill.md"])
+        quarto_defaults.register(quarto_config, config, layout)
+
+        assert quarto_config["project"]["render"] == [
+            *quarto_yml.RENDER_GLOBS,
+            "_reference/",
+            "!guide/examples/",
+            "!downloads/*.md",
+            "!skill.md",
+        ]
 
 
 class TestRegisterSite:
@@ -122,6 +163,24 @@ class TestRegisterSite:
         assert quarto_config["bibliography"] == "a.bib"
         assert quarto_config["csl"] == "apa.csl"
         assert reports == ["Using bibliography: a.bib"]
+
+    @pytest.mark.parametrize(
+        "brand_file", ["_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml"]
+    )
+    def test_stages_the_quarto_brand_file(self, tmp_path: Path, brand_file: str) -> None:
+        source = tmp_path / "docs"
+        path = source / brand_file
+        path.parent.mkdir(parents=True)
+        brand = 'color:\n  primary: "#ff6f20"\n'
+        path.write_text(brand, encoding="utf-8")
+
+        quarto_config, _ = _register_site(
+            source, "quarto:\n  format:\n    html:\n      theme: [brand]\n"
+        )
+
+        layout = Layout.make(source)
+        assert (layout.build_dir / brand_file).read_text(encoding="utf-8") == brand
+        assert quarto_config["format"]["html"]["theme"] == ["brand", "great-docs.scss"]
 
     def test_header_include_file_is_staged(self, tmp_path: Path):
         (tmp_path / "head.html").write_text("<meta name='x'>", encoding="utf-8")

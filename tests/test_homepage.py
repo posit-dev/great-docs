@@ -11,12 +11,19 @@ from great_docs import GreatDocs
 from great_docs._build import content as content_steps
 from great_docs._content import homepage as source
 from great_docs._project.layout import Layout
-from great_docs._website.homepage import landing, page, readme
+from great_docs._website.homepage import aliases, landing, page, readme
 from great_docs._website.homepage.readme import Badge
 from great_docs._website.page_dates import site_authors
 from great_docs._website.project_pages import citation
 from great_docs._yaml import split_front_matter
-from tests.support import homepage_hero, homepage_margin, write_config, write_homepage
+from tests.support import (
+    StubRemote,
+    homepage_hero,
+    homepage_margin,
+    stubbed_build,
+    write_config,
+    write_homepage,
+)
 
 
 @pytest.mark.parametrize(
@@ -276,7 +283,9 @@ def test_rst_to_markdown_falls_back_to_the_raw_text(
 
 
 def test_landing_page_shows_name_description_and_install():
-    page = landing.markdown("fancy-lib", "Fancy things", reference_index=None, has_user_guide=False)
+    page = landing.markdown(
+        "fancy-lib", "Fancy things", reference_index=None, user_guide_entry=None
+    )
 
     assert page.startswith("## fancy-lib\n\nFancy things\n")
     assert "pip install fancy-lib" in page
@@ -284,7 +293,7 @@ def test_landing_page_shows_name_description_and_install():
 
 
 def test_landing_page_without_a_name_or_description():
-    page = landing.markdown(None, "", reference_index=None, has_user_guide=False)
+    page = landing.markdown(None, "", reference_index=None, user_guide_entry=None)
 
     assert page.startswith("## Package\n\n### Installation")
 
@@ -292,11 +301,12 @@ def test_landing_page_without_a_name_or_description():
 @pytest.mark.parametrize(("api", "guide"), [(True, False), (False, True), (True, True)])
 def test_landing_page_links_the_sections_the_site_has(api: bool, guide: bool):
     index = "api/index.qmd" if api else None
-    page = landing.markdown("pkg", "", reference_index=index, has_user_guide=guide)
+    entry = "manual/Quick Start/intro.qmd" if guide else None
+    page = landing.markdown("pkg", "", reference_index=index, user_guide_entry=entry)
 
     assert "### Get Started" in page
     assert ("(api/index.qmd)" in page) == api
-    assert ("user-guide/index.qmd" in page) == guide
+    assert ("manual/Quick%20Start/intro.qmd" in page) == guide
 
 
 def test_extract_takes_badges_after_the_heading():
@@ -609,3 +619,106 @@ def test_blended_homepage_keeps_front_matter_whose_title_contains_three_dashes(t
     front_matter, body = split_front_matter(index_qmd.read_text(encoding="utf-8"))
     assert front_matter.data == {"title": "A---B", "description": "Guide", "toc": False}
     assert body.lstrip().startswith("Welcome.")
+
+
+@pytest.mark.parametrize("alias", ["../index.html", "/", "/index.html", "../"])
+def test_root_alias_replaces_the_generated_homepage(tmp_path: Path, alias: str) -> None:
+    guide = tmp_path / "guide"
+    guide.mkdir()
+    (tmp_path / "README.md").write_text("# A fallback homepage\n")
+    (guide / "01-start.qmd").write_text(
+        f'---\ntitle: Start here\naliases: ["{alias}", "old.html"]\n---\n\nThe guide.\n\n'
+        "[Home](../README.md?mode=guide#top)\n\n"
+        "`[Example](../index.qmd#example)`\n"
+    )
+    write_config(tmp_path, {"reference": False, "sections": [{"title": "Guide", "dir": "guide"}]})
+    docs = GreatDocs(project_path=tmp_path)
+    docs._remote = StubRemote()
+
+    with stubbed_build(run=("prepare.build_directory", "content.sections", "content.assets")):
+        docs.build()
+
+    assert not (docs.layout.build_dir / "index.qmd").exists()
+    staged = (docs.layout.build_dir / "guide/start.qmd").read_text()
+    assert split_front_matter(staged)[0].strings("aliases") == [alias, "old.html"]
+    assert "[Home](../index.html?mode=guide#top)" in staged
+    assert "`[Example](../index.qmd#example)`" in staged
+
+
+@pytest.mark.parametrize("homepage", ["index.md", "user_guide", "competing", "raw", "fragment"])
+def test_root_alias_yields_to_an_explicit_homepage_or_unavailable_target(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], homepage: str
+) -> None:
+    content = "Published guide content."
+    explicit_content = "Explicit homepage content."
+    fallback_content = "Fallback homepage content."
+    (tmp_path / "README.md").write_text(f"{fallback_content}\n")
+    guide = tmp_path / "guide"
+    guide.mkdir()
+    settings: dict[str, object] = {
+        "reference": False,
+        "sections": [{"title": "Guide", "dir": "guide"}],
+    }
+    alias = "../index.html#old" if homepage == "fragment" else "../index.html"
+    page = f'---\ntitle: Guide\naliases: ["{alias}"]\n---\n\n{content}\n'
+    if homepage == "raw":
+        downloads = tmp_path / "downloads"
+        downloads.mkdir()
+        (downloads / "example.qmd").write_text(page)
+        settings["site_root"] = {"files": ["downloads/example.qmd"]}
+    else:
+        (guide / "01-start.qmd").write_text(page)
+
+    if homepage == "index.md":
+        (tmp_path / homepage).write_text(f"{explicit_content}\n")
+    elif homepage == "user_guide":
+        manual = tmp_path / "manual"
+        manual.mkdir()
+        (manual / "intro.qmd").write_text(f"# Introduction\n\n{explicit_content}\n")
+        settings.update({"homepage": "user_guide", "user_guide": "manual"})
+    elif homepage == "competing":
+        (guide / "02-next.qmd").write_text(page)
+
+    write_config(tmp_path, settings)
+    docs = GreatDocs(project_path=tmp_path)
+    docs._remote = StubRemote()
+    with stubbed_build(
+        run=("prepare.build_directory", "content.sections", "content.user_guide", "content.assets")
+    ):
+        docs.build()
+    log = capsys.readouterr().out
+    index = (docs.layout.build_dir / "index.qmd").read_text()
+
+    if homepage in {"index.md", "user_guide"}:
+        assert explicit_content in index
+        assert "Root alias in `guide/start.qmd` conflicts" in log
+    else:
+        assert fallback_content in index
+        if homepage == "competing":
+            assert "Pages `guide/next.qmd`, `guide/start.qmd` all request a root alias" in log
+        else:
+            assert "request a root alias" not in log and "conflicts with the homepage" not in log
+    if homepage == "raw":
+        assert (docs.layout.build_dir / "downloads/example.qmd").read_text() == page
+
+
+def test_root_alias_from_an_explicitly_rendered_private_directory(tmp_path: Path) -> None:
+    from great_docs._website.quarto_yml import RENDER_GLOBS
+
+    build = tmp_path / "staged"
+    build.mkdir()
+    (build / "index.qmd").write_text("The generated homepage.")
+    reference = build / "_reference"
+    reference.mkdir()
+    (reference / "guide.qmd").write_text(
+        "---\ntitle: Guide\naliases: [/index.html]\n---\n\nAn authored reference page.\n"
+    )
+    layout = Layout.make(tmp_path)
+    config = write_config(tmp_path)
+    warnings: list[str] = []
+    quarto = {"project": {"render": [*RENDER_GLOBS, "_reference/"]}}
+
+    assert aliases.preserve_root_alias(build, quarto, config, layout, warn=warnings.append) == (
+        "_reference/guide.qmd"
+    )
+    assert not (build / "index.qmd").exists()

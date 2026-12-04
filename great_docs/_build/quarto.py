@@ -37,6 +37,7 @@ __all__ = [
     "MIN_VERSION",
     "Progress",
     "QuartoNotFoundError",
+    "RenderOutput",
     "QuartoVersionError",
     "RenderResult",
     "ensure_installed",
@@ -70,6 +71,10 @@ _TRANSIENT_ERRORS = ("No such file or directory", "renameSync", "os error 2")
 
 _PROGRESS = re.compile(r"\[\s*(\d+)/(\d+)\]\s+(.+)")
 _ANSI = re.compile(r"\033\[[0-9;]*m")
+_COLOUR_END = re.compile(r"\033\[(?:0|39)?m\s*$")
+_WARNING = re.compile(r"^WARN(?:ING)?\b")
+_WARNING_HEADING = re.compile(r"WARN(?:ING)?(?:\s+\(.*\))?\s*:?")
+_OTHER_MESSAGE = re.compile(r"^(?:(?:error|fatal|info|debug|trace)\s*[:(]|Running script )", re.I)
 
 # Quarto 2 prints `q2 (quarto 2) 0.45.0`; with `-v` it logs each output once rendering
 # ends, and closes with `Rendered 3 of 4 files to ...`
@@ -186,7 +191,8 @@ def environment(config: Config) -> dict[str, str]:
     Use Python from a virtual environment in the project root (`.venv` or `venv`), falling
     back to the running interpreter. Prepend the project root and any existing `src/` and
     `python/` directories to `PYTHONPATH` so notebooks and pre-render scripts can import the
-    package without installing it.
+    package without installing it. Set `GREAT_DOCS_SOURCE_DIR` and `GREAT_DOCS_PACKAGE_ROOT`
+    to the absolute paths of the configuration directory and the package root.
 
     Parameters
     ----------
@@ -196,11 +202,13 @@ def environment(config: Config) -> dict[str, str]:
     Returns
     -------
     :
-        A copy of this process's environment with `QUARTO_PYTHON` and `PYTHONPATH` set, and
-        `PYTHONUTF8` defaulting to `1` so Python reads and writes UTF-8 on Windows.
+        A copy of this process's environment with the source directories, `QUARTO_PYTHON`
+        and `PYTHONPATH` set. `PYTHONUTF8` defaults to `1` so Python reads and writes UTF-8.
     """
     env = os.environ.copy()
     root = config.project_root
+    env["GREAT_DOCS_SOURCE_DIR"] = str(config.config_path.resolve().parent)
+    env["GREAT_DOCS_PACKAGE_ROOT"] = str(root.resolve())
     venv_pythons = (
         root / ".venv" / "bin" / "python",
         root / ".venv" / "Scripts" / "python.exe",
@@ -258,6 +266,95 @@ def parse_progress(line: str) -> Progress | None:
     if match is None:
         return None
     return Progress(int(match.group(1)), int(match.group(2)), match.group(3).strip())
+
+
+@dataclass
+class _Warning:
+    """A diagnostic in progress and the page being rendered when it began"""
+
+    page: str | None
+    lines: list[str]
+    allows_unindented: bool
+
+
+class RenderOutput:
+    """
+    Read page progress, warnings and the output summary from a Quarto render
+
+    A warning keeps the page active when its heading appeared. Its continuation lines
+    come from the same stream as the heading, even when both streams report progress.
+    Set `page` for a command that renders one input and omits page progress. A render
+    with neither uses Quarto's output filename when available.
+    """
+
+    def __init__(
+        self,
+        on_page: Callable[[Progress], None],
+        on_warning: Callable[[str], None] | None,
+        *,
+        page: str | None = None,
+    ) -> None:
+        self.on_page = on_page
+        self.on_warning = on_warning
+        self.page = page
+        self.output_file: str | None = None
+        self._warnings: dict[str, _Warning] = {}
+        self._completed: list[_Warning] = []
+
+    def feed(self, line: str, *, stream: str) -> None:
+        """
+        Read one line from stdout or stderr
+
+        Quarto spans a multiline warning with a colour sequence and can put unindented
+        paragraphs after a bare warning heading. Ordinary warnings accept indented
+        continuations. A new diagnostic or progress report ends the previous warning.
+        """
+        plain = _ANSI.sub("", line).rstrip()
+        text = plain.lstrip()
+        progress = parse_progress(text) if text.startswith("[") else None
+        if progress is not None:
+            self._flush(stream)
+            self.page = progress.page
+            self.on_page(progress)
+            return
+        if text.startswith("Output created: "):
+            self._flush(stream)
+            self.output_file = text.removeprefix("Output created: ")
+            return
+        if _OTHER_MESSAGE.match(text):
+            self._flush(stream)
+            return
+        if _WARNING.match(text):
+            self._flush(stream)
+            accepts_unindented = bool(
+                _ANSI.match(line.lstrip()) or _WARNING_HEADING.fullmatch(text)
+            )
+            self._warnings[stream] = _Warning(self.page, [text], accepts_unindented)
+        elif (warning := self._warnings.get(stream)) is not None:
+            if not text or plain != text or warning.allows_unindented:
+                warning.lines.append(plain)
+            else:
+                self._flush(stream)
+        if _COLOUR_END.search(line):
+            self._flush(stream)
+
+    def finish(self) -> None:
+        """Report collected warnings after both streams reach EOF"""
+        for stream in tuple(self._warnings):
+            self._flush(stream)
+        if self.on_warning is None:
+            return
+        for warning in self._completed:
+            text = "\n".join(warning.lines).rstrip()
+            page = warning.page
+            if page is None and self.page is None:
+                page = self.output_file
+            self.on_warning(f"{page}: {text}" if page else text)
+
+    def _flush(self, stream: str) -> None:
+        warning = self._warnings.pop(stream, None)
+        if warning is not None:
+            self._completed.append(warning)
 
 
 def page_timings(stamps: Sequence[tuple[str, float]], ended: float) -> list[dict[str, Any]]:
@@ -365,13 +462,15 @@ def render(
     *,
     on_page: Callable[[Progress], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
+    no_execute: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto project once
 
-    Report page starts and warnings through callbacks, and discard other output. Keep
-    standard error in the result. Callbacks run on two threads, one per output stream.
-    Quarto's standard input is empty.
+    Report page starts and multiline warnings through callbacks, and discard other output.
+    Keep standard error in the result. Page callbacks can run on either output thread.
+    Warning callbacks run after the process output has been read. Quarto's standard input
+    is empty.
 
     Quarto 2 names its pages only once it has rendered them all, so `on_page` then runs for
     every page at the end and the result has no page timings. Its warnings reach
@@ -387,7 +486,9 @@ def render(
     on_page
         Called as Quarto starts each page.
     on_warning
-        Called with each `WARN` line, without colour codes.
+        Called with each warning and its page when known, without colour codes.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -407,6 +508,8 @@ def render(
 
         quarto2.prepare_pages(project)
         command += ["-v", "--color", "never"]
+    if no_execute:
+        command.append("--no-execute")
     # Quarto 2 runs Lua filters in its own process, so a shortcode's helper inherits its
     # standard input, and the colour swatch helper reads one that isn't a terminal
     process = subprocess.Popen(
@@ -447,43 +550,43 @@ def render(
             message = lua_warning.group(1).strip()
             q2_warnings.setdefault(f"lua:{message.split(':', 1)[0]}", []).append(message)
         elif _Q2_RENDERED.match(plain):
-            # Report warnings first: a caller may stop taking them after the last page
-            report_q2_warnings()
             for current, page in enumerate(q2_outputs, 1):
                 if on_page is not None:
                     on_page(Progress(current, len(q2_outputs), page))
 
-    def handle(line: str) -> None:
-        nonlocal reported_output
+    def record_page(progress: Progress) -> None:
+        stamps.append((progress.page, time.monotonic()))
+        if on_page is not None:
+            on_page(progress)
+
+    output = RenderOutput(record_page, on_warning)
+
+    def handle(line: str, stream: str) -> None:
         if q2:
             handle_q2(line)
-            return
-        progress = parse_progress(line)
-        if progress is not None:
-            stamps.append((progress.page, time.monotonic()))
-            if on_page is not None:
-                on_page(progress)
-            return
-        plain = _ANSI.sub("", line).strip()
-        if plain.startswith("Output created: "):
-            reported_output = True
-        elif plain.startswith("WARN") and on_warning is not None:
-            on_warning(plain)
+        else:
+            output.feed(line, stream=stream)
 
     def read_stderr() -> None:
         assert process.stderr is not None
         for line in process.stderr:
             stderr.append(line)
-            handle(line)
+            handle(line, "stderr")
 
     reader = threading.Thread(target=read_stderr, daemon=True)
     reader.start()
     assert process.stdout is not None
     for line in process.stdout:
-        handle(line)
+        handle(line, "stdout")
     _ = process.wait()
     reader.join(timeout=5)
-    report_q2_warnings()
+    if q2:
+        report_q2_warnings()
+    else:
+        output.finish()
     return RenderResult(
-        process.returncode, "".join(stderr), page_timings(stamps, time.monotonic()), reported_output
+        process.returncode,
+        "".join(stderr),
+        page_timings(stamps, time.monotonic()),
+        reported_output or output.output_file is not None,
     )

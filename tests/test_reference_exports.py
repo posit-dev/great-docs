@@ -44,7 +44,7 @@ class TestNames:
         exports = make_exports(_make_gd(tmp_path))
         searches: list[str] = []
 
-        def discover_exports(package, config, report):
+        def discover_exports(package, config, report, runtime_function):
             searches.append(package)
             return ["X"]
 
@@ -63,7 +63,7 @@ class TestNames:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.discover_exports",
-            lambda package, config, report: next(found),
+            lambda package, config, report, runtime_function: next(found),
         )
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.parse_dunder_all",
@@ -83,7 +83,7 @@ class TestNames:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.discover_exports",
-            lambda package, config, report: None,
+            lambda package, config, report, runtime_function: None,
         )
 
         assert exports.names("mypkg") == ["Y"]
@@ -128,7 +128,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -158,7 +158,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -187,7 +187,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -199,11 +199,11 @@ class TestSectionsFromTheReferenceSetting:
 
 
 class TestFromExplicitConfig:
-    def test_section_without_contents_is_skipped(self):
-        """Verify that empty or missing contents exclude a reference section"""
+    def test_section_without_contents_or_description_is_skipped(self) -> None:
         reference = [
             {"title": "Empty", "contents": []},
             {"title": "Missing"},
+            {"title": "Null", "contents": None},
             {"title": "Funcs", "contents": ["helper"]},
         ]
         result = reference_sections.from_explicit_config(reference, empty_categories())
@@ -245,6 +245,27 @@ class TestSectionsWithoutGriffe:
         )
         result = make_exports(gd).sections("mypkg")
         assert result == [{"title": "API", "desc": "", "contents": ["Foo"]}]
+
+    def test_griffe_load_failure_keeps_reference_section_descriptions(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        gd = _make_gd(tmp_path)
+        desc = "[Examples](../examples.qmd)"
+        _patch_cfg(
+            monkeypatch,
+            gd,
+            "reference",
+            [
+                {"title": "Examples", "desc": desc, "contents": []},
+                {"title": "API", "contents": ["Foo"]},
+            ],
+        )
+        monkeypatch.setattr(Exports, "package", MagicMock(side_effect=ImportError))
+
+        assert make_exports(gd).sections("mypkg") == [
+            {"title": "Examples", "desc": desc, "contents": []},
+            {"title": "API", "desc": "", "contents": ["Foo"]},
+        ]
 
 
 def test_sections():
@@ -927,17 +948,22 @@ def test_categorise_basic():
             sys.path.remove(tmp_dir)
 
 
+@pytest.mark.parametrize(
+    ("import_failure", "error_type"),
+    [
+        ("import not_a_real_dependency_xyz", "ModuleNotFoundError"),
+        ('raise ValueError("missing data")', "ValueError"),
+        ('raise Exception("unsupported platform")', "Exception"),
+    ],
+)
 def test_categorise_keeps_methods_of_an_unimportable_package(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], import_failure: str, error_type: str
+) -> None:
     """Verify that a failed package import warns and preserves statically discovered methods"""
     pkg_dir = tmp_path / "unimportable_catpkg"
     pkg_dir.mkdir()
     (pkg_dir / "__init__.py").write_text(
-        "import not_a_real_dependency_xyz\n"
-        "class Widget:\n"
-        "    def grow(self): pass\n"
-        "    def shrink(self): pass\n",
+        f"{import_failure}\nclass Widget:\n    def grow(self): pass\n    def shrink(self): pass\n",
         encoding="utf-8",
     )
 
@@ -951,7 +977,7 @@ def test_categorise_keeps_methods_of_an_unimportable_package(
 
     assert result["class_method_names"]["Widget"] == ["grow", "shrink"]
     out = capsys.readouterr().out
-    assert "Could not import 'unimportable_catpkg' (ModuleNotFoundError" in out
+    assert f"Could not import 'unimportable_catpkg' ({error_type}:" in out
 
 
 def test_categorise_with_enum():

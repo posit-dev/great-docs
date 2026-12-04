@@ -23,7 +23,7 @@ from ._customisation import Extension
 from ._extension_loading import _ExtensionSource
 from ._rendering._renderers import Renderers
 from ._settings import Settings, SourceLinks
-from .content import Doc, Page
+from .content import Doc, MemberPage, Page
 from .inventory import create_inventory, write_inventory
 from .resolve import ObjectNotFoundError, Resolver, StaticFallback
 from .spec import SpecObject, SpecSection, unique_page_paths
@@ -88,6 +88,7 @@ class APIReference:
             lets the resolver discover the sections.
         dynamic
             The introspection mode for this attempt, or `None` to use the site setting.
+            An explicit `False` selects static analysis for all entries.
         source_links
             The source-link destinations, or `None` to disable source links.
         extension_source
@@ -111,7 +112,9 @@ class APIReference:
 
         # Pages, the index, the sidebar and the text export share the same page paths.
         self.sections = unique_page_paths(
-            [SpecSection(**section) for section in spec.sections], self._entry_label
+            [SpecSection(**section) for section in spec.sections],
+            self._entry_label,
+            index_path=self.settings.out_index.removesuffix(self.settings.out_page_suffix),
         )
 
     @property
@@ -133,7 +136,7 @@ class APIReference:
     @property
     def static_fallbacks(self) -> list[StaticFallback]:
         """
-        The members documented from static analysis because importing them failed
+        The objects documented from static analysis because importing them failed
 
         The list is complete once the resolved tree has been read.
         """
@@ -152,8 +155,8 @@ class APIReference:
         """
         Load a Python object through the reference's shared loader
 
-        Use the reference's parser, source directory and dynamic setting. Loading neither
-        runs the extension's `setup` nor prepares the object.
+        Use the reference's parser, source directory and dynamic setting. If dynamic lookup
+        fails, use static analysis. Return the unprepared object.
 
         Parameters
         ----------
@@ -170,7 +173,8 @@ class APIReference:
         ObjectNotFoundError
             If the package has no object at `path`.
         """
-        return self._resolver.get_object_or_raise(path, dynamic=self._resolver.dynamic)
+        obj, _ = self._resolver.load_with_static_fallback(path, dynamic=self._resolver.dynamic)
+        return obj
 
     def prepare(self, obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias | None:
         """
@@ -380,5 +384,7 @@ def _member_children(node: Doc | Page) -> list[Doc | Page]:
         The members, then any dataclass fields, or an empty list for an object that has
         neither.
     """
+    if isinstance(node, MemberPage) and node.link_only:
+        return []
     doc = node.contents[0] if isinstance(node, Page) else node
     return [*getattr(doc, "members", []), *getattr(doc, "fields", [])]

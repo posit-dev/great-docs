@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from . import notebooks, site_root
-from .naming import published_path, section_slug
+from .naming import is_private_path, published_path, section_slug, section_strips_prefix
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -54,8 +54,8 @@ def section_destination(layout: Layout, section: Mapping[str, object]) -> Path |
     """
     Resolve a section's destination directory in the build tree
 
-    The destination is the slug of the section's `dir`. If `dir` is absolute or contains
-    `..`, use its path relative to the package root. This preserves the name of a shared
+    Use `output` when set. Otherwise slug the section's `dir`. If `dir` is absolute or
+    contains `..`, use its path relative to the package root. This preserves the name of a shared
     section when documentation sources are in a subdirectory. For a section outside the
     package, use only the directory name.
 
@@ -74,6 +74,9 @@ def section_destination(layout: Layout, section: Mapping[str, object]) -> Path |
     directory = section.get("dir")
     if not directory or not isinstance(directory, str):
         return None
+    output = section.get("output")
+    if isinstance(output, str):
+        return output_destination(layout, output)
     source = Path(directory)
     if source.is_absolute() or ".." in source.parts:
         resolved = (layout.source_dir / source).resolve()
@@ -101,6 +104,9 @@ class PageRoot:
     prefer_markdown_index: bool = False
     """Whether a Markdown index takes the published address of a notebook index"""
 
+    exclude_private: bool = False
+    """Whether published page lookup omits dot-prefixed and underscore-prefixed paths"""
+
 
 @dataclass(frozen=True)
 class PageMap:
@@ -120,6 +126,9 @@ class PageMap:
 
     navbar: Mapping[Path, Path]
     """Nested pages published at their source paths because a navbar entry links to them"""
+
+    generated: tuple[site_root.GeneratedName, ...]
+    """Paths reserved for generated files and configured content directories"""
 
     @classmethod
     def make(
@@ -165,7 +174,7 @@ class PageMap:
             roots.append(
                 PageRoot(
                     guide["source_dir"].resolve(),
-                    layout.build_dir / "user-guide",
+                    output_destination(layout, config.user_guide_output),
                     not guide.get("explicit", False),
                 )
             )
@@ -179,8 +188,9 @@ class PageMap:
                     PageRoot(
                         (layout.source_dir / str(section["dir"])).resolve(),
                         destination,
-                        section.get("type") != "blog",
+                        section_strips_prefix(section),
                         prefer_markdown_index=True,
+                        exclude_private=True,
                     )
                 )
         for page in config.custom_pages:
@@ -214,6 +224,7 @@ class PageMap:
                 for source, relative in navbar_paths.items()
                 if relative.as_posix() not in raw_paths
             },
+            tuple(site_root.generated_names(config, layout)),
         )
 
     def destination(self, source: Path) -> Path | None:
@@ -241,8 +252,42 @@ class PageMap:
             if source.is_relative_to(root.source):
                 canonical = markdown_index if root.prefer_markdown_index else None
                 relative = (canonical or source).relative_to(root.source)
-                return root.destination / published_path(relative, strip_prefix=root.strip_prefix)
+                published = published_path(relative, strip_prefix=root.strip_prefix)
+                if root.exclude_private and is_private_path(published):
+                    return None
+                return root.destination / published
         return self.navbar.get(source)
+
+    def private_include(self, destination: Path) -> Path | None:
+        """
+        Find the source of a private Markdown include named by its section's build path
+
+        Quarto's project-root include syntax names a path relative to the build directory.
+        Resolve it through the same path and ordering rules as a section's pages.
+        """
+        if destination.suffix not in {".qmd", ".md"}:
+            return None
+        for root in self.roots:
+            if not root.exclude_private or not destination.is_relative_to(root.destination):
+                continue
+            relative = destination.relative_to(root.destination)
+            if not is_private_path(relative):
+                continue
+            source = max(
+                (
+                    file
+                    for file in root.source.rglob(f"*{relative.suffix}")
+                    if file.is_file()
+                    and published_path(
+                        file.relative_to(root.source), strip_prefix=root.strip_prefix
+                    )
+                    == relative
+                ),
+                default=None,
+            )
+            if source is not None:
+                return source
+        return None
 
     def sources(self) -> dict[Path, Path]:
         """

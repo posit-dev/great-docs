@@ -22,6 +22,7 @@ from great_docs._build.ownership import (
     validate_site_dir,
     validate_tree_symlinks,
 )
+from great_docs._content.naming import is_private_path
 from great_docs._content.pages import section_destination
 from great_docs._subprocess import TEXT_MODE_KWARGS
 from great_docs._versions.model import (
@@ -37,6 +38,7 @@ from great_docs._versions.model import (
     version_url_segment,
 )
 from great_docs._website import page_status, quarto_yml
+from great_docs._website.homepage import aliases as homepage_aliases
 from great_docs._website.navigation import shared_sidebar
 
 if TYPE_CHECKING:
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
 
 
 _UNSAFE_TAG_CHARS = re.compile(r"[^A-Za-z0-9._-]")
+_PAGE_SUFFIXES = (".qmd", ".md", ".ipynb")
 
 
 def _safe_tag_dirname(tag: str) -> str:
@@ -297,6 +300,13 @@ def _reference_dir(config: Config | None) -> str:
     return config.reference_output if config is not None else "reference"
 
 
+def _is_private_page(path: Path, reference_dir: Path) -> bool:
+    """Identify paths that stay private after an explicit reference directory is enabled"""
+    if path.is_relative_to(reference_dir):
+        return is_private_path(path.relative_to(reference_dir))
+    return path.parts[0].startswith("_")
+
+
 def _prune_cli_pages(
     dest_dir: Path, snap: object, *, quarto_config: dict[str, Any], reference_dir: str
 ) -> None:
@@ -437,7 +447,7 @@ def _prune_missing_sidebar_pages(quarto_config: dict[str, Any], dest_dir: Path) 
     """
     Remove sidebar entries whose pages are missing from the version
 
-    Version scoping can delete `.qmd` files still listed in the sidebars.
+    Version scoping can delete page sources still listed in the sidebars.
     Quarto displays these entries as raw paths instead of links. Remove the
     entries and any sections left empty.
 
@@ -459,31 +469,33 @@ def _prune_missing_sidebar_pages(quarto_config: dict[str, Any], dest_dir: Path) 
 
 
 def _prune_sidebar_contents(contents: list, dest_dir: Path) -> list:
-    """Recursively prune sidebar entries whose target files are missing."""
+    """
+    Remove sidebar links to missing local page sources and any empty groups
+    """
     result = []
     for item in contents:
-        if isinstance(item, str):
-            # Bare href like "user-guide/scale-to-fit.qmd"
-            if item.endswith((".qmd", ".md")) and not (dest_dir / item).exists():
-                continue
-            result.append(item)
-        elif isinstance(item, dict):
-            if "section" in item:
-                # Section group — recurse into contents
-                inner = _prune_sidebar_contents(item.get("contents", []), dest_dir)
-                if inner:
-                    result.append({**item, "contents": inner})
-                # else: drop the empty section entirely
-            elif "href" in item:
-                href = item["href"]
-                if href.endswith((".qmd", ".md")) and not (dest_dir / href).exists():
-                    continue
-                result.append(item)
-            else:
-                result.append(item)
-        else:
-            result.append(item)
+        if isinstance(item, dict) and "section" in item:
+            inner = _prune_sidebar_contents(item.get("contents", []), dest_dir)
+            if inner:
+                result.append({**item, "contents": inner})
+            continue
+        href = item.get("href") if isinstance(item, dict) else item
+        if isinstance(href, str) and _missing_sidebar_page(href, dest_dir):
+            continue
+        result.append(item)
     return result
+
+
+def _missing_sidebar_page(href: str, dest_dir: Path) -> bool:
+    """
+    Check whether a local link names a page source missing from this version
+    """
+    target = href.split("#", 1)[0].split("?", 1)[0]
+    if not target.endswith(_PAGE_SUFFIXES) or target.startswith("//"):
+        return False
+    if ":" in target.split("/", 1)[0]:
+        return False
+    return not (dest_dir / target.lstrip("/")).exists()
 
 
 def _prune_cli_pages_for_version(
@@ -561,8 +573,8 @@ def preprocess_version(
     Copy `source_dir` to `dest_dir` unless they are the same directory. Then:
 
     1. Remove pages whose front matter excludes the version.
-    2. Remove sections whose configuration excludes the version, along with
-       their navbar links.
+    2. Remove pages and notebooks in sections whose configuration excludes
+       the version, along with their navbar links.
     3. Process version fences in the remaining `.qmd` files.
     4. Expand version badges and callouts.
     5. Generate API reference pages from a configured snapshot, and rebuild
@@ -605,8 +617,7 @@ def preprocess_version(
     Returns
     -------
     :
-        Page paths relative to `dest_dir`, with `.qmd` extensions replaced by
-        `.html`.
+        HTML paths for retained Markdown sources relative to `dest_dir`.
     """
     # Build a set of directories excluded by section-level version scoping
     excluded_dirs = _compute_excluded_section_dirs(entry.tag, all_versions, section_configs, layout)
@@ -620,24 +631,28 @@ def preprocess_version(
 
     included_pages: list[str] = []
     upcoming_pages: list[tuple[str, str | None]] = []
+    reference_dir = Path(_reference_dir(config))
 
-    for qmd_file in _collect_qmd_files(dest_dir):
-        rel = qmd_file.relative_to(dest_dir)
+    page_files = sorted([*_collect_qmd_files(dest_dir), *dest_dir.rglob("*.ipynb")])
+    for page_file in page_files:
+        rel = page_file.relative_to(dest_dir)
 
-        # Skip internal files
-        if str(rel).startswith("_"):
+        if _is_private_page(rel, reference_dir):
             continue
 
         # 0. Section-level version scoping
         if _in_excluded_section(rel, excluded_dirs):
-            qmd_file.unlink()
+            page_file.unlink()
             continue
 
-        content = qmd_file.read_text(encoding="utf-8", errors="replace")
+        if rel.suffix == ".ipynb":
+            continue
+
+        content = page_file.read_text(encoding="utf-8", errors="replace")
 
         # 1. Page-level version scoping
         if not page_matches_version(content, entry.tag, all_versions):
-            qmd_file.unlink()
+            page_file.unlink()
             continue
 
         # 2. Process version fences
@@ -662,7 +677,7 @@ def preprocess_version(
             upcoming_pages.append((page_href, upcoming_val))
 
         if processed != content:
-            qmd_file.write_text(processed, encoding="utf-8")
+            page_file.write_text(processed, encoding="utf-8")
 
         # Track included page (convert .qmd → .html for the manifest)
         html_rel = str(rel).replace(".qmd", ".html").replace(".md", ".html")
@@ -894,12 +909,23 @@ def _rebuild_api_from_snapshot(
         Relative paths of API pages, with `.html` extensions.
     """
     from great_docs._api_evolution.model import ApiSnapshot
+    from great_docs._apiref.spec import SpecPage
 
     snap = ApiSnapshot.load(snapshot_path)
     directory = _reference_dir(config)
     ref_dir = dest_dir / directory
 
     snapshot_symbols = set(snap.symbols.keys())
+    reference_config = quarto_config.get("api-reference") or {}
+    grouped_paths = {
+        SpecPage.make(item).path
+        for section in reference_config.get("sections") or ()
+        for item in section.get("contents") or ()
+        if isinstance(item, dict) and item.get("kind") == "page"
+    }
+    # The historical snapshot cannot establish every object on a live grouped page.
+    for path in grouped_paths:
+        (ref_dir / f"{path}.qmd").unlink(missing_ok=True)
 
     # --- Prune existing pages not in the snapshot ---
     if ref_dir.exists():
@@ -977,7 +1003,7 @@ def _rebuild_api_from_snapshot(
     # classes like {.doc-label ...}) vs. a plain placeholder. Rich pages are preserved and pruned;
     # plain/missing pages are regenerated from the snapshot.
     _has_rich_index = False
-    if index_path.exists():
+    if index_path.exists() and not grouped_paths:
         _idx_content = index_path.read_text(encoding="utf-8")
         _has_rich_index = "{.doc-" in _idx_content
 
@@ -1015,7 +1041,12 @@ def _rebuild_api_from_snapshot(
 
     generated.append(f"{directory}/index.html")
 
-    _prune_quarto_sidebar(quarto_config, directory, snapshot_symbols)
+    _prune_quarto_sidebar(
+        quarto_config,
+        directory,
+        snapshot_symbols,
+        excluded_paths={f"{directory}/{path}.qmd" for path in grouped_paths - snapshot_symbols},
+    )
 
     if config is not None:
         _write_snapshot_inventory(dest_dir, snap, config)
@@ -1419,7 +1450,11 @@ def _prune_reference_index(index_qmd: Path, valid_symbols: set[str]) -> None:
 
 
 def _prune_quarto_sidebar(
-    quarto_config: dict[str, Any], section: str, valid_symbols: set[str]
+    quarto_config: dict[str, Any],
+    section: str,
+    valid_symbols: set[str],
+    *,
+    excluded_paths: set[str] | None = None,
 ) -> None:
     """
     Remove sidebar entries for section pages absent from the version
@@ -1436,11 +1471,14 @@ def _prune_quarto_sidebar(
         Directory of the section's pages, such as `reference`.
     valid_symbols
         Names of the symbols the version has.
+    excluded_paths
+        Additional page paths relative to the Quarto project to remove from navigation.
 
     Returns
     -------
     :
     """
+    excluded_paths = excluded_paths or set()
     for sidebar in quarto_config.get("website", {}).get("sidebar", []):
         contents = sidebar.get("contents", [])
         if not contents:
@@ -1451,6 +1489,9 @@ def _prune_quarto_sidebar(
                 if isinstance(c, str) and c.startswith(f"{section}/"):
                     return True
                 if isinstance(c, dict):
+                    href = c.get("href")
+                    if isinstance(href, str) and href in excluded_paths:
+                        return True
                     sub = c.get("contents", [])
                     if sub and _has_section_ref(sub):
                         return True
@@ -1464,6 +1505,12 @@ def _prune_quarto_sidebar(
             new_items: list = []
             changed = False
             for item in items:
+                href = item.get("href") if isinstance(item, dict) else item
+                if isinstance(href, str) and href in excluded_paths:
+                    changed = True
+                    if not isinstance(item, dict) or not item.get("contents"):
+                        continue
+                    item = {key: value for key, value in item.items() if key != "href"}
                 if isinstance(item, str) and item.startswith(f"{section}/"):
                     if "/" in item.replace(f"{section}/", "", 1):
                         # Keep entries in subdirectories such as `<section>/cli/`.
@@ -1849,6 +1896,8 @@ def _render_version(
     build_dir: str,
     env_vars: dict[str, str] | None,
     on_progress: Callable[[int, int], None] | None = None,
+    *,
+    no_execute: bool = False,
 ) -> tuple[str, int, str, str, list[dict[str, Any]]]:
     """
     Render a version's Quarto project, retrying once after a transient failure
@@ -1861,6 +1910,8 @@ def _render_version(
         Variables to set in Quarto's environment, over this process's.
     on_progress
         Called as each page starts, with its position and the total page count.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1875,9 +1926,9 @@ def _render_version(
             on_progress(progress.current, progress.total)
 
     try:
-        result = quarto.render(Path(build_dir), env, on_page=on_page)
+        result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
         if result.failed_transiently:
-            result = quarto.render(Path(build_dir), env, on_page=on_page)
+            result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
     except OSError as e:
         return (build_dir, -1, "", str(e), [])
     return (build_dir, result.returncode, "", result.stderr, result.page_timings)
@@ -1888,6 +1939,8 @@ def render_versions_parallel(
     env_vars: dict[str, str] | None = None,
     max_workers: int | None = None,
     progress_callback: Callable[[int, int, int], None] | None = None,
+    *,
+    no_execute: bool = False,
 ) -> list[tuple[str, int, str, str, list[dict[str, Any]]]]:
     """
     Run `quarto render` in parallel for each version build directory
@@ -1903,6 +1956,8 @@ def render_versions_parallel(
     progress_callback
         Optional callback called as each page starts, with
         `(slot_index, current_page, total_pages)`.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1918,7 +1973,7 @@ def render_versions_parallel(
             if progress_callback is not None:
                 progress_callback(slot, current, total)
 
-        return _render_version(str(build_dir), env_vars, _on_progress)
+        return _render_version(str(build_dir), env_vars, _on_progress, no_execute=no_execute)
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         return list(pool.map(_run, range(len(build_dirs)), build_dirs))
@@ -2116,6 +2171,7 @@ def run_versioned_build(
     layout: Layout,
     quarto_config: dict[str, Any],
     documented_symbols: Callable[[str], list[str]] | None = None,
+    no_execute: bool = False,
 ) -> dict[str, Any]:
     """
     Build and assemble the configured documentation versions
@@ -2164,6 +2220,8 @@ def run_versioned_build(
         stems for a project name. New snapshots for versions built from tags
         capture these stems. If the callable is omitted or returns no stems,
         those snapshots contain only the package's top-level exports.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -2217,6 +2275,7 @@ def run_versioned_build(
     ordered_targets += [e for e in targets if e.tag == latest_tag]
 
     dir_by_tag: dict[str, Path] = {}
+    redirected_homepages: set[Path] = set()
     for entry in ordered_targets:
         ver_dir = _version_build_dir(source_dir, entry, latest_tag, layout)
         # Isolate each version's in-place changes so later versions start from the same
@@ -2235,12 +2294,14 @@ def run_versioned_build(
             quarto_config=version_config,
             documented_symbols=documented_symbols,
         )
-        # Social cards name the same site in every version.
         if config is not None:
+            if homepage_aliases.preserve_root_alias(
+                ver_dir, version_config, config, layout, warn=warnings.append
+            ):
+                redirected_homepages.add(ver_dir)
+            # Social cards name the same site in every version.
             authored_dir = (
-                layout.source_dir
-                if layout is not None and ver_dir == layout.build_dir and layout.freeze_dir.is_dir()
-                else None
+                layout.source_dir if layout is not None and ver_dir == layout.build_dir else None
             )
             write_page_metadata(
                 ver_dir,
@@ -2267,14 +2328,18 @@ def run_versioned_build(
 
     # --- Pre-render sanity check ---
     # Version scoping can remove every page. Stop before rendering an empty site.
+    reference_dir = Path(_reference_dir(config))
     for ver_dir in build_dirs:
-        qmd_count = sum(
-            1 for _ in ver_dir.rglob("*.qmd") if not str(_.relative_to(ver_dir)).startswith("_")
-        )
-        if qmd_count == 0:
+        if ver_dir in redirected_homepages:
+            continue
+        if not any(
+            not _is_private_page(page.relative_to(ver_dir), reference_dir)
+            for suffix in _PAGE_SUFFIXES
+            for page in ver_dir.rglob(f"*{suffix}")
+        ):
             tag = dir_to_tag_pre.get(str(ver_dir), str(ver_dir))
             errors.append(
-                f"Version {tag}: No .qmd files found in build directory after preprocessing. "
+                f"Version {tag}: No page sources found in build directory after preprocessing. "
                 f"All pages may have been excluded by version scoping."
             )
 
@@ -2297,6 +2362,7 @@ def run_versioned_build(
         env_vars=quarto_env,
         max_workers=max_workers,
         progress_callback=progress_callback,
+        no_execute=no_execute,
     )
 
     errors_render: list[str] = []
@@ -2313,7 +2379,8 @@ def run_versioned_build(
             # Quarto may exit 0 without rendering anything (e.g. if it cannot find
             # renderable files or has a configuration issue). Detect this and report
             # a meaningful error instead of silently producing an empty site.
-            site_dir = Path(build_dir) / "_site"
+            version_dir = Path(build_dir)
+            site_dir = version_dir / "_site"
             html_files = list(site_dir.rglob("*.html")) if site_dir.exists() else []
             if not html_files:
                 # Gather diagnostic info
@@ -2336,6 +2403,12 @@ def run_versioned_build(
                 errors_render.append("\n".join(diag_parts))
             else:
                 versions_built.append(tag)
+                # Notebooks excluded from rendering can still be present as downloads.
+                pages = pages_by_version[tag]
+                for notebook in sorted(version_dir.rglob("*.ipynb")):
+                    page = notebook.relative_to(version_dir).with_suffix(".html").as_posix()
+                    if page not in pages and (site_dir / page).is_file():
+                        pages.append(page)
                 if page_timings:
                     timings_by_version[tag] = page_timings
         else:

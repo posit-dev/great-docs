@@ -178,8 +178,6 @@ def assemble(
     brand.register_release(quarto_config, config, facts)
     quarto_defaults.register_extensions(quarto_config, has_api_reference=has_api_reference)
 
-    # Quarto renders page titles and translation metadata from this partial.
-    metadata_partial.write(quarto_config, config, layout, report=report)
     nav_label.register(quarto_config, config)
     i18n.register(quarto_config, config)
 
@@ -203,6 +201,7 @@ def assemble(
     # and footer above. Later build steps, such as reference sidebar pruning and sidebar
     # sharing, then work on the merged navigation.
     website_overlay.apply(quarto_config, config, layout, pages, report=report)
+    metadata_partial.write(quarto_config, config, layout, report=report)
 
     if config.has_versions:
         version_selector.register(quarto_config, config)

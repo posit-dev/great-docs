@@ -43,6 +43,11 @@ from . import options as _options
     help="Skip re-discovering package exports (faster rebuild when API unchanged)",
 )
 @click.option(
+    "--no-execute",
+    is_flag=True,
+    help="Render the site without executing code cells",
+)
+@click.option(
     "--versions",
     "version_filter",
     type=str,
@@ -106,6 +111,7 @@ def build(
     preview_after: bool,
     jobs: str | None = None,
     config_path: str | None = None,
+    no_execute: bool = False,
 ) -> None:
     """
     Build your documentation site
@@ -125,6 +131,7 @@ def build(
 
     Use '--no-refresh' to skip API discovery for faster rebuilds when your
     package's public API hasn't changed.
+    Use '--no-execute' to render pages without running their code cells.
 
     When multi-version documentation is configured, use '--versions' to
     build only specific versions, or '--latest-only' to skip historical
@@ -147,6 +154,7 @@ def build(
     Examples:
       great-docs build                      # Full build with API refresh
       great-docs build --no-refresh         # Fast rebuild (skip API discovery)
+      great-docs build --no-execute         # Render without running code cells
       great-docs build --watch              # Rebuild on file changes
       great-docs build --watch --port 4200   # Watch at http://localhost:4200
       great-docs build --versions 0.3,dev   # Build specific versions only
@@ -185,6 +193,7 @@ def build(
                 latest_only=latest_only,
                 shallow=shallow,
                 config_path=config_path,
+                no_execute=no_execute,
                 report=click.echo,
             )
             if preview_after:
@@ -210,6 +219,7 @@ def build(
                 latest_only=latest_only,
                 jobs=jobs,
                 watch_port=port,
+                no_execute=no_execute,
             )
     except KeyboardInterrupt:
         click.echo("\n👋 Stopped watching")
@@ -528,7 +538,7 @@ def _freeze_info(project_root: Path, persist_dir: Path, layout: Layout | None = 
             frontmatter = _extract_frontmatter(content)
             match = freeze_re.search(frontmatter) or exec_freeze_re.search(frontmatter)
             if match:
-                rel_path = str(qmd_file.relative_to(project_root))
+                rel_path = os.path.relpath(qmd_file, project_root)
                 per_page_modes[rel_path] = match.group(1).strip()
 
     if per_page_modes:
@@ -625,9 +635,9 @@ def freeze(
     survive future builds.
 
     PAGES are paths to .qmd files relative to your project root (e.g.,
-    'docs/user_guide/benchmarks.qmd'). Quarto always executes code when rendering
-    individual files, even with freeze enabled (this is how you update
-    frozen outputs).
+    'docs/user_guide/benchmarks.qmd'). If your documentation is outside the package
+    root, give paths relative to the configuration directory. Quarto always executes
+    code when rendering individual files, even with freeze enabled.
 
     Use '--clean' to wipe the entire '_freeze/' cache before re-executing.
     This forces a full refresh of all specified pages from scratch.
@@ -662,7 +672,10 @@ def freeze(
         click.echo("Error: Specify at least one PAGE, or use --info.", err=True)
         sys.exit(1)
 
-    missing = [p for p in pages if not (project_root / p).is_file()]
+    page_root = (
+        project_root if layout.source_dir.is_relative_to(project_root) else layout.source_dir
+    )
+    missing = [p for p in pages if not (page_root / p).is_file()]
     if missing:
         for page in missing:
             click.echo(f"Error: Page not found: {page}", err=True)
@@ -709,7 +722,7 @@ def freeze(
 
     # Render each page individually (forces execution even with freeze)
     click.echo()
-    rendered: list[str] = []
+    rendered: dict[str, Path] = {}
     failed: list[str] = []
 
     for page in pages:
@@ -736,21 +749,24 @@ def freeze(
                     click.echo(f"    {line}", err=True)
             failed.append(page)
         else:
-            rendered.append(page)
+            rendered[page] = target
             click.echo(f"  ✓ {page}")
 
     # Copy _freeze/ from build dir to persistent location
     build_freeze = build_dir / "_freeze"
     if build_freeze.is_dir() and rendered:
         click.echo()
-        click.echo(f"Persisting _freeze/ → {persist_dir.relative_to(project_root)}/")
-        updated_files = freeze_cache.merge(build_freeze, persist_dir)
+        cache_path = os.path.relpath(persist_dir, project_root)
+        click.echo(f"Persisting _freeze/ → {cache_path}/")
+        updated_files = freeze_cache.merge(
+            build_freeze, persist_dir, rendered_pages=rendered.values()
+        )
         click.echo(f"  Updated {updated_files} cached file(s)")
 
         # Show git status hint
         click.echo()
         click.echo("To commit the updated freeze cache:")
-        click.echo(f"  git add {persist_dir.relative_to(project_root)}/")
+        click.echo(f"  git add {cache_path}/")
         click.echo(f'  git commit -m "Update freeze cache for {", ".join(rendered)}"')
     elif not rendered:
         click.echo()

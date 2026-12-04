@@ -129,7 +129,7 @@ class ObjectRenderer(BaseRenderer):
     """Format for the display name"""
 
     signature_name_format: DisplayNameFormat = "doc"
-    """Format for the signature name"""
+    """Default format for the signature name"""
 
     def __post_init__(self) -> None:
         """Expose the documentation node as `doc` and its prepared Python object as `obj`"""
@@ -215,8 +215,9 @@ class ObjectRenderer(BaseRenderer):
 
     @cached_property
     def signature_name(self) -> str:
-        """The name shown in the signature, formatted by `signature_name_format`"""
-        return format_name(self.doc, self.signature_name_format)
+        """The name shown in the signature in the entry's or renderer's format"""
+        name_format = self.doc.signature_name or self.signature_name_format
+        return format_name(self.doc, name_format)
 
     def render_description(self) -> BlockContent:
         """
@@ -853,6 +854,22 @@ class ObjectRenderer(BaseRenderer):
             term, *desc = line.split(":")
             items.append((term, ":".join(desc)))
         return DefinitionList(items)
+
+    def render_attributes_section(self, el: gf.DocstringSectionAttributes) -> BlockContent:
+        """
+        Render an `Attributes` section
+
+        Parameters
+        ----------
+        el
+            The parsed section.
+
+        Returns
+        -------
+        :
+            The section's attributes as definition items.
+        """
+        return self.render_definition_items(el)
 
     def render_definition_items(self, el: DocstringSectionWithDefinitions) -> BlockContent:
         """

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from great_docs._interlinks import AliasClaims, Index, IndexEntry, build_index, write_index
+from great_docs._interlinks import AliasClaims, Index, IndexEntry, Source, build_index, write_index
 from great_docs._interlinks.sphinx_inventory import Inventory, InventoryEntry
 
 _FILTER = (
@@ -584,3 +584,34 @@ def test_resolves_agrees_with_the_filter_in_a_scope(tmp_path):
             f"::: {{#mypkg.Frame.write}}\n:::\n\n[](`{name}`)\n", index, tmp_path
         )
         assert ("gdls-link" in out) == index.resolves(name, scope="mypkg.Frame.write"), name
+
+
+def test_subpackage_alias_links_code_and_explicit_references(tmp_path: Path) -> None:
+    local = Inventory(
+        "pkg",
+        "1",
+        (
+            InventoryEntry("pkg.SIR", "py", "class", 1, "root.html", "-"),
+            InventoryEntry("pkg.library.SIR", "py", "class", 1, "submodule.html", "-"),
+            InventoryEntry("pkg.library.Other", "py", "class", 1, "mapped.html", "-"),
+            InventoryEntry("ssl.Other", "py", "class", 1, "exact.html", "-"),
+        ),
+    )
+    external = Inventory(
+        "external",
+        "1",
+        (InventoryEntry("ext.SIR", "py", "class", 1, "external.html", "-"),),
+    )
+    source = Source(name="external", url="https://example.com", aliases=("ssl",))
+    index = build_index(local, AliasClaims(), [(source, external)], aliases={"ssl": "pkg.library"})
+
+    out = _run_filter_over_written_index(
+        "`ssl.SIR` and [](`ssl.SIR`) and [](`ssl.Other`)\n", index, tmp_path
+    )
+
+    assert index.resolves("ssl.SIR")
+    assert out.count('"/submodule.html"') == 2
+    assert '"/exact.html"' in out
+    assert '"/mapped.html"' not in out
+    assert '"/root.html"' not in out
+    assert "https://example.com/external.html" not in out

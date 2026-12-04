@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from yaml12 import format_yaml
 
 from .._content import metadata
+from .._content.naming import is_private_path
 from .._content.shortcodes import Shortcodes
 from .._yaml import FRONT_MATTER_OPENING, YamlMapping, split_front_matter
 from . import head, scale_to_fit, social_cards
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 def rendered_pages(project_dir: Path, quarto_config: dict[str, Any]) -> Iterator[Path]:
     """
     Yield the Markdown pages eligible for Quarto rendering
+
+    An explicit render directory can include pages below an underscore path.
 
     Parameters
     ----------
@@ -45,11 +48,18 @@ def rendered_pages(project_dir: Path, quarto_config: dict[str, Any]) -> Iterator
     """
     render = quarto_config.get("project", {}).get("render", [])
     excluded = [p[1:] for p in render if isinstance(p, str) and p.startswith("!")]
+    render_dirs = [
+        Path(entry)
+        for entry in render
+        if isinstance(entry, str) and entry.endswith("/") and not entry.startswith("!")
+    ]
 
     for path in sorted([*project_dir.rglob("*.qmd"), *project_dir.rglob("*.md")]):
         rel = path.relative_to(project_dir)
-        # Quarto renders no file whose path has a part starting with `_` or `.`
-        if any(part.startswith(("_", ".")) for part in rel.parts):
+        if is_private_path(rel) and not any(
+            rel.is_relative_to(directory) and not is_private_path(rel.relative_to(directory))
+            for directory in render_dirs
+        ):
             continue
         if any(fnmatchcase(rel.as_posix(), pattern) for pattern in excluded):
             continue

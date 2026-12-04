@@ -7,10 +7,14 @@ operations refuse to touch a directory that Great Docs did not generate.
 
 from __future__ import annotations
 
+import os
 import shutil
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from .._content import sections, site_root
+from .._content.naming import section_strips_prefix, strip_numeric_prefix
 from .._content.pages import output_destination, section_destination
 from .._website import quarto_extensions
 from .._website.ai_agents import llms_txt
@@ -18,7 +22,6 @@ from .ownership import recognised_build_dirs, validate_build_dir, validate_layou
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from .._project.layout import Layout
     from ..config import Config
@@ -62,10 +65,81 @@ def validate(config: Config, layout: Layout) -> None:
         for entry in versions:
             validate_build_dir(layout.build_dir_for(entry.tag, latest_tag))
     _validate_section_claims(config, layout)
+    _validate_content_outputs(config, layout)
     site_root.validate(config, layout)
     _ = llms_txt.project_files(config, layout)
     _validate_reference_output(config, layout)
     quarto_extensions.validate(layout)
+
+
+def _validate_content_outputs(config: Config, layout: Layout) -> None:
+    """Reject configured output directories that overlap another destination"""
+    guide = config.user_guide
+    guide_explicit = isinstance(guide, dict) and guide.get("output") is not None
+    entries = cast("object", config.sections)
+    sections_config = (
+        [
+            cast("dict[str, object]", entry)
+            for entry in cast("list[object]", entries)
+            if isinstance(entry, dict)
+        ]
+        if isinstance(entries, list)
+        else []
+    )
+    if not guide_explicit and not any(entry.get("output") is not None for entry in sections_config):
+        return
+
+    generated = site_root.generated_names(config, layout, include_content_directories=False)
+    guide_name = site_root.user_guide_name(config)
+    reserved = [
+        replace(name, path=name.path.casefold()) for name in generated if name != guide_name
+    ]
+    build_dir = layout.build_dir.resolve()
+    destinations = [("user_guide.output", config.user_guide_output, guide_explicit)]
+    for entry in sections_config:
+        destination = section_destination(layout, entry)
+        if destination is not None and destination != build_dir:
+            destinations.append(
+                (
+                    f"sections ({entry['dir']})",
+                    destination.relative_to(build_dir).as_posix(),
+                    entry.get("output") is not None,
+                )
+            )
+
+    for entry in config.custom_pages:
+        if config["custom_pages"] is None and not (layout.source_dir / entry["dir"]).is_dir():
+            continue
+        try:
+            destination = output_destination(layout, entry["output"])
+        except ValueError:
+            continue
+        if destination != build_dir:
+            destinations.append(
+                (
+                    f"custom_pages ({entry['dir']})",
+                    destination.relative_to(build_dir).as_posix(),
+                    False,
+                )
+            )
+
+    for index, (key, output, configured) in enumerate(destinations):
+        if not configured:
+            continue
+        if (clash := site_root.find_generated(output.casefold(), reserved)) is not None:
+            raise ValueError(f"`{key}` publishes to '{output}/', but Great Docs {clash.writer}")
+        directory = Path(output.casefold())
+        for other_index, (other, other_output, _) in enumerate(destinations):
+            if index == other_index:
+                continue
+            other_directory = Path(other_output.casefold())
+            if directory.is_relative_to(other_directory) or other_directory.is_relative_to(
+                directory
+            ):
+                raise ValueError(
+                    f"`{key}` publishes to '{output}/', which overlaps "
+                    f"'{other_output}/' from `{other}`"
+                )
 
 
 def _validate_reference_output(config: Config, layout: Layout) -> None:
@@ -86,40 +160,70 @@ def _validate_reference_output(config: Config, layout: Layout) -> None:
     Raises
     ------
     ValueError
-        If a `sections` destination or a `custom_pages` output is the reference directory
-        or lies inside it, or if Great Docs writes other pages or files into the directory
-        that `reference.output` names.
+        If a section or custom page directory publishes into the reference path,
+        any of its parent directories would be a file, or the path lies in a
+        directory reserved for other generated output.
     """
     reference_dir = output_destination(layout, config.reference_output)
     destinations = [
-        (f"sections ({section.get('title') or section.get('dir')})", destination)
+        (
+            f"sections ({section.get('title') or section.get('dir')})",
+            destination,
+            layout.source_dir / section["dir"],
+            section_strips_prefix(section),
+        )
         for section in config.sections
         if (destination := section_destination(layout, section)) is not None
     ]
-    # An omitted `custom_pages` publishes nothing unless the conventional directory exists.
     explicit = config["custom_pages"] is not None
     for entry in config.custom_pages:
-        if not explicit and not (layout.source_dir / entry["dir"]).is_dir():
+        source = layout.source_dir / entry["dir"]
+        if not explicit and not source.is_dir():
             continue
         try:
             destination = output_destination(layout, entry["output"])
         except ValueError:
             # The custom pages step reports an output outside the build directory.
             continue
-        destinations.append((f"custom_pages ({entry['dir']})", destination))
-    for key, destination in destinations:
-        if destination.is_relative_to(reference_dir):
+        destinations.append((f"custom_pages ({entry['dir']})", destination, source, False))
+    for key, destination, source, strip_prefix in destinations:
+        if destination.is_relative_to(reference_dir) or (
+            reference_dir.is_relative_to(destination)
+            and _content_occupies(source, reference_dir.relative_to(destination), strip_prefix)
+        ):
             raise ValueError(
                 f"`{key}` publishes into '{config.reference_output}/', the API reference "
                 "directory; change its directory or `reference.output`"
             )
     reference = site_root.reference_name(config)
-    others = [name for name in site_root.generated_names(config, layout) if name != reference]
-    if (clash := site_root.find_generated(f"{reference.path}index.html", others)) is not None:
+    generated = site_root.generated_names(config, layout, include_content_directories=False)
+    other_names = (name for name in generated if name != reference)
+    if (clash := site_root.find_generated(config.reference_output, other_names)) is not None:
         raise ValueError(
             f"`reference.output` is '{config.reference_output}', but Great Docs {clash.writer}; "
             "choose another name"
         )
+
+
+def _content_occupies(source: Path, relative: Path, strip_prefix: bool) -> bool:
+    """
+    Check if authored content occupies a relative output directory or a parent file
+
+    A section may publish a directory under its original name when it is an asset or
+    under its unprefixed name when it contains pages. Reserve both possibilities.
+    """
+    candidates = [source]
+    for part in relative.parts:
+        candidates = [
+            child
+            for directory in candidates
+            if directory.is_dir()
+            for child in directory.iterdir()
+            if child.name == part or (strip_prefix and strip_numeric_prefix(child.name) == part)
+        ]
+        if any(path.is_file() for path in candidates):
+            return True
+    return bool(candidates)
 
 
 def _validate_section_claims(config: Config, layout: Layout) -> None:
@@ -196,12 +300,12 @@ def remove(layout: Layout, *, report: Callable[[str], None]) -> None:
     config_path = layout.config_path
     if config_path.exists():
         config_path.unlink()
-        report(f"Removed {config_path.relative_to(layout.package_root)}")
+        report(f"Removed {os.path.relpath(config_path, layout.package_root)}")
 
     for build_dir in builds:
         if build_dir.exists():
             shutil.rmtree(build_dir)
-            report(f"Removed {build_dir.relative_to(layout.package_root)}/ directory")
+            report(f"Removed {os.path.relpath(build_dir, layout.package_root)}/ directory")
     if layout.source_dir != layout.package_root:
         if layout.site_dir.exists():
             shutil.rmtree(layout.site_dir)

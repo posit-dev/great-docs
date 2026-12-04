@@ -20,6 +20,7 @@ from great_docs._build import content
 from great_docs._build.ownership import QUARTO_YML_HEADER
 from great_docs._build.steps import Outcome, Skipped
 from great_docs._contribution import Contribution, NavbarLink
+from great_docs._website import website_overlay
 from great_docs._website.quarto_yml import apply as apply_contribution
 from great_docs._website.quarto_yml import edit as edit_quarto_yml
 from great_docs._website.quarto_yml import read as read_quarto_yml
@@ -285,6 +286,117 @@ def test_a_user_guide_homepage_writes_the_project_pages_but_not_the_readme(tmp_p
 
     assert (docs.layout.build_dir / "license.qmd").is_file()
     assert not (docs.layout.build_dir / "index.qmd").exists()
+
+
+@pytest.mark.parametrize(
+    ("setting", "stem"),
+    [
+        ("show_code_of_conduct", "code-of-conduct"),
+        ("show_contributing", "contributing"),
+        ("show_roadmap", "roadmap"),
+        ("show_licence", "license"),
+        ("show_citation", "citation"),
+    ],
+)
+def test_each_project_page_can_be_disabled(tmp_path: Path, setting: str, stem: str) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "docs/great-docs.yml": f"{setting}: false\n",
+            "docs/conduct.qmd": "# Our Conduct\n",
+            "CODE_OF_CONDUCT.md": "# Code of Conduct\n",
+            "CONTRIBUTING.md": "# Contributing\n",
+            "ROADMAP.md": "# Roadmap\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    config = docs._config
+    layout = docs.layout
+    run = make_run(docs)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.site_root_pages(run, config, layout, page_authors=run.page_authors)
+
+    assert (layout.build_dir / "conduct.qmd").is_file()
+    home = (layout.build_dir / "index.qmd").read_text()
+    for page in ("code-of-conduct", "contributing", "roadmap", "license", "citation"):
+        assert (layout.build_dir / f"{page}.qmd").exists() == (page != stem)
+        assert (f"{page}.qmd" in home) == (page != stem)
+
+
+def test_community_links_follow_published_pages(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "docs/great-docs.yml": "show_roadmap: false\n",
+            "docs/code-of-conduct.md": "# Authored conduct\n\n## Be kind\n",
+            ".github/CONTRIBUTING.md": (
+                "# Contributing\n\n[Conduct](../CODE_OF_CONDUCT.md?view=full#be-kind)\n"
+                "[Licence][licence]\n\n[licence]: ../LICENSE\n\n"
+                '<a href="../CITATION.cff#citation">Citation</a>\n\n'
+                "[Roadmap](../ROADMAP.md)\n"
+                "[Other project](https://example.org/CODE_OF_CONDUCT.md)\n"
+                "`[Example](../CODE_OF_CONDUCT.md)`\n"
+            ),
+            "CODE_OF_CONDUCT.md": "# Project conduct\n",
+            "ROADMAP.md": "# Roadmap\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    config = docs._config
+    layout = docs.layout
+    run = make_run(docs)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.site_root_pages(run, config, layout, page_authors=run.page_authors)
+
+    contribution = (layout.build_dir / "contributing.qmd").read_text()
+    assert "[Conduct](code-of-conduct.html?view=full#be-kind)" in contribution
+    assert "[licence]: license.qmd" in contribution
+    assert '<a href="citation.qmd#citation">Citation</a>' in contribution
+    assert "[Roadmap](../ROADMAP.md)" in contribution
+    assert "[Other project](https://example.org/CODE_OF_CONDUCT.md)" in contribution
+    assert "`[Example](../CODE_OF_CONDUCT.md)`" in contribution
+    assert not (layout.build_dir / "code-of-conduct.qmd").exists()
+    assert "Authored conduct" in (layout.build_dir / "code-of-conduct.md").read_text()
+    assert "(code-of-conduct.md)" in (layout.build_dir / "index.qmd").read_text()
+
+
+@pytest.mark.parametrize("source", ["index.qmd", "README.md", "user_guide/01-intro.qmd"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_homepage_metadata_is_independent_of_community_pages(
+    tmp_path: Path, source: str, enabled: bool
+) -> None:
+    mode = "user_guide" if source.startswith("user_guide/") else "index"
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "great-docs.yml": (
+                f"homepage: {mode}\nshow_homepage_metadata: {str(enabled).lower()}\n"
+            ),
+            source: "# Introduction\n\nWelcome to the project.\n",
+            "CONTRIBUTING.md": "# Contributing\n\nSend a pull request.\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    guide = discover_user_guide(docs)
+    layout = docs.layout
+    config = docs._config
+    run = make_run(docs, user_guide=guide)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    if mode == "user_guide":
+        content.user_guide(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+
+    home = (layout.build_dir / "index.qmd").read_text()
+    assert "Welcome to the project." in home
+    assert (".gd-homepage-sidebar" in home) is enabled
+    for filename in ("contributing.qmd", "license.qmd", "citation.qmd"):
+        assert (layout.build_dir / filename).is_file()
+        assert (filename in home) is enabled
 
 
 def test_the_user_guide_step_publishes_pages_with_a_sidebar_and_navbar_link(tmp_path: Path):
@@ -1477,6 +1589,84 @@ def test_process_sections_replaces_a_sidebar_with_the_same_id(tmp_path: Path):
     assert [entry["title"] for entry in sidebar] == ["Other", "Recipes"]
 
 
+@pytest.mark.parametrize("api_enabled", [True, False])
+def test_reference_section_sidebar_keeps_api_overlay_entries(
+    tmp_path: Path, api_enabled: bool
+) -> None:
+    write_config(
+        tmp_path,
+        {
+            "module": "sidebar_demo",
+            "reference": {
+                "output": "api",
+                "sections": [{"title": "Functions", "contents": ["run"]}] if api_enabled else [],
+            },
+            "sections": [
+                {"title": "Manual Reference", "dir": "reference"},
+                {"title": "Another Section", "dir": "reference-section"},
+            ],
+            "quarto": {
+                "website": {
+                    "sidebar": [
+                        {
+                            "id": "reference",
+                            "title": "Custom reference navigation",
+                            "contents": ["{{ contents }}"],
+                        },
+                        {
+                            "id": "reference-section-2",
+                            "title": "Authored sidebar",
+                            "contents": [{"text": "Home", "href": "index.qmd"}],
+                        },
+                    ]
+                },
+            },
+        },
+    )
+    _write_files(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "sidebar_demo"\nversion = "1.0.0"\n',
+            "sidebar_demo/__init__.py": 'def run():\n    """Run the example."""\n'
+            if api_enabled
+            else "",
+            "reference/formats.qmd": "# Formats\n",
+            "reference/workflow.qmd": "# Workflow\n",
+            "reference-section/part-one.qmd": "# Part one\n",
+            "reference-section/part-two.qmd": "# Part two\n",
+        },
+    )
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    assert (run.api_spec is not None) == api_enabled
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    update_quarto_config(docs, run)
+    sidebars = {
+        sidebar["id"]: sidebar
+        for sidebar in read_quarto_yml(docs.layout.build_dir)["website"]["sidebar"]
+    }
+
+    manual_pages = ["reference/formats.qmd", "reference/workflow.qmd"]
+    assert sidebars["reference-section-2"]["contents"] == [{"text": "Home", "href": "index.qmd"}]
+    custom_sidebar = sidebars["reference"]
+    assert custom_sidebar["title"] == "Custom reference navigation"
+    assert [page["href"] for page in sidebars["reference-section"]["contents"]] == [
+        "reference-section/part-one.qmd",
+        "reference-section/part-two.qmd",
+    ]
+    if api_enabled:
+        assert [
+            page["href"] for page in sidebars["reference-section-3"]["contents"]
+        ] == manual_pages
+        assert custom_sidebar["contents"][0]["href"] == "api/index.qmd"
+        assert custom_sidebar["contents"][1]["contents"][0]["href"] == "api/run.qmd"
+    else:
+        assert "reference-section-3" not in sidebars
+        assert [page["href"] for page in custom_sidebar["contents"]] == manual_pages
+
+
 def test_process_sections_finds_the_user_guide_once(tmp_path: Path, capsys):
     """
     Report a missing user guide once across multiple sections and links
@@ -1781,6 +1971,24 @@ def test_process_custom_pages_passthrough_and_raw():
         # A recursive `**` overrides the `!` exclusions; use Quarto's default input globs.
         assert "**" not in render
         assert "*.qmd" in render
+
+
+def test_a_raw_custom_page_registers_its_site_root_stylesheet(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "",
+            "custom/widget.html": '---\nlayout: raw\n---\n<link rel="stylesheet" href="/widget.css">\n',
+            "widget.css": "body { color: navy; }\n",
+        },
+    )
+
+    assert custom_pages_step(docs, discover_user_guide(docs)) == "1 custom page(s)"
+
+    build = docs.layout.build_dir
+    assert 'href="../widget.css"' in (build / "custom/widget.html").read_text()
+    assert (build / "widget.css").read_bytes() == (tmp_path / "widget.css").read_bytes()
+    assert "/widget.css" in read_quarto_yml(build)["project"]["resources"]
 
 
 @pytest.mark.parametrize(
@@ -2370,6 +2578,101 @@ def test_notebooks_publish_with_saved_outputs_and_navigation(tmp_path: Path) -> 
     assert 'href="nested/demo.ipynb"' in index
     assert "Notebook heading" in index
     assert {"text": "Root notebook", "href": "root.ipynb"} in website["navbar"]["left"]
+
+
+def test_configured_guide_and_section_outputs_keep_numbered_urls(tmp_path: Path) -> None:
+    notebook = _notebook("# Notebook\n[Guide](../../user_guide/01-intro.qmd)\n")
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": """user_guide:
+  dir: user_guide
+  output: Manual/Quick Start
+  sections:
+    - section: Introduction
+      contents: [01-intro.qmd]
+sections:
+  - title: Examples
+    dir: examples
+    output: Example Pages
+    keep_numeric_prefixes: true
+    index: true
+site_root:
+  files: [examples/01-nested/download.csv]
+quarto:
+  website:
+    sidebar:
+      - id: examples
+        title: Example archive
+        contents: ["{{ contents }}"]
+""",
+            "user_guide/01-intro.qmd": "[Example](../examples/01-nested/007-demo.ipynb)\n",
+            "examples/01-nested/007-demo.ipynb": json.dumps(notebook),
+            "examples/01-nested/download.csv": "value\n17\n",
+            "examples/01-nested/_metadata.yml": "freeze: auto",
+        },
+    )
+    run = make_run(docs, user_guide=discover_user_guide(docs))
+    config = docs._config
+    layout = docs.layout
+    content.user_guide(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.sections(run, config, layout, page_authors=run.page_authors)
+    content.site_root_files(run, config, layout)
+    apply_contributions(docs, run)
+
+    build = layout.build_dir
+    guide = "Manual/Quick Start/01-intro.qmd"
+    section = "Example Pages/01-nested"
+    assert (
+        "[Example](../../Example%20Pages/01-nested/007-demo.ipynb)" in (build / guide).read_text()
+    )
+    published = json.loads((build / section / "007-demo.ipynb").read_text())
+    assert (
+        published["cells"][0]["source"][1] == "[Guide](../../Manual/Quick%20Start/01-intro.qmd)\n"
+    )
+    assert published["cells"][1] == notebook["cells"][1]
+    assert (build / section / "_metadata.yml").read_text() == "freeze: auto"
+    assert (build / section / "download.csv").read_text() == "value\n17\n"
+
+    quarto = read_quarto_yml(build)
+    website_overlay.apply(
+        quarto, config, layout, content.page_map(config, layout, run.user_guide), report=pytest.fail
+    )
+    website = quarto["website"]
+    guide_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "user-guide")
+    assert guide_sidebar["contents"][0]["contents"][0]["href"] == guide
+    section_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "examples")
+    assert section_sidebar["title"] == "Example archive"
+    assert section_sidebar["contents"][1]["contents"][0]["href"] == f"{section}/007-demo.ipynb"
+    assert {"text": "User Guide", "href": guide} in website["navbar"]["left"]
+    assert {"text": "Examples", "href": "Example Pages/index.qmd"} in website["navbar"]["left"]
+    assert 'href="01-nested/007-demo.ipynb"' in (build / "Example Pages/index.qmd").read_text()
+    assert f"/{section}/download.csv" in run.quarto_config["project"]["resources"]
+
+
+def test_markdown_page_directories_copy_linked_assets_and_leave_unlisted_files(
+    tmp_path: Path,
+) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": "sections:\n  - title: Examples\n    dir: examples\n",
+            "examples/01-chapter/01-page.md": "# Page\n\n[Download](values.csv)",
+            "examples/01-chapter/values.csv": "value\n17\n",
+            "examples/01-chapter/unlisted.txt": "A private note",
+            "examples/01-chapter/images/plot.png": "An image",
+        },
+    )
+    run = make_run(docs)
+    content.sections(run, docs._config, docs.layout, page_authors=run.page_authors)
+    apply_contributions(docs, run)
+
+    section = docs.layout.build_dir / "examples"
+    assert not (section / "01-chapter").exists()
+    assert not (section / "chapter/unlisted.txt").exists()
+    assert (section / "chapter/page.md").is_file()
+    assert (section / "chapter/images/plot.png").is_file()
+    assert (section / "chapter/values.csv").read_text() == "value\n17\n"
 
 
 def test_notebook_homepage_renders_at_the_root_without_blending_the_guide(tmp_path: Path) -> None:

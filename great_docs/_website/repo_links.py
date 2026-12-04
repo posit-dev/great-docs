@@ -18,6 +18,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .._build.ownership import RENDER_SCRIPTS_DIR
 from .._yaml import YamlValue
 
 if TYPE_CHECKING:
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 __all__ = ["MANIFEST", "SCRIPT", "prepare"]
 
 SCRIPT = "repo-links.py"
-"""The post-render script, copied from the package assets into `scripts/`"""
+"""The post-render script that corrects links to authored pages"""
 
 MANIFEST = "_gd_page_sources.json"
 """The authored source of each page, written to the build directory for the script"""
@@ -78,7 +79,7 @@ def prepare(
     }
 
     project: dict[str, Any] = quarto_config.setdefault("project", {})
-    entry = f"scripts/{SCRIPT}"
+    entry = f"{RENDER_SCRIPTS_DIR}/{SCRIPT}"
     post_render: YamlValue = project.get("post-render")
     if post_render is None:
         project["post-render"] = entry
@@ -87,8 +88,9 @@ def prepare(
         if entry not in scripts:
             project["post-render"] = [*scripts, entry]
 
-    (build_dir / "scripts").mkdir(exist_ok=True)
-    _ = shutil.copy2(Path(__file__).parents[1] / "assets" / SCRIPT, build_dir / "scripts" / SCRIPT)
+    scripts_dir = build_dir / RENDER_SCRIPTS_DIR
+    scripts_dir.mkdir(exist_ok=True)
+    _ = shutil.copy2(Path(__file__).parents[1] / "assets" / SCRIPT, scripts_dir / SCRIPT)
     _ = (build_dir / MANIFEST).write_text(
         json.dumps(dict(sorted(sources.items())), indent=2) + "\n", encoding="utf-8"
     )

@@ -18,7 +18,9 @@ from great_docs._apiref.introspect import get_object
 from great_docs._apiref.resolve import _join_path
 from great_docs._build import reference
 from great_docs._build.log import BuildLog
+from great_docs._build.steps import Skipped
 from great_docs._reference.discovery import categorise_references
+from great_docs._reference.exports import Exports
 from tests.support import StubRemote, make_run, prepare_build_directory, write_config
 
 
@@ -39,13 +41,100 @@ def package_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Pa
     nested.mkdir()
     (nested / "__init__.py").write_text("")
     (nested / "tools.py").write_text(function)
-    (package / "broken.py").write_text("import lookup_dependency_missing\n")
+    (package / "broken.py").write_text("import lookup_dependency_missing\n" + function)
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "lookup-pkg"\nversion = "1.0.0"\n')
     monkeypatch.syspath_prepend(str(tmp_path))
     yield tmp_path
     for name in list(sys.modules):
         if name == "lookup_pkg" or name.startswith("lookup_pkg."):
             sys.modules.pop(name, None)
+
+
+@pytest.fixture
+def shadowed_package(package_root: Path) -> Path:
+    package = package_root / "lookup_pkg"
+    (package / "__init__.py").write_text(
+        "from .exported import exported\nfrom .support import example\n"
+    )
+    (package / "exported").mkdir()
+    (package / "exported" / "__init__.py").write_text(
+        "from .implementation import exported\n"
+        "from ..support import example\n"
+        "from ..support import example as module_only\n"
+    )
+    (package / "exported" / "implementation.py").write_text(
+        'def exported(value):\n    """Static export documentation"""\n    return value\n'
+        'exported.__doc__ = "Runtime " + "export documentation"\n'
+        'def attached():\n    """Callable attribute documentation"""\n'
+        "exported.example = attached\n"
+    )
+    (package / "support.py").write_text('__all__ = ["example"]\ndef example(): pass\n')
+    return package_root
+
+
+def test_discovery_keeps_a_function_that_shadows_its_submodule(shadowed_package: Path) -> None:
+    write_config(shadowed_package, {"module": "lookup_pkg"})
+    exports = Exports.make(GreatDocs(project_path=str(shadowed_package)).layout)
+
+    names = exports.names("lookup_pkg")
+    assert names is not None
+    assert "exported" in names
+    categories = exports.categorise("lookup_pkg", names)
+    assert "exported" in categories["functions"]
+    assert "exported.exported" not in categories["functions"]
+    bare = [{"title": "API", "contents": ["exported"]}]
+    assert categorise_references(exports.package("lookup_pkg"), bare)["functions"] == ["exported"]
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_lookup_preserves_both_paths_to_a_shadowing_function(
+    shadowed_package: Path, dynamic: bool
+) -> None:
+    for path in ["lookup_pkg:exported", "lookup_pkg:exported.exported"]:
+        export = get_object(path, dynamic=dynamic)
+        assert export.kind is griffe.Kind.FUNCTION
+        assert export.docstring is not None
+        expected = "Runtime export documentation" if dynamic else "Static export documentation"
+        assert export.docstring.value == expected
+
+    module = get_object("lookup_pkg.exported", dynamic=dynamic)
+    assert module.kind is griffe.Kind.MODULE
+
+
+def test_dynamic_lookup_keeps_the_module_parent_for_a_nested_alias(shadowed_package: Path) -> None:
+    obj = get_object("lookup_pkg:exported.module_only", dynamic=True)
+    assert obj.path == "lookup_pkg.exported.module_only"
+
+
+def test_dynamic_lookup_prefers_an_existing_callable_attribute(shadowed_package: Path) -> None:
+    obj = get_object("lookup_pkg:exported.example", dynamic=True)
+    assert obj.kind is griffe.Kind.FUNCTION
+    assert obj.docstring is not None
+    assert obj.docstring.value == "Callable attribute documentation"
+
+
+def test_init_keeps_a_function_reexported_via_a_wildcard(shadowed_package: Path) -> None:
+    package = shadowed_package / "lookup_pkg"
+    (package / "__init__.py").write_text(
+        "from .charts import chart\nfrom .support import example\n"
+    )
+    (package / "charts").mkdir()
+    (package / "charts" / "__init__.py").write_text("from .chart import *\n")
+    (package / "charts" / "chart.py").write_text("def chart(): pass\n")
+    config = {
+        "module": "lookup_pkg",
+        "reference": [{"title": "API", "contents": ["chart"]}],
+    }
+    write_config(shadowed_package, config)
+    exports = Exports.make(GreatDocs(project_path=str(shadowed_package)).layout)
+
+    names = exports.names("lookup_pkg")
+    assert names is not None
+    assert "chart" in names
+    assert "chart" in exports.categorise("lookup_pkg", names)["functions"]
+    sections = exports.sections("lookup_pkg")
+    assert sections is not None
+    assert sections[0]["contents"] == ["chart"]
 
 
 @pytest.mark.parametrize("name", ["bounds.censor", "nested.tools.censor"])
@@ -64,6 +153,18 @@ def test_dynamic_lookup_imports_only_the_requested_submodules(
     assert "lookup_pkg.broken" not in sys.modules
 
 
+def test_dynamic_lookup_recovers_a_module_below_a_rebound_package(package_root: Path) -> None:
+    package = package_root / "lookup_pkg"
+    (package / "nested" / "implementation.py").write_text("sentinel = True\n")
+    (package / "__init__.py").write_text("from .nested import implementation as nested\n")
+
+    obj = get_object("lookup_pkg:nested.tools.censor", dynamic=True)
+
+    assert obj.path == "lookup_pkg.nested.tools.censor"
+    assert obj.docstring is not None
+    assert obj.docstring.value == "Runtime censor documentation"
+
+
 def test_submodule_import_preserves_missing_dependency_errors(package_root: Path) -> None:
     """
     Report an import failure inside the requested submodule
@@ -71,6 +172,16 @@ def test_submodule_import_preserves_missing_dependency_errors(package_root: Path
     with pytest.raises(ModuleNotFoundError) as error:
         get_object("lookup_pkg:broken.censor", dynamic=True)
     assert error.value.name == "lookup_dependency_missing"
+
+
+@pytest.mark.parametrize("error_type", [KeyboardInterrupt, SystemExit])
+def test_submodule_import_propagates_process_control(
+    package_root: Path, error_type: type[BaseException]
+) -> None:
+    (package_root / "lookup_pkg" / "broken.py").write_text(f"raise {error_type.__name__}\n")
+
+    with pytest.raises(error_type):
+        get_object("lookup_pkg:broken.censor", dynamic=True)
 
 
 @pytest.mark.parametrize("name", ["absent.censor", "bounds.absent"])
@@ -154,3 +265,70 @@ def test_dynamic_reference_build_uses_runtime_submodule_docs(
     assert "whole API reference" not in stream.getvalue()
     page = docs.layout.build_dir / "reference" / f"{name}.qmd"
     assert "Runtime censor documentation" in page.read_text(encoding="utf-8")
+
+
+def test_reference_with_an_unimportable_submodule_keeps_other_entries_dynamic(
+    package_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(
+        package_root,
+        {
+            "module": "lookup_pkg",
+            "dynamic": True,
+            "reference": [{"title": "API", "contents": ["broken.censor", "bounds.censor"]}],
+        },
+    )
+    docs = GreatDocs(project_path=str(package_root))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(package_root)
+    run = make_run(docs)
+    try:
+        prepare_build_directory(docs, run)
+        monkeypatch.chdir(docs.layout.build_dir)
+        stream = io.StringIO()
+        outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=stream))
+        assert outcome == "API reference generated"
+        assert ref is not None
+        [fallback] = ref.static_fallbacks
+        assert fallback.path == "lookup_pkg:broken.censor"
+        assert "lookup_dependency_missing" in fallback.reason
+        assert "lookup_pkg:broken.censor" in stream.getvalue()
+        pages = docs.layout.build_dir / "reference"
+        assert "Static censor documentation" in (pages / "broken.censor.qmd").read_text()
+        assert "Runtime censor documentation" in (pages / "bounds.censor.qmd").read_text()
+    finally:
+        run.close()
+
+
+def test_build_prepares_reference_when_importing_the_root_raises(
+    package_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (package_root / "lookup_pkg" / "__init__.py").write_text(
+        'raise Exception("unsupported platform")\n'
+    )
+    write_config(
+        package_root,
+        {
+            "module": "lookup_pkg",
+            "dynamic": True,
+            "reference": [{"title": "API", "contents": ["bounds.censor"]}],
+        },
+    )
+    docs = GreatDocs(project_path=str(package_root))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(package_root)
+    run = make_run(docs)
+    try:
+        prepare_build_directory(docs, run)
+        monkeypatch.chdir(docs.layout.build_dir)
+        stream = io.StringIO()
+        outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=stream))
+        assert outcome == "API reference generated"
+        assert ref is not None
+        assert (
+            "Could not import 'lookup_pkg' (Exception: unsupported platform)" in stream.getvalue()
+        )
+        page = docs.layout.build_dir / "reference" / "bounds.censor.qmd"
+        assert "Static censor documentation" in page.read_text()
+    finally:
+        run.close()

@@ -117,6 +117,43 @@ def _is_prepared(obj: gf.Object | gf.Alias, loader: gf.GriffeLoader | None) -> b
     return is_prepared is not None and is_prepared(obj)
 
 
+class ModuleImportError(ImportError):
+    """An exception raised while importing a documented module"""
+
+
+def import_project_module(module_path: str) -> ModuleType:
+    """
+    Translate failures during module initialisation into import errors
+
+    Parameters
+    ----------
+    module_path
+        The module's dotted import path.
+
+    Returns
+    -------
+    :
+        The imported module.
+
+    Raises
+    ------
+    ImportError
+        If the module cannot be imported. Existing import errors keep their type and name.
+        Other exceptions from the import are reported as a chained import error.
+    """
+    try:
+        return importlib.import_module(module_path)
+    except ImportError:
+        raise
+    except BaseException as error:
+        if not isinstance(error, Exception):
+            raise
+        raise ModuleImportError(
+            f"Could not import '{module_path}' ({type(error).__name__}: {error})",
+            name=module_path,
+        ) from error
+
+
 # Docstring loading / parsing =================================================
 
 
@@ -178,23 +215,31 @@ def get_object(
 
 def _dynamic_path(path: str, loader: gf.GriffeLoader) -> str:
     """
-    Split a dotted path at the longest module that the loader has loaded
+    Find the module to import before resolving a reference name
 
     Parameters
     ----------
-    path :
-        A dotted path, or a `module:object` path, which is returned unchanged.
-    loader :
+    path
+        A dotted path or an explicit `module:object` path. A class scope can also
+        precede the separator, as in `package.models.Class:method`.
+    loader
         The loader whose modules mark where the module part ends.
 
     Returns
     -------
     :
-        The path in `module:object` form, the module path alone when the whole path
-        names a module, or the path unchanged when no loaded module begins it.
+        The path in `module:object` form, a module path, or the original path
+        when the loader has no matching module.
     """
-    if ":" in path:
-        return path
+    scope, separator, name = path.partition(":")
+    if separator:
+        try:
+            class_scope = loader.modules_collection[scope].is_class
+        except (KeyError, gf.AliasResolutionError, gf.CyclicAliasError):
+            return path
+        if not class_scope:
+            return path
+        path = f"{scope}.{name}"
     parts = path.split(".")
     for length in range(len(parts), 0, -1):
         module_path = ".".join(parts[:length])
@@ -227,6 +272,30 @@ def _split_path(path: str) -> tuple[str, str | None]:
     return module_path, object_path or None
 
 
+def shadowing_reexport(module: gf.Module) -> gf.Alias | None:
+    """
+    Recover a function re-exported under its own submodule's name
+
+    The static model keeps the submodule at that path. The parent still records
+    the import of the function, which can be documented as a separate binding.
+    """
+    parent = module.parent
+    if not isinstance(parent, gf.Module):
+        return None
+    imported = parent.imports.get(module.name, "")
+    if not imported.startswith(f"{module.path}."):
+        return None
+    name = imported.removeprefix(f"{module.path}.")
+    member = module.members.get(name)
+    if member is not None:
+        try:
+            if member.kind is gf.Kind.FUNCTION:
+                return gf.Alias(module.name, member, parent=parent)
+        except (gf.AliasResolutionError, gf.CyclicAliasError, KeyError):
+            return None
+    return None
+
+
 def _static_object(
     module_path: str,
     object_path: str | None,
@@ -253,7 +322,7 @@ def _static_object(
     :
         The node at the path. An imported name comes back as an alias, and a
         function or attribute reached through an aliased parent keeps that
-        parent.
+        parent. An object path can name a function that shadows its submodule.
 
     Raises
     ------
@@ -264,6 +333,10 @@ def _static_object(
     # griffe uses only periods for the path
     griffe_path = f"{module_path}.{object_path}" if object_path else module_path
     obj = loader.modules_collection[griffe_path]
+    if object_path is not None and isinstance(obj, gf.Module):
+        alias = shadowing_reexport(obj)
+        if alias is not None:
+            return alias
     parent = loader.modules_collection[griffe_path.rsplit(".", 1)[0]]
 
     if isinstance(parent, gf.Alias) and isinstance(obj, (gf.Function, gf.Attribute)):
@@ -410,7 +483,7 @@ def _locate_runtime_object(obj: gf.Object) -> object | None:
         The imported object, or `None` when the class chain or the attribute
         itself cannot be reached at runtime.
     """
-    mod = importlib.import_module(obj.module.canonical_path)
+    mod = import_project_module(obj.module.canonical_path)
 
     if not isinstance(obj.parent, gf.Class):
         return getattr(mod, obj.name)
@@ -648,7 +721,7 @@ def dynamic_alias(
         when it lives somewhere else.
     """
     module_path, object_path = _split_path(path)
-    module = importlib.import_module(module_path)
+    module = import_project_module(module_path)
 
     located = _locate_runtime_attr(module, module_path, object_path, path, loader)
     if isinstance(located, _DeclarationOnly):
@@ -679,8 +752,9 @@ def _locate_runtime_attr(
     """
     Resolve a runtime attribute, importing requested submodules as needed
 
-    Import a missing submodule only when its parent is a package. Other missing
-    attributes retain the static declaration fallback.
+    Import a missing submodule if its parent is a package. If a module in the path
+    was rebound, retry with the requested module from the static model. Other missing
+    attributes fall back to static declarations.
 
     Parameters
     ----------
@@ -733,13 +807,29 @@ def _locate_runtime_attr(
             if isinstance(value, ModuleType) and hasattr(value, "__path__"):
                 import_path = f"{value.__name__}.{name}"
                 try:
-                    value = importlib.import_module(import_path)
+                    value = import_project_module(import_path)
                 except ModuleNotFoundError as error:
                     # A missing dependency inside an existing submodule is an import failure.
                     if error.name != import_path:
                         raise
                 else:
                     continue
+            if loader is not None and (isinstance(value, ModuleType) or callable(value)):
+                replacement_path = _dynamic_path(path.replace(":", "."), loader)
+                modelled_module, remaining = _split_path(replacement_path)
+                if isinstance(value, ModuleType):
+                    retry = modelled_module not in (module_path, value.__name__)
+                else:
+                    # Only retry below the module whose binding the callable displaced.
+                    binding_path = f"{module_path}.{'.'.join(names[:index])}"
+                    retry = modelled_module == binding_path or modelled_module.startswith(
+                        f"{binding_path}."
+                    )
+                if retry:
+                    replacement = import_project_module(modelled_module)
+                    return _locate_runtime_attr(
+                        replacement, modelled_module, remaining, replacement_path, loader
+                    )
             return _locate_declaration(canonical_path or path, name, path, loader)
 
     home = _canonical_path(value, "")

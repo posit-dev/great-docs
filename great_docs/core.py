@@ -88,8 +88,9 @@ class GreatDocs:
         create
             Permit a missing configuration for initialisation without creating files.
         """
+        self._project_path = Path(project_path or os.getcwd()).resolve()
         self.layout = Layout.make(
-            Path(project_path or os.getcwd()),
+            self._project_path,
             Path(config_path) if config_path else None,
             create=create,
         )
@@ -142,7 +143,7 @@ class GreatDocs:
         """
         print("Initializing great-docs...")
 
-        self.layout = Layout.make(self.layout.package_root, self._selected_config_path, create=True)
+        self.layout = Layout.make(self._project_path, self._selected_config_path, create=True)
 
         project = Project.make(self._config, self.layout)
         write_initial_config(
@@ -221,6 +222,7 @@ class GreatDocs:
         jobs: int | str | None = None,
         *,
         watch_port: int | None = None,
+        no_execute: bool = False,
     ) -> None:
         """
         Build the documentation site
@@ -257,6 +259,8 @@ class GreatDocs:
         watch_port
             A fixed localhost port from 1 to 65535 for watch mode. If omitted, Quarto
             chooses an available port.
+        no_execute
+            Whether to render documentation pages without executing their code cells.
 
         Raises
         ------
@@ -313,6 +317,7 @@ class GreatDocs:
             latest_only=latest_only,
             jobs=jobs,
             watch_port=watch_port,
+            no_execute=no_execute,
         )
 
     def preview(self, port: int = 3000, *, open_path: str = "", open_browser: bool = True) -> None:
