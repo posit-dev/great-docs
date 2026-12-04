@@ -16,7 +16,7 @@ from great_docs._website.homepage.readme import Badge
 from great_docs._website.page_dates import site_authors
 from great_docs._website.project_pages import citation
 from great_docs._yaml import split_front_matter
-from tests.support import homepage_hero, homepage_margin, write_config
+from tests.support import homepage_hero, homepage_margin, write_config, write_homepage
 
 
 @pytest.mark.parametrize(
@@ -417,6 +417,80 @@ def test_bump_heading_levels_outside_code():
     )
 
 
+_LINKS_BLOCK = (
+    '<p align="center">\n'
+    '  <a href="https://example.com/a">A</a>\n'
+    "  -\n"
+    '  <a href="https://example.com/b">B</a>\n'
+    "</p>"
+)
+
+
+def test_fence_html_blocks_fences_each_block_to_its_blank_line():
+    markdown = (
+        f"Intro\n\n{_LINKS_BLOCK}\n\n"
+        "<details>\n<summary>More</summary>\n\nSome **Markdown**.\n\n</details>\n"
+    )
+
+    assert readme.fence_html_blocks(markdown) == (
+        f"Intro\n\n```{{=html}}\n{_LINKS_BLOCK}\n```\n\n"
+        "```{=html}\n<details>\n<summary>More</summary>\n```\n\nSome **Markdown**.\n\n"
+        "```{=html}\n</details>\n```\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "Text\n<div>under a paragraph</div>\n",
+        "- item\n\n  <div>in a list</div>\n",
+        "> <div>in a quote</div>\n",
+        '```html\n\n<div align="center">\n```\n',
+        '<img src="logo.png">\n\n<a href="https://example.com">link</a>\n',
+        "<!-- comment -->\n\n<divider>not a block tag</divider>\n",
+        '<div align="center">\n\n# Title\n\n</div>\n',
+        '<div align="center">\n<img src="logo.png">\n\n## Title\n</div>\n',
+    ],
+)
+def test_fence_html_blocks_leaves_other_html(markdown: str):
+    assert readme.fence_html_blocks(markdown) == markdown
+
+
+def test_fence_html_blocks_outlasts_backticks_in_the_block():
+    markdown = "<div>\n```\ncode\n```\n</div>"
+
+    assert readme.fence_html_blocks(markdown) == f"````{{=html}}\n{markdown}\n````"
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_fenced_html_block_renders_as_github_shows_it():
+    # Read as Markdown, the indented `-` line under a link makes Pandoc write a table
+    result = subprocess.run(
+        ["pandoc", "-f", "markdown", "-t", "html"],
+        input=readme.fence_html_blocks(f"## Links\n\n{_LINKS_BLOCK}\n"),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert f"{_LINKS_BLOCK}\n" in result.stdout
+    assert "<table" not in result.stdout
+
+
+@pytest.mark.parametrize(("name", "fenced"), [("README.md", True), ("index.md", False)])
+def test_homepage_fences_html_blocks_of_a_readme_only(tmp_path: Path, name: str, fenced: bool):
+    _ = (tmp_path / "pyproject.toml").write_text('[project]\nname = "pkg"\n', encoding="utf-8")
+    _ = (tmp_path / name).write_text(f"# Pkg\n\n{_LINKS_BLOCK}\n", encoding="utf-8")
+    docs = GreatDocs(project_path=tmp_path)
+    docs.layout.build_dir.mkdir()
+
+    write_homepage(docs)
+
+    index_qmd = (docs.layout.build_dir / "index.qmd").read_text(encoding="utf-8")
+    assert _LINKS_BLOCK in index_qmd
+    assert (f"```{{=html}}\n{_LINKS_BLOCK}\n```" in index_qmd) == fenced
+
+
 @pytest.mark.parametrize(
     ("markdown", "expected"),
     [
@@ -485,6 +559,32 @@ def test_sidebar_shows_markup_characters_as_written(tmp_path: Path):
     assert texts <= set(markup.texts)
     assert {"href": author["homepage"], "title": "Website"} in markup.attrs
     assert {"href": funding["ror"], "title": "Research Organization Registry"} in markup.attrs
+
+
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+def test_sidebar_meta_keeps_its_code_and_leaves_extras_unlinked(tmp_path: Path):
+    _ = (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "pkg"\nrequires-python = ">=3.11"\n'
+        "[project.optional-dependencies]\nstyle = []\nall = []\n",
+        encoding="utf-8",
+    )
+    _ = write_config(tmp_path, {})
+    docs = GreatDocs(project_path=tmp_path)
+    docs.layout.build_dir.mkdir()
+    sidebar = homepage_margin(docs)
+
+    result = subprocess.run(
+        ["pandoc", "-f", "markdown", "-t", "html"],
+        input=sidebar,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert "<code>&gt;=3.11</code>" in result.stdout
+    assert '<code class="gd-no-link">style</code>' in result.stdout
+    assert '<code class="gd-no-link">all</code>' in result.stdout
+    assert "`" not in result.stdout
 
 
 def test_blended_homepage_keeps_front_matter_whose_title_contains_three_dashes(tmp_path: Path):
