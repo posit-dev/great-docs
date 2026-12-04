@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING
 
 from great_docs.pandoc.blocks import Blocks, Div
 from great_docs.pandoc.components import Attr
-from great_docs.pandoc.inlines import Code
 
+from .._format import code_html
 from ._context import _RenderingPurpose
 from .objects import ObjectRenderer
 
@@ -62,7 +62,7 @@ class AttributeRenderer(ObjectRenderer):
 
         term = self.render_variable_definition(name, annotation, default)
         return Div(
-            Code(str(term)).html,
+            code_html(str(term)),
             Attr(classes=["doc-signature", f"doc-{self.kind_slug}"]),
         )
 
