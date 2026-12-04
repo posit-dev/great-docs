@@ -82,6 +82,12 @@ Term `<code>`{=html}[FAILURE]{.name}[=]{.op}[\"failure\"]{.value}`</code>`{=html
 
 See [page a](../reference/a.qmd) and [section b](../reference/b.html#part).
 
+```{=html}
+<div><iframe src=iframe-map.html></iframe></div>
+```
+
+Watch `<IFRAME title='Demo &amp; notes' SRC='http://127.0.0.1:0/iframe-video?a=1&amp;b=2'></IFRAME>`{=html} here.
+
 “Curly” and ‘single’ quotes, an en – dash and an em — dash.
 """
 
@@ -125,7 +131,11 @@ def _render_site(root: Path, *, with_filter: bool) -> Path:
         page = root / name
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(text, encoding="utf-8")
-    subprocess.run(["quarto", "render"], cwd=root, check=True, capture_output=True)
+    render = subprocess.run(
+        ["quarto", "render"], cwd=root, check=True, capture_output=True, text=True
+    )
+    assert "Could not fetch resource iframe-map.html" not in render.stderr
+    assert "Could not fetch resource http://127.0.0.1:0/iframe-video" not in render.stderr
     return root / "_site"
 
 
@@ -245,6 +255,11 @@ def test_empty_cell_output_becomes_a_placeholder(guide: str):
 def test_page_links_point_at_companions(guide: str):
     assert "[page a](../reference/a.md)" in guide
     assert "[section b](../reference/b.md#part)" in guide
+
+
+def test_iframes_link_to_their_sources(guide: str) -> None:
+    assert "[Embedded content](iframe-map.html)" in guide
+    assert "Watch [Demo & notes](http://127.0.0.1:0/iframe-video?a=1&b=2) here." in guide
 
 
 def test_quotes_and_dashes_are_ascii(guide: str):
