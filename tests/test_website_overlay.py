@@ -204,7 +204,7 @@ class TestAssembly:
 
         center = quarto_config["website"]["page-footer"]["center"]
         assert center.startswith(
-            "Built by us.<br>Site created with <strong>Great&nbsp;Docs</strong>"
+            "Built by us. `<br>`{=html}Site created with `<strong>Great&nbsp;Docs</strong>`{=html}"
         )
         assert "Ann" not in center
 
