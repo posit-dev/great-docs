@@ -100,6 +100,9 @@ class Section:
     output: str
     """The destination relative to the build directory, in POSIX form"""
 
+    sidebar_id: str
+    """The navigation ID based on the source directory's default output"""
+
     show_sidebar: bool
     """Whether the section can generate a sidebar for multiple pages"""
 
@@ -249,6 +252,8 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
         # Tag and status scanning find pages at the same destination
         destination = section_destination(layout, options)
         assert destination is not None
+        default_destination = section_destination(layout, {"dir": directory})
+        assert default_destination is not None
         sections.append(
             Section(
                 title=title,
@@ -259,6 +264,7 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
                 files=tuple(files),
                 destination=destination,
                 output=destination.relative_to(layout.build_dir).as_posix(),
+                sidebar_id=default_destination.relative_to(layout.build_dir).as_posix(),
                 show_sidebar=show_sidebar,
                 index=bool(options.get("index", False)),
                 index_columns=options.get("index_columns", 2),
@@ -374,6 +380,7 @@ def publish(
                 section.output,
                 copied,
                 has_index=has_user_index or section.index,
+                sidebar_id=section.sidebar_id,
                 index_name=index.name,
                 dir_titles=section.dir_titles,
                 sidebar_groups=section.sidebar_groups,
@@ -936,10 +943,11 @@ def _card_text(entry: Page, title_style: str, desc_style: str) -> list[str]:
 
 def sidebar(
     title: str,
-    slug: str,
+    output: str,
     pages: Sequence[Page],
     *,
     has_index: bool,
+    sidebar_id: str | None = None,
     index_name: str = "index.qmd",
     dir_titles: dict[str, str] | None = None,
     sidebar_groups: list[dict[str, Any]] | None = None,
@@ -957,12 +965,14 @@ def sidebar(
     ----------
     title
         The section's title.
-    slug
+    output
         The section's directory relative to the build directory.
     pages
         The section's pages.
     has_index
         Whether the section has an index page.
+    sidebar_id
+        The ID users can refer to in navigation settings. Defaults to the section's output.
     index_name
         The file name of the section's index, when it has one.
     dir_titles
@@ -973,8 +983,7 @@ def sidebar(
     Returns
     -------
     :
-        The sidebar, with `slug` as its `id`, or `None` if the section has at most one
-        page, including its index.
+        The sidebar, or `None` if the section has at most one page, including its index.
     """
     by_filename = {page["filename"]: page for page in pages if page["filename"] != index_name}
     # Count pages, including the index: one top-level subdirectory can contain
@@ -987,10 +996,10 @@ def sidebar(
         label = title
         if index_name.endswith(notebooks.SUFFIX):
             label = next(page["title"] for page in pages if page["filename"] == index_name)
-        contents.append({"text": label, "href": f"{slug}/{index_name}"})
+        contents.append({"text": label, "href": f"{output}/{index_name}"})
 
     def link(page: Page) -> dict[str, Any]:
-        return {"text": page["title"], "href": f"{slug}/{page['filename']}"}
+        return {"text": page["title"], "href": f"{output}/{page['filename']}"}
 
     for group in _page_groups(pages, dir_titles=dir_titles, sidebar_groups=sidebar_groups):
         links = [link(page) for page in group.pages]
@@ -999,7 +1008,7 @@ def sidebar(
         else:
             contents.extend(links)
 
-    return {"id": slug, "title": title, "contents": contents}
+    return {"id": sidebar_id or output, "title": title, "contents": contents}
 
 
 def add_no_sidebar_class(

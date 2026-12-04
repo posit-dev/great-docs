@@ -20,6 +20,7 @@ from great_docs._build import content
 from great_docs._build.ownership import QUARTO_YML_HEADER
 from great_docs._build.steps import Outcome, Skipped
 from great_docs._contribution import Contribution, NavbarLink
+from great_docs._website import website_overlay
 from great_docs._website.quarto_yml import apply as apply_contribution
 from great_docs._website.quarto_yml import edit as edit_quarto_yml
 from great_docs._website.quarto_yml import read as read_quarto_yml
@@ -2487,6 +2488,12 @@ sections:
     index: true
 site_root:
   files: [examples/01-nested/download.csv]
+quarto:
+  website:
+    sidebar:
+      - id: examples
+        title: Example archive
+        contents: ["{{ contents }}"]
 """,
             "user_guide/01-intro.qmd": "[Example](../examples/01-nested/007-demo.ipynb)\n",
             "examples/01-nested/007-demo.ipynb": json.dumps(notebook),
@@ -2517,9 +2524,15 @@ site_root:
     assert (build / section / "download.csv").read_text() == "value\n17\n"
 
     quarto = read_quarto_yml(build)
+    website_overlay.apply(
+        quarto, config, layout, content.page_map(config, layout, run.user_guide), report=pytest.fail
+    )
     website = quarto["website"]
     guide_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "user-guide")
     assert guide_sidebar["contents"][0]["contents"][0]["href"] == guide
+    section_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "examples")
+    assert section_sidebar["title"] == "Example archive"
+    assert section_sidebar["contents"][1]["contents"][0]["href"] == f"{section}/007-demo.ipynb"
     assert {"text": "User Guide", "href": guide} in website["navbar"]["left"]
     assert {"text": "Examples", "href": "Example Pages/index.qmd"} in website["navbar"]["left"]
     assert 'href="01-nested/007-demo.ipynb"' in (build / "Example Pages/index.qmd").read_text()

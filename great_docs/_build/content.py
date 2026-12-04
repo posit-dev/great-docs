@@ -486,7 +486,7 @@ def sections(
     if not found:
         return "No sections to process"
 
-    section_ids = {section.output for section in found}
+    section_ids = {section.sidebar_id for section in found}
     generated_ids = {
         sidebar.id for contribution in run.contributions for sidebar in contribution.sidebars
     }
