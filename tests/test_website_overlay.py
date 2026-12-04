@@ -250,6 +250,86 @@ class TestAssembly:
         assert "navbar_order has no effect" in warnings[0]
         assert "Changelog (changelog.qmd) is not linked" in warnings[1]
 
+    @pytest.mark.parametrize(
+        ("navbar", "sidebar"),
+        [
+            ('["tutorials/02-example.qmd?view=brief#setup"]', "null"),
+            ('["/tutorials/example.html?view=brief#setup"]', "null"),
+            ("[]", '{id: manual, contents: ["tutorials/02-example.qmd#setup"]}'),
+        ],
+    )
+    def test_other_links_keep_a_section_reachable(
+        self, tmp_path: Path, navbar: str, sidebar: str
+    ) -> None:
+        """Resolve links to any page in a section while retaining unrelated warnings"""
+        tutorials = tmp_path / "tutorials"
+        tutorials.mkdir()
+        for name in ("01-start.qmd", "02-example.qmd"):
+            (tutorials / name).write_text("# Tutorials\n", encoding="utf-8")
+        recipes = tmp_path / "recipes"
+        recipes.mkdir()
+        (recipes / "index.qmd").write_text("# Recipes\n", encoding="utf-8")
+        contributions = (
+            Contribution(
+                navbar=(
+                    NavbarLink("Tutorials", "tutorials/start.qmd"),
+                    NavbarLink("Recipes", "recipes/index.qmd"),
+                    NavbarLink("Changelog", "changelog.qmd"),
+                ),
+                sidebars=(
+                    Sidebar("tutorials", None, ("tutorials/start.qmd", "tutorials/example.qmd")),
+                ),
+            ),
+        )
+        settings = (
+            "sections:\n"
+            "  - {title: Tutorials, dir: tutorials}\n"
+            "  - {title: Recipes, dir: recipes}\n"
+            "quarto:\n"
+            "  website:\n"
+            f"    navbar: {{left: {navbar}}}\n"
+            f"    sidebar: {sidebar}\n"
+        )
+
+        _, messages = _assemble(tmp_path, settings, contributions=contributions)
+
+        assert [
+            message.split(" is not linked", 1)[0]
+            for message in messages
+            if " is not linked" in message
+        ] == ["Warning: Recipes (recipes/index.qmd)", "Warning: Changelog (changelog.qmd)"]
+
+    def test_nested_sections_use_their_full_published_directory(self, tmp_path: Path) -> None:
+        """Keep a parent section warning when navigation reaches only a nested section"""
+        nested = tmp_path / "topics" / "models"
+        nested.mkdir(parents=True)
+        (nested / "02-examples.qmd").write_text("# Examples\n", encoding="utf-8")
+        settings = (
+            "sections:\n"
+            "  - {title: Topics, dir: topics}\n"
+            "  - {title: Models, dir: topics/models}\n"
+            "quarto:\n"
+            "  website:\n"
+            "    navbar: {left: ['topics/models/examples.html']}\n"
+            "    sidebar: null\n"
+        )
+        contributions = (
+            Contribution(
+                navbar=(
+                    NavbarLink("Topics", "topics/index.qmd"),
+                    NavbarLink("Models", "topics/models/index.qmd"),
+                ),
+            ),
+        )
+
+        _, messages = _assemble(tmp_path, settings, contributions=contributions)
+
+        assert [
+            message.split(" is not linked", 1)[0]
+            for message in messages
+            if " is not linked" in message
+        ] == ["Warning: Topics (topics/index.qmd)"]
+
 
 class TestSourceLinks:
     def test_links_to_sources_become_published_paths(self, tmp_path: Path):
