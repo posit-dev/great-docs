@@ -59,6 +59,7 @@ from .._subprocess import TEXT_MODE_KWARGS
 from .._website import quarto_yml
 from .._website.homepage.aliases import root_alias_sources
 from . import quarto
+from .ownership import RENDER_SCRIPTS_DIR
 
 JOBS_ENV = "GREAT_DOCS_RENDER_JOBS"
 """Environment variable giving the number of render processes (`auto` or a number)"""
@@ -101,7 +102,7 @@ _SKIP_COPY = {"_site", ".quarto", "_gd_sidebars"}
 
 # Pre-render scripts Great Docs adds that change neither the project's inputs nor
 # `_quarto.yml`
-_KNOWN_PRE_RENDER = {"scripts/restore-freeze.py"}
+_KNOWN_PRE_RENDER = {f"{RENDER_SCRIPTS_DIR}/restore-freeze.py"}
 
 # Keys of `_quarto.yml` that only Great Docs reads, before the render
 _NOT_FOR_QUARTO = ("api-reference",)

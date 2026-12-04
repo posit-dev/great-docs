@@ -437,8 +437,10 @@ Other files beside the configuration publish only when `site_root.files` lists t
 
 ```{.yaml filename="docs/great-docs.yml"}
 site_root:
-  files: [CNAME, api.json, "downloads/*.csv"]
+  files: [CNAME, api.json, "downloads/*.csv", "scripts/*.py"]
 ```
+
+For example, `docs/scripts/diff.py` publishes at `/scripts/diff.py`.
 
 List support files beside section pages when code in those pages opens them. For a section
 with `dir: examples`, list `examples/01-setup/settings.yml` to publish

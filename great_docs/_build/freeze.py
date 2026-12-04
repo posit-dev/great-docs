@@ -26,7 +26,7 @@ from .._subprocess import TEXT_MODE_KWARGS
 from .._website import page_metadata
 from .._yaml import split_front_matter
 from . import quarto
-from .ownership import recognised_build_dirs, validate_tree_symlinks
+from .ownership import RENDER_SCRIPTS_DIR, recognised_build_dirs, validate_tree_symlinks
 from .steps import count_listed, run_steps
 
 if TYPE_CHECKING:
@@ -120,7 +120,7 @@ def _missing_resources(
         relative = target.relative_to(project_dir)
         if authored_dir is not None and (authored_dir / relative).exists():
             continue
-        if relative.parts[0] in {"_freeze", "_site", ".quarto", "scripts"} or (
+        if relative.parts[0] in {"_freeze", "_site", ".quarto", RENDER_SCRIPTS_DIR} or (
             relative.name.startswith(("_", "."))
             or relative.suffix.lower() in {".qmd", ".md", ".rmd", ".ipynb"}
         ):

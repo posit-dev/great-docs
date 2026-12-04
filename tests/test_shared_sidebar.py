@@ -172,8 +172,8 @@ def test_prepare_trims_sidebars_and_adds_full_copies(tmp_path: Path):
     assert _sidebar(config, "gd-full-cli-reference")["title"] == "CLI"
     # Other sidebars and settings are untouched
     assert _sidebar(config, "guide") == _sidebar(original, "guide")
-    assert config["project"]["post-render"] == "scripts/share-sidebars.py"
-    assert (root / "scripts" / "share-sidebars.py").read_text() == _SCRIPT.read_text()
+    assert config["project"]["post-render"] == "_gd_scripts/share-sidebars.py"
+    assert (root / "_gd_scripts" / "share-sidebars.py").read_text() == _SCRIPT.read_text()
     # The caller writes the configuration
     assert (root / "_quarto.yml").read_text() == _QUARTO_YML
 
@@ -245,7 +245,7 @@ def test_prepare_extends_existing_post_render(tmp_path: Path):
 
     assert config["project"]["post-render"] == [
         "scripts/mine.py",
-        "scripts/share-sidebars.py",
+        "_gd_scripts/share-sidebars.py",
     ]
 
 
@@ -423,7 +423,7 @@ def test_step_shares_the_sidebars_in_the_configuration(tmp_path: Path):
 
     assert "Sharing rendered sidebar(s): reference, cli-reference" in log
     assert _sidebar(config, "gd-full-reference")["contents"]
-    assert config["project"]["post-render"] == "scripts/share-sidebars.py"
+    assert config["project"]["post-render"] == "_gd_scripts/share-sidebars.py"
 
 
 def test_step_leaves_the_configuration_alone_when_no_sidebar_is_shared(tmp_path: Path):

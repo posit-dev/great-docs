@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import shutil
 from functools import partial
+from glob import has_magic
 from typing import TYPE_CHECKING, Any, cast
 
 from .._content import custom_pages as authored_pages
@@ -31,6 +32,7 @@ from .._website.navigation import navbar as nav_navbar
 from .._website.project_pages import citation, licence, package_info
 from . import site
 from .facts import source_ref
+from .ownership import RENDER_SCRIPTS_DIR
 from .steps import Outcome, Skipped, print_warning
 
 if TYPE_CHECKING:
@@ -784,16 +786,20 @@ def site_root_files(run: Run, config: Config, layout: Layout) -> Outcome:
                 f"Cannot publish {path} from site_root.files: the build already wrote a "
                 "different file there. Remove it from the list or rename the file"
             ) from error
-    if not files.resources:
+    paths = files.resources
+    if not paths:
         return Skipped("no files")
     # Quarto searches at every depth unless the resource path starts with `/`.
-    resources = tuple(f"/{path}" for path in files.resources)
+    resources = [f"/{path}" for path in paths]
+    # Quarto's resource globs also match private directories.
+    if any(has_magic(path) for path in paths):
+        resources.append(f"!/{RENDER_SCRIPTS_DIR}/**")
     quarto_yml.apply(
         run.quarto_config,
-        Contribution(resources=resources, render_excludes=tuple(files.render_excludes)),
+        Contribution(resources=tuple(resources), render_excludes=tuple(files.render_excludes)),
         config,
     )
-    return f"{len(files.resources)} file(s) published at the site root"
+    return f"{len(paths)} file(s) published at the site root"
 
 
 def assets(run: Run, config: Config, layout: Layout, *, remote: Remote) -> Outcome:

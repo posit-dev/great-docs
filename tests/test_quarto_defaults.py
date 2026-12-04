@@ -32,7 +32,7 @@ class TestRegister:
         config = write_config(tmp_path)
         quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
         assert quarto_config["project"]["output-dir"] == "_site"
-        assert quarto_config["project"]["pre-render"] == "scripts/restore-freeze.py"
+        assert quarto_config["project"]["pre-render"] == "_gd_scripts/restore-freeze.py"
         assert quarto_config["execute"] == {"freeze": "auto"}
 
     def test_freeze_cache_alone_restores_without_freezing(self, tmp_path: Path):
@@ -43,9 +43,9 @@ class TestRegister:
         )
         quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
         assert quarto_config["project"]["pre-render"] == [
-            "scripts/restore-freeze.py",
-            "scripts/a.py",
-            "scripts/b.py",
+            "_gd_scripts/restore-freeze.py",
+            "_gd_scripts/a.py",
+            "_gd_scripts/b.py",
         ]
         assert "execute" not in quarto_config
 

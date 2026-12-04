@@ -7416,7 +7416,7 @@ def test_prepare_build_directory_creates_structure():
 
         # Check directory structure
         assert docs.layout.build_dir.exists()
-        assert (docs.layout.build_dir / "scripts").is_dir()
+        assert (docs.layout.build_dir / "_gd_scripts").is_dir()
         assert (docs.layout.build_dir / "reference").is_dir()
 
         # Check .gitignore
@@ -21664,8 +21664,7 @@ def test_prepare_build_dir_pre_render_script_exists(tmp_path):
     with patch("great_docs._build.reference.add_api_block"):
         prepare_build_directory(docs, make_run(docs))
 
-    # Script should be copied to scripts/ in the build dir
-    assert (docs.layout.build_dir / "scripts" / "prerender.py").exists()
+    assert (docs.layout.build_dir / "_gd_scripts" / "prerender.py").exists()
 
 
 def test_prepare_build_dir_css_file_warning(tmp_path):
