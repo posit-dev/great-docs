@@ -32,6 +32,8 @@ class Doc(Walkable):
     """The object's anchor on its page"""
     signature_name: DisplayNameFormat | None = None
     """The authored signature name format, or `None` for the renderer's default"""
+    lookup_path: str | None = field(default=None, kw_only=True)
+    """The dotted path requested when resolving this object's documentation"""
 
     @classmethod
     def from_griffe(
@@ -42,6 +44,8 @@ class Doc(Walkable):
         anchor: str | None = None,
         signature_name: DisplayNameFormat | None = None,
         fields: list[DocAttribute] | None = None,
+        *,
+        lookup_path: str | None = None,
     ) -> DocFunction | DocAttribute | DocTypeAlias | DocClass | DocModule:
         """
         Build a documentation node for a loaded object
@@ -66,6 +70,8 @@ class Doc(Walkable):
         fields
             The attributes a dataclass node documents as constructor parameters, or
             `None` for none.
+        lookup_path
+            The requested dotted path, or `None` for documentation built directly from a model.
 
         Returns
         -------
@@ -88,6 +94,7 @@ class Doc(Walkable):
             "obj": obj,
             "anchor": anchor_val,
             "signature_name": signature_name,
+            "lookup_path": lookup_path,
         }
 
         if kind == "function":
@@ -204,6 +211,8 @@ class MemberPage(Page):
     """A page produced automatically for a single class or module member"""
 
     contents: list[Any] = field(default_factory=list[Any])
+    link_only: bool = False
+    """Whether an authored page at this path already documents the member"""
 
 
 @dataclass

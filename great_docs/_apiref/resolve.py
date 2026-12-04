@@ -734,6 +734,7 @@ class Resolver:
             children,
             signature_name=el.signature_name,
             fields=fields,
+            lookup_path=path.replace(":", "."),
         )
 
     def _resolve_members(
@@ -813,7 +814,9 @@ class Resolver:
 
         if same_page:
             return list(children), fields
-        return [MemberPage(path=child.obj.path, contents=[child]) for child in children], fields
+        return [
+            MemberPage(path=f"{obj.path}.{child.name}", contents=[child]) for child in children
+        ], fields
 
     def _fetch_members(
         self,

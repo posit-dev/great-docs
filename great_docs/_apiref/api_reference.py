@@ -23,7 +23,7 @@ from ._customisation import Extension
 from ._extension_loading import _ExtensionSource
 from ._rendering._renderers import Renderers
 from ._settings import Settings, SourceLinks
-from .content import Doc, Page
+from .content import Doc, MemberPage, Page
 from .inventory import create_inventory, write_inventory
 from .resolve import ObjectNotFoundError, Resolver, StaticFallback
 from .spec import SpecObject, SpecSection, unique_page_paths
@@ -382,5 +382,7 @@ def _member_children(node: Doc | Page) -> list[Doc | Page]:
         The members, then any dataclass fields, or an empty list for an object that has
         neither.
     """
+    if isinstance(node, MemberPage) and node.link_only:
+        return []
     doc = node.contents[0] if isinstance(node, Page) else node
     return [*getattr(doc, "members", []), *getattr(doc, "fields", [])]

@@ -264,3 +264,57 @@ def test_member_pages_get_their_label_as_a_suffix(monkeypatch: pytest.MonkeyPatc
         "Widget.run",
         "Widget.Run-method",
     ]
+
+
+def test_member_links_use_the_case_disambiguated_authored_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    widget = _class("Widget", "run", "Run")
+    objects: dict[str, gf.Object | gf.Alias] = {
+        "mypkg:Widget": widget,
+        "mypkg:Widget.run": widget.members["run"],
+        "mypkg:Widget.Run": widget.members["Run"],
+    }
+    ref = _api_ref(
+        monkeypatch,
+        objects,
+        [
+            {"name": "Widget", "members_on_same_page": False, "members": ["run", "Run"]},
+            "Widget.run",
+            "Widget.Run",
+        ],
+    )
+    try:
+        assert [page.path for page in ref.manifest.pages] == [
+            "Widget",
+            "Widget.run",
+            "Widget.Run-method",
+        ]
+        widget_doc = ref.manifest.pages[0].contents[0]
+        assert [page.path for page in widget_doc.members] == ["Widget.run", "Widget.Run-method"]
+    finally:
+        ref.close()
+
+
+def test_member_pages_preserve_a_differently_named_authored_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    widget = _class("Widget", "run")
+    package = gf.Module("mypkg")
+    package.set_member("Widget", widget)
+    package.set_member("Machine", gf.Alias("Machine", widget, parent=package))
+    method = widget.members["run"]
+    alias = gf.Alias("run", method, parent=package.members["Machine"])
+    ref = _api_ref(
+        monkeypatch,
+        {"mypkg:Widget": widget, "mypkg:Widget.run": method, "mypkg:Machine.run": alias},
+        [{"name": "Widget", "members_on_same_page": False, "members": ["run"]}, "Machine.run"],
+    )
+    try:
+        assert {page.path for page in ref.manifest.pages} == {
+            "Widget",
+            "mypkg.Widget.run",
+            "Machine.run",
+        }
+    finally:
+        ref.close()
