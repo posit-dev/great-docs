@@ -264,6 +264,30 @@ def _split_path(path: str) -> tuple[str, str | None]:
     return module_path, object_path or None
 
 
+def shadowing_reexport(module: gf.Module) -> gf.Alias | None:
+    """
+    Recover a function re-exported under its own submodule's name
+
+    The static model keeps the submodule at that path. The parent still records
+    the import of the function, which can be documented as a separate binding.
+    """
+    parent = module.parent
+    if not isinstance(parent, gf.Module):
+        return None
+    imported = parent.imports.get(module.name, "")
+    if not imported.startswith(f"{module.path}."):
+        return None
+    name = imported.removeprefix(f"{module.path}.")
+    member = module.members.get(name)
+    if member is not None:
+        try:
+            if member.kind is gf.Kind.FUNCTION:
+                return gf.Alias(module.name, member, parent=parent)
+        except (gf.AliasResolutionError, gf.CyclicAliasError, KeyError):
+            return None
+    return None
+
+
 def _static_object(
     module_path: str,
     object_path: str | None,
@@ -290,7 +314,7 @@ def _static_object(
     :
         The node at the path. An imported name comes back as an alias, and a
         function or attribute reached through an aliased parent keeps that
-        parent.
+        parent. An object path can name a function that shadows its submodule.
 
     Raises
     ------
@@ -301,6 +325,10 @@ def _static_object(
     # griffe uses only periods for the path
     griffe_path = f"{module_path}.{object_path}" if object_path else module_path
     obj = loader.modules_collection[griffe_path]
+    if object_path is not None and isinstance(obj, gf.Module):
+        alias = shadowing_reexport(obj)
+        if alias is not None:
+            return alias
     parent = loader.modules_collection[griffe_path.rsplit(".", 1)[0]]
 
     if isinstance(parent, gf.Alias) and isinstance(obj, (gf.Function, gf.Attribute)):
@@ -778,14 +806,21 @@ def _locate_runtime_attr(
                         raise
                 else:
                     continue
-            if isinstance(value, ModuleType) and loader is not None:
-                modelled_module, remaining = _split_path(
-                    _dynamic_path(path.replace(":", "."), loader)
-                )
-                if modelled_module not in (module_path, value.__name__):
+            if loader is not None and (isinstance(value, ModuleType) or callable(value)):
+                replacement_path = _dynamic_path(path.replace(":", "."), loader)
+                modelled_module, remaining = _split_path(replacement_path)
+                if isinstance(value, ModuleType):
+                    retry = modelled_module not in (module_path, value.__name__)
+                else:
+                    # Only retry below the module whose binding the callable displaced.
+                    binding_path = f"{module_path}.{'.'.join(names[:index])}"
+                    retry = modelled_module == binding_path or modelled_module.startswith(
+                        f"{binding_path}."
+                    )
+                if retry:
                     replacement = import_project_module(modelled_module)
                     return _locate_runtime_attr(
-                        replacement, modelled_module, remaining, path, loader
+                        replacement, modelled_module, remaining, replacement_path, loader
                     )
             return _locate_declaration(canonical_path or path, name, path, loader)
 

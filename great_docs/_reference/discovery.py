@@ -1,9 +1,8 @@
 """
 Export discovery and categorisation for the generated API reference
 
-Every function reads a package that griffe has already loaded, so none of them imports the
-package. A caller that needs to know whether the renderer can document a path passes that check
-in.
+Read a package that Griffe has already loaded. A caller can check whether the renderer can
+document a path and resolve functions that the package exports under a submodule's name.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ import griffe as gf
 
 from .._apiref._exports import declared_exports
 from .._apiref._type_checks import ClassKind, attribute_kind, class_kind, function_kind
-from .._apiref.introspect import get_object
+from .._apiref.introspect import get_object, shadowing_reexport
 from .._build.steps import BuildError
 
 if TYPE_CHECKING:
@@ -332,7 +331,11 @@ def _drop_excluded(names: list[str], config: Config, *, report: Callable[[str], 
 
 
 def discover_exports(
-    package: gf.Module, config: Config, *, report: Callable[[str], None]
+    package: gf.Module,
+    config: Config,
+    *,
+    report: Callable[[str], None],
+    runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None = None,
 ) -> list[str] | None:
     """
     Find the names a package exports that the reference can document
@@ -356,6 +359,8 @@ def discover_exports(
         The configuration whose `exclude`, `auto_include` and `no_auto_exclude` settings apply.
     report
         A callback that receives a line for each group of dropped names.
+    runtime_function
+        Recover a function at a name that static analysis assigns to a submodule.
 
     Returns
     -------
@@ -376,8 +381,8 @@ def discover_exports(
         if package.exports is None and "__all__" not in members:
             submodules: dict[str, bool] = {}
             for name in candidates:
-                member = members[name]
                 try:
+                    member = _export_binding(members[name], runtime_function)
                     if member.kind is gf.Kind.MODULE:
                         submodules[name] = member.exports is not None or "__all__" in member.members
                 except (gf.CyclicAliasError, gf.AliasResolutionError, KeyError):
@@ -448,6 +453,7 @@ def categorise_exports(
     *,
     renderable: Callable[[str], bool],
     report: Callable[[str], None],
+    runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None = None,
 ) -> Categories:
     """
     Sort a package's exports into the groups of the API reference
@@ -474,6 +480,8 @@ def categorise_exports(
         `package:Class.method`.
     report
         A callback that receives a line for each class and for each name left out.
+    runtime_function
+        Recover a function at a name that static analysis assigns to a submodule.
 
     Returns
     -------
@@ -494,8 +502,9 @@ def categorise_exports(
             unresolved.append(name)
             continue
         try:
+            obj = _export_binding(package.members[name], runtime_function)
             _categorise_export(
-                package, name, exported, categories, renderable=renderable, report=report
+                package, name, obj, exported, categories, renderable=renderable, report=report
             )
         except gf.CyclicAliasError:
             report(f"  Warning: Cyclic alias detected for '{name}', excluding from docs")
@@ -512,9 +521,29 @@ def categorise_exports(
     return categories
 
 
+def _export_binding(
+    member: gf.Object | gf.Alias,
+    runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None,
+) -> gf.Object | gf.Alias:
+    """
+    Use the function binding when the static model gives its name to a submodule
+    """
+    if member.kind is not gf.Kind.MODULE:
+        return member
+    if isinstance(member, gf.Module) and (alias := shadowing_reexport(member)) is not None:
+        return alias
+    if runtime_function is not None:
+        module = member.final_target if isinstance(member, gf.Alias) else member
+        candidate = module.members.get(module.name)
+        if candidate is not None and candidate.kind is gf.Kind.FUNCTION:
+            return runtime_function(member.name) or member
+    return member
+
+
 def _categorise_export(
     package: gf.Module,
     name: str,
+    obj: gf.Object | gf.Alias,
     exported: set[str],
     categories: Categories,
     *,
@@ -530,6 +559,8 @@ def _categorise_export(
         The loaded package.
     name
         The export, which the package defines.
+    obj
+        The object exposed under the export name.
     exported
         All the package's exports, whose names an exported module does not repeat.
     categories
@@ -539,7 +570,6 @@ def _categorise_export(
     report
         A callback that receives the line describing a class.
     """
-    obj = package.members[name]
     kind = obj.kind
     if kind is gf.Kind.CLASS:
         categories[_class_group(obj)].append(name)
@@ -850,6 +880,8 @@ def _found_statically(path: str) -> bool:
 def categorise_references(
     package: gf.Module,
     reference: Iterable[object],
+    *,
+    runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None = None,
 ) -> Categories:
     """
     Sort the names a `reference:` setting lists into the groups of the API reference
@@ -866,6 +898,8 @@ def categorise_references(
         The loaded package.
     reference
         The sections of the `reference:` setting. Items other than mappings are ignored.
+    runtime_function
+        Recover a function at a name that static analysis assigns to a submodule.
 
     Returns
     -------
@@ -898,8 +932,8 @@ def categorise_references(
         if name not in package.members:
             missing.append(name)
             continue
-        obj = package.members[name]
         try:
+            obj = _export_binding(package.members[name], runtime_function)
             kind = obj.kind
         except _ALIAS_ERRORS:
             categories["other"].append(name)

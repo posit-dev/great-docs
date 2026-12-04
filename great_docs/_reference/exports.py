@@ -127,7 +127,13 @@ class Exports:
                     file=sys.stderr,
                 )
         else:
-            exports = discovery.discover_exports(package, self.config, report=print)
+            check = probe.RendererCheck(normalized, report=print)
+            exports = discovery.discover_exports(
+                package,
+                self.config,
+                report=print,
+                runtime_function=check.exported_function if self.config.dynamic else None,
+            )
 
         if exports is None:
             exports = self._dunder_all(name, normalized)
@@ -208,11 +214,13 @@ class Exports:
             ]
             return categories
 
+        check = probe.RendererCheck(normalized, report=print)
         return discovery.categorise_exports(
             package,
             exports,
-            renderable=probe.RendererCheck(normalized, report=print),
+            renderable=check,
             report=print,
+            runtime_function=check.exported_function if self.config.dynamic else None,
         )
 
     def sections(self, name: str) -> list[dict[str, Any]] | None:
@@ -246,7 +254,12 @@ class Exports:
                 categories = discovery.empty_categories()
             else:
                 try:
-                    categories = discovery.categorise_references(package, reference_config)
+                    check = probe.RendererCheck(package.path, report=print)
+                    categories = discovery.categorise_references(
+                        package,
+                        reference_config,
+                        runtime_function=check.exported_function if self.config.dynamic else None,
+                    )
                 except BuildError as error:
                     print(f"ERROR: {error}", file=sys.stderr)
                     raise

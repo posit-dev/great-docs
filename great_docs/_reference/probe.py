@@ -8,6 +8,7 @@ counts as a failed probe.
 
 from __future__ import annotations
 
+import inspect
 import re
 from typing import TYPE_CHECKING, Literal
 
@@ -176,7 +177,7 @@ def detect_dynamic_mode(
             cycles += 1
         except ImportError as error:
             report(f"Warning: {_import_warning(f'{package.path}:{name}', error)}")
-        except USER_CODE_ERRORS:
+        except (KeyError, *USER_CODE_ERRORS):
             pass
 
     if cycles:
@@ -226,8 +227,6 @@ class RendererCheck:
         """
         if self._imports is None:
             self._imports = self._import_package()
-        # Static analysis raises `KeyError` for a path it models nothing at.
-        errors = USER_CODE_ERRORS if self._imports else (KeyError, *USER_CODE_ERRORS)
         try:
             try:
                 obj = get_object(path, dynamic=self._imports, loader=self._loader)
@@ -237,15 +236,32 @@ class RendererCheck:
                 self._report(
                     f"Warning: {_import_warning(path, error)}; checking with static analysis instead"
                 )
-                try:
-                    obj = get_object(path, loader=self._loader)
-                except KeyError:
-                    return False
+                obj = get_object(path, loader=self._loader)
             _ = obj.members
             _ = obj.kind
-        except errors:
+        except (KeyError, *USER_CODE_ERRORS):
             return False
         return True
+
+    def exported_function(self, name: str) -> gf.Object | gf.Alias | None:
+        """
+        Read a function the package exposes under a submodule's name
+
+        Only inspect bindings in the package that already exist at runtime.
+        A missing binding does not require importing the candidate submodule.
+        """
+        if self._imports is None:
+            self._imports = self._import_package()
+        if not self._imports:
+            return None
+        try:
+            package = import_project_module(self._module_name)
+            if not inspect.isroutine(getattr(package, name, None)):
+                return None
+            obj = get_object(f"{self._module_name}:{name}", dynamic=True, loader=self._loader)
+            return obj if obj.kind is gf.Kind.FUNCTION else None
+        except (KeyError, *USER_CODE_ERRORS):
+            return None
 
     def _import_package(self) -> bool:
         """
