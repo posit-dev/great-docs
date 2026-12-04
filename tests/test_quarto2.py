@@ -3,6 +3,8 @@ Build directory changes for Quarto 2 (experimental)
 """
 
 import importlib.util
+import shutil
+import subprocess
 import textwrap
 from pathlib import Path
 from types import ModuleType
@@ -14,6 +16,7 @@ from great_docs._apiref._format import (
     code_html,
     docstring_markdown,
     escape_code_text,
+    escape_placeholders,
     escape_prose,
     fence_indented_code,
     format_value,
@@ -277,14 +280,16 @@ class TestPostRender:
         html = (
             '<body class="gd-homepage fullcontent nav-fixed">'
             '<main class="content" id="quarto-document-content">'
-            '<div class="column-margin gd-homepage-sidebar"><p class="x">Links</p></div>'
+            '<div class="column-margin gd-homepage-sidebar"><section><div>Links</div></section>'
+            '<!-- </div> --><script>s = "</div>"</script><section>More</section></div>'
             '<div class="column-margin">Note</div></main></body>'
         )
         assert _post_render().place_homepage_sidebar(html) == (
             '<body class="gd-homepage nav-fixed">'
             '<main class="content page-columns page-full" id="quarto-document-content">'
-            '<div class="column-margin gd-homepage-sidebar no-row-height column-container">'
-            '<p class="x">Links</p></div>'
+            '<div class="no-row-height column-margin column-container">'
+            '<div class="gd-homepage-sidebar"><section><div>Links</div></section>'
+            '<!-- </div> --><script>s = "</div>"</script><section>More</section></div></div>'
             '<div class="column-margin">Note</div></main></body>'
         )
 
@@ -535,3 +540,66 @@ class TestEscapeProse:
     def test_docstring_markdown_fences_code_before_escaping(self):
         markdown = "A {set}.\n\n    {'a': [1]}\n"
         assert docstring_markdown(markdown) == "A \\{set\\}.\n\n```\n{'a': [1]}\n```\n"
+
+
+class TestEscapePlaceholders:
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("* az://<container>/<path>", r"* az://\<container>/\<path>"),
+            ("- `pl.lit([])` -> empty List<Null>", r"- `pl.lit([])` -> empty List\<Null>"),
+            (
+                "as 'List<group_dtype>' or\n'<group_dtype>'",
+                "as 'List\\<group_dtype>' or\n'\\<group_dtype>'",
+            ),
+            ("A <T> and its </T>.", r"A \<T> and its \</T>."),
+        ],
+    )
+    def test_escapes_tags_that_name_no_element(self, markdown: str, expected: str):
+        assert escape_placeholders(markdown) == expected
+
+    @pytest.mark.parametrize(
+        "markdown",
+        [
+            "A <b>bold</b> word, a <br> and an <img src='a.png'>.",
+            "<details>\n<summary>More</summary>\n\nText\n</details>",
+            "A <my-widget>custom element</my-widget>.",
+            '<container name="x"> has attributes.',
+            "Code `List<i64>` and ``a <T> b``, math $a<b>c$ and <!-- <x> -->.",
+            "<https://example.com/a> and \\<escaped>.",
+            '{{< var "x" >}} and {{<x>}}.',
+            "Text\n\n```\nList<i64>\n```\n\n    <container>\n",
+            "No tags here.",
+        ],
+    )
+    def test_leaves_html_and_code_alone(self, markdown: str):
+        assert escape_placeholders(markdown) == markdown
+
+    def test_escapes_around_code_blocks(self):
+        markdown = "```\n<a1>\n```\n<b1>\n\n    <c1>\n\n<d1>"
+        assert escape_placeholders(markdown) == "```\n<a1>\n```\n\\<b1>\n\n    <c1>\n\n\\<d1>"
+
+    def test_escapes_in_list_continuations(self):
+        markdown = "- join\n\n    as 'List<group_dtype>'\n"
+        assert escape_placeholders(markdown) == "- join\n\n    as 'List\\<group_dtype>'\n"
+
+    @pytest.mark.parametrize("quarto", [None, "q2"])
+    def test_docstring_markdown_escapes_placeholders_for_both_quartos(
+        self, monkeypatch: pytest.MonkeyPatch, quarto: str | None
+    ):
+        if quarto:
+            monkeypatch.setenv("GREAT_DOCS_QUARTO", quarto)
+        else:
+            monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+        assert docstring_markdown("Paths like <container>.") == r"Paths like \<container>."
+
+    @pytest.mark.skipif(not shutil.which("pandoc"), reason="needs pandoc")
+    def test_pandoc_shows_an_escaped_placeholder(self):
+        result = subprocess.run(
+            ["pandoc", "-f", "markdown", "-t", "html"],
+            input=escape_placeholders("az://<container>/<path> and <b>b</b>"),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout == "<p>az://&lt;container&gt;/&lt;path&gt; and <b>b</b></p>\n"
