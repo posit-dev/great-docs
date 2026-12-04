@@ -1515,6 +1515,11 @@ class TestTypedEmptyDefaults:
         with pytest.raises(ConfigError, match=r"quarto\.project\.render must be a list"):
             write_config(tmp_project, f"quarto: {{project: {{render: {value}}}}}")
 
+    @pytest.mark.parametrize("mode", ['"docs"', '""', "true", "[file]", "{}"])
+    def test_execution_directory_requires_a_quarto_mode(self, tmp_path: Path, mode: str) -> None:
+        with pytest.raises(ConfigError, match=r"quarto\.project\.execute-dir must be"):
+            write_config(tmp_path, f"quarto: {{project: {{execute-dir: {mode}}}}}")
+
     def test_nav_icons_default_is_empty_dict(self, tmp_project: Path):
         assert Config(tmp_project)["nav_icons"] == {}
         # Property still resolves empty -> None for consumers

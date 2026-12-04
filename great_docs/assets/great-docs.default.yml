@@ -308,6 +308,9 @@ quarto:
     # relative to great-docs.yml. Scripts run from the build directory.
     # Read QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site.
     post-render: []
+    # Run code from each page's directory (file) or the site root (project).
+    # Leave this unset to use Quarto's default.
+    execute-dir: null
 
 # Page Metadata
 # -------------

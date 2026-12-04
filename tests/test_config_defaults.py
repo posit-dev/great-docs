@@ -64,7 +64,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
             }
         },
         "website": {},
-        "project": {"render": [], "post-render": []},
+        "project": {"render": [], "post-render": [], "execute-dir": None},
     },
     "show_dates": False,
     "show_author": True,

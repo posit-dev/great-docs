@@ -349,8 +349,8 @@ class Config:
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
         supported = (
             "Only `quarto.format.html`, `quarto.website`, "
-            "`quarto.project.render` (exclusions only) and "
-            "`quarto.project.post-render` are supported."
+            "`quarto.project.render` (exclusions only), `quarto.project.post-render` and "
+            "`quarto.project.execute-dir` are supported."
         )
         for key in cast("ConfigDict", value):
             if key not in ("format", "website", "project"):
@@ -359,7 +359,7 @@ class Config:
         if not isinstance(project, dict):
             raise ConfigError(f"{config_path}: quarto.project: {project!r} must be a mapping.")
         for key in cast("ConfigDict", project):
-            if key not in ("render", "post-render"):
+            if key not in ("render", "post-render", "execute-dir"):
                 raise ConfigError(
                     f"{config_path}: quarto.project.{key} is not supported. {supported}"
                 )
@@ -381,6 +381,12 @@ class Config:
             raise ConfigError(
                 f"{config_path}: quarto.project.post-render must be a non-empty script path "
                 "or a list of non-empty script paths."
+            )
+        execute_dir = cast("ConfigDict", project)["execute-dir"]
+        if execute_dir not in (None, "file", "project"):
+            raise ConfigError(
+                f"{config_path}: quarto.project.execute-dir must be `file`, "
+                f"`project` or null. Got {execute_dir!r}."
             )
         formats = cast("ConfigDict", value)["format"]
         if not isinstance(formats, dict):
@@ -2045,6 +2051,13 @@ class Config:
                 if isinstance(s, str) and s not in scripts:
                     scripts.append(s)
         return scripts
+
+    @property
+    def execute_dir(self) -> str | None:
+        """
+        Get the configured working directory mode for code execution
+        """
+        return cast("str | None", self["quarto.project.execute-dir"])
 
     @property
     def render_excludes(self) -> list[str]:
