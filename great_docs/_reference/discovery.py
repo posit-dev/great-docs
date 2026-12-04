@@ -882,8 +882,8 @@ def categorise_references(
     for section in reference:
         if not isinstance(section, dict):
             continue
-        contents = cast("dict[str, object]", section).get("contents", [])
-        for item in cast("list[object]", contents):
+        contents = cast("dict[str, object]", section).get("contents")
+        for item in cast("list[object] | None", contents) or ():
             if isinstance(item, str):
                 listed.add(item)
             elif isinstance(item, dict):

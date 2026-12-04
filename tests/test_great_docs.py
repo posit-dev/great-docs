@@ -12369,6 +12369,32 @@ def test_api_reference_generate_sidebar_subtitle_first_section():
     } in contents
 
 
+def test_api_reference_generate_sidebar_omits_empty_groups() -> None:
+    sections = [
+        Section(title="Introduction", desc="See the guide."),
+        Section(title="API", desc="API overview."),
+        Section(subtitle="Details", desc="See the guide."),
+        Section(subtitle="Functions", contents=[Page(path="helper")]),
+        Section(title="Further reading", desc="See the examples."),
+    ]
+    sidebar = write._generate_sidebar(
+        sections, dir="reference", out_page_suffix=".qmd", sidebar=None
+    )
+
+    assert sidebar["website"]["sidebar"][0]["contents"] == [
+        "reference/index.qmd",
+        {
+            "section": "API",
+            "contents": [
+                {
+                    "section": "Functions",
+                    "contents": [{"text": "helper", "href": "reference/helper.qmd"}],
+                }
+            ],
+        },
+    ]
+
+
 def test_api_reference_generate_sidebar_with_sidebar_config():
     """write._generate_sidebar uses sidebar config overrides."""
 
