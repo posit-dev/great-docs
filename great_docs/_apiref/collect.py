@@ -267,7 +267,12 @@ def remove_package_prefix(sections: list[Section], package: str) -> list[Section
 class _MemberPagePathClaimer(NodeTransformer):
     """A tree whose member links and generated pages use their published paths"""
 
-    def __init__(self, claimed: dict[str, str], authored: dict[tuple[str, str], str]) -> None:
+    def __init__(
+        self,
+        claimed: dict[str, str],
+        authored: dict[tuple[str, str], tuple[str, str]],
+        grouped_paths: set[str],
+    ) -> None:
         """
         Claim member page paths that do not clash with the paths already claimed
 
@@ -277,10 +282,13 @@ class _MemberPagePathClaimer(NodeTransformer):
             The paths already claimed, keyed by their casefolded form. Each claimed member
             page path is added to it.
         authored
-            The published page path for each authored lookup path and canonical object.
+            The page path and fragment for each authored lookup path and canonical object.
+        grouped_paths
+            Authored page paths reserved for groups of objects.
         """
         self.claimed = claimed
         self.authored = authored
+        self.grouped_paths = grouped_paths
 
     def enter(self, el: object) -> object:
         """
@@ -291,7 +299,8 @@ class _MemberPagePathClaimer(NodeTransformer):
             if doc.lookup_path is not None:
                 target = self.authored.get((doc.lookup_path, doc.obj.canonical_path))
                 if target is not None:
-                    return el.replace(path=target, link_only=True)
+                    path, anchor = target
+                    return el.replace(path=path, target_anchor=anchor, link_only=True)
         return super().enter(el)
 
     def exit(self, el: object) -> object:
@@ -309,7 +318,12 @@ class _MemberPagePathClaimer(NodeTransformer):
             The node, or a copy of a member page with a new path.
         """
         if isinstance(el, MemberPage) and not el.link_only:
-            path = claim_page_path(el.path, self.claimed, partial(get_label, el.obj))
+            path = claim_page_path(
+                el.path,
+                self.claimed,
+                partial(get_label, el.obj),
+                allow_same=el.path.casefold() not in self.grouped_paths,
+            )
             return el if path == el.path else el.replace(path=path)
         return super().exit(el)
 
@@ -334,17 +348,20 @@ def unique_member_page_paths(sections: list[Section]) -> list[Section]:
         The sections with member links and generated page paths resolved.
     """
     claimed: dict[str, str] = {}
-    authored: dict[tuple[str, str], str] = {}
+    authored: dict[tuple[str, str], tuple[str, str]] = {}
+    grouped_paths: set[str] = set()
     for section in sections:
         for entry in section.contents:
             if isinstance(entry, Page) and not isinstance(entry, MemberPage):
                 _ = claim_page_path(entry.path, claimed)
-                if len(entry.contents) == 1:
-                    doc = entry.contents[0]
+                if entry.summary is not None:
+                    grouped_paths.add(entry.path.casefold())
+                for doc in entry.contents:
                     if doc.lookup_path is not None:
                         _ = authored.setdefault(
-                            (doc.lookup_path, doc.obj.canonical_path), entry.path
+                            (doc.lookup_path, doc.obj.canonical_path),
+                            (entry.path, doc.anchor if entry.summary is not None else ""),
                         )
 
-    claimer = _MemberPagePathClaimer(claimed, authored)
+    claimer = _MemberPagePathClaimer(claimed, authored, grouped_paths)
     return claimer.visit(sections)  # type: ignore[return-value]

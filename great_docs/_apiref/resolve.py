@@ -30,7 +30,7 @@ from ._settings import Settings
 from ._type_checks import is_enum
 from ._walkable import MISSING, MissingType, Walkable
 from .content import Doc, DocAttribute, MemberPage, Page, Section, Text
-from .spec import SpecObject, SpecOptions, SpecSection, SpecText
+from .spec import SpecObject, SpecOptions, SpecPage, SpecSection, SpecText
 
 # Dunder members inherited from `object`/`type` (or PyO3 metaclasses) that carry docstrings but are
 # never useful API documentation. Filtered out unconditionally so they do not pollute reference
@@ -527,8 +527,8 @@ class Resolver:
         """
         Rebuild a single section entry as its resolved `content` counterpart
 
-        A documented object becomes its own single-object `Page`; a free-text
-        block stays inline as a `Text`.
+        A named page retains its selected objects and summary. A standalone
+        object gets its own page, and a free-text block stays inline.
 
         Parameters
         ----------
@@ -543,13 +543,18 @@ class Resolver:
         Raises
         ------
         TypeError
-            If `el` is neither an object nor a text block.
+            If the entry has no resolved content type.
         """
         if isinstance(el, SpecObject):
             doc = self._resolve_object(el)
             if doc is None:
                 return None
             return Page(contents=cast("list[Any]", [doc]), path=el.page_path)
+        if isinstance(el, SpecPage):
+            documents = [doc for entry in el.contents if (doc := self._resolve_object(entry))]
+            if not documents:
+                return None
+            return Page(path=el.path, contents=cast("list[Any]", documents), summary=el.summary)
         if isinstance(el, SpecText):
             return self._resolve_text(el)
         raise TypeError(f"Cannot resolve section entry of type: {type(el)}")

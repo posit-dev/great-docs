@@ -16444,8 +16444,8 @@ def test_render_api_page_post_init():
     assert ap.path == "reference/my_func.qmd"
 
 
-def test_render_api_page_has_one_object():
-    """Recognise a single-object API page"""
+def test_render_api_page_uses_standalone_object_title() -> None:
+    """Give a standalone object one heading through the page title"""
 
     func_obj = gf.Function(name="my_func", lineno=1)
     doc_obj = griffe_to_doc(func_obj)
@@ -16453,7 +16453,9 @@ def test_render_api_page_has_one_object():
 
     ap = APIPageRenderer(node=page, level=1)
 
-    assert ap._has_one_object is True
+    (renderer,) = ap.object_renderers
+    assert ap.render_metadata().table["title"] == str(renderer.title_content)
+    assert renderer.render_title() is None
 
 
 def test_render_api_page_metadata():
@@ -16729,9 +16731,6 @@ def test_render_api_page_full_lifecycle():
     # Test __post_init__
     assert ap.page is page
     assert ap.path == "reference/my_func.qmd"
-
-    # Test _has_one_object
-    assert ap._has_one_object is True
 
     # Test render_objs
     objs = ap.object_renderers

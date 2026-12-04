@@ -112,7 +112,9 @@ class APIReference:
 
         # Pages, the index, the sidebar and the text export share the same page paths.
         self.sections = unique_page_paths(
-            [SpecSection(**section) for section in spec.sections], self._entry_label
+            [SpecSection(**section) for section in spec.sections],
+            self._entry_label,
+            index_path=self.settings.out_index.removesuffix(self.settings.out_page_suffix),
         )
 
     @property

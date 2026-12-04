@@ -451,11 +451,13 @@ async def _handle_scan(arguments: dict) -> list[TextContent]:
     # Build structured output
     lines = [f"Package: {importable_name}", f"Total exports: {len(exports)}", ""]
 
+    from .._reference.sections import configured_objects
+
     # Reference config status
     reference_config = package_exports.config.reference
     ref_items = set()
     for section in reference_config:
-        for item in section.get("contents", []):
+        for item in configured_objects(section.get("contents", [])):
             if isinstance(item, str):
                 ref_items.add(item)
             elif isinstance(item, dict):

@@ -289,7 +289,8 @@ class Exports:
                 section["package"] = scope
 
             by_scope: defaultdict[str | None, list[object]] = defaultdict(list)
-            for item in cast("list[object]", section.get("contents") or []):
+            contents = cast("list[object]", section.get("contents") or [])
+            for item in reference_sections.configured_objects(contents):
                 entry_scope = scope
                 if isinstance(item, dict):
                     item = cast("dict[str, str | None]", item)

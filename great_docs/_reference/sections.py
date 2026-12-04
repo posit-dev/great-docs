@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any, cast
 from .._contribution import Contribution, NavbarLink, Sidebar
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .._apiref.api_reference import APIReference
     from .._apiref.spec import ReferenceSpec
     from ..config import Config
@@ -49,6 +51,34 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
             raise ValueError(f"Per-entry `{key}` must be true or false.")
     entry.update({key: item[key] for key in options if key in item})
     return entry if len(entry) > 1 else name
+
+
+def configured_objects(contents: Sequence[object]) -> Iterator[object]:
+    """List object entries in a section, including those on its named pages"""
+    for entry in contents:
+        item = cast("dict[str, object]", entry) if isinstance(entry, dict) else {}
+        if item.get("kind") == "page":
+            items = item.get("contents")
+            if isinstance(items, list):
+                yield from cast("list[object]", items)
+        else:
+            yield entry
+
+
+def _configured_page(page: dict[str, Any]) -> dict[str, Any]:
+    """Apply the normal object options to the entries on an authored page"""
+    contents = page.get("contents")
+    if not isinstance(contents, list):
+        return page
+    objects: list[object] = []
+    for entry in cast("list[object]", contents):
+        value: object = entry
+        if isinstance(entry, dict):
+            item = cast("dict[str, Any]", entry)
+            if item.get("name") and item.get("kind", "object") == "object":
+                value = _configured_entry({key: val for key, val in item.items() if key != "kind"})
+        objects.append(value)
+    return {**page, "contents": objects}
 
 
 def from_reference_config(
@@ -96,6 +126,9 @@ def from_reference_config(
                 section_contents.extend(module_members.get(item, [item]))
             elif isinstance(item, dict):
                 item = cast("dict[str, Any]", item)
+                if item.get("kind") == "page":
+                    section_contents.append(_configured_page(item))
+                    continue
                 name = item.get("name", "")
                 if not name:
                     continue
@@ -308,6 +341,7 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
         The sidebar, with `reference` as its `id`.
     """
     from .._apiref import APIReference, SpecObject
+    from .._apiref.spec import SpecPage
     from .._translations import translate
 
     directory = config.reference_output
@@ -319,11 +353,15 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
 
     for section in sections:
         heading = section.title or section.subtitle or ""
-        links = [
-            {"text": entry.name, "href": _page_href(directory, entry.page_path)}
-            for entry in section.contents
-            if isinstance(entry, SpecObject)
-        ]
+        links: list[dict[str, str]] = []
+        for entry in section.contents:
+            if isinstance(entry, SpecObject):
+                label, path = entry.name, entry.page_path
+            elif isinstance(entry, SpecPage):
+                label, path = entry.summary.name, entry.path
+            else:
+                continue
+            links.append({"text": label, "href": _page_href(directory, path)})
         if links:
             contents.append({"section": heading, "contents": links})
 

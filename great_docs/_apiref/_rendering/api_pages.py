@@ -1,8 +1,7 @@
 """
 API pages, with their front matter, objects and summary rows
 
-A page with one object renders it at the page's heading level; a page with several
-renders each one level deeper.
+A page with its own title renders object headings one level deeper.
 """
 
 from __future__ import annotations
@@ -46,10 +45,9 @@ class APIPageRenderer(PageRendererMixin, BaseRenderer):
     """
     An API page that documents one or more prepared Python objects
 
-    The page title in the front matter comes from the first object. A page with one
-    object omits that object's heading, which would repeat the title; a page with
-    several keeps each object's heading, one level deeper. The page's summary rows
-    come from its authored summary or from its objects' own rows.
+    The page title comes from the authored summary or the first object. When an
+    object supplies the title of its own page, its heading is omitted. On other
+    pages each object has a separate heading.
     """
 
     toc_depth: int = _DEFAULT_SITE_TOC_DEPTH
@@ -69,23 +67,22 @@ class APIPageRenderer(PageRendererMixin, BaseRenderer):
         """The page's path relative to the output directory, which its objects' `context` reports"""
 
     @property
-    def _has_one_object(self) -> bool:
-        """Whether the page contains exactly one documented object"""
-        return len(self.page.contents) == 1
+    def _has_object_title(self) -> bool:
+        """Whether the page title replaces its only object's heading"""
+        return len(self.page.contents) == 1 and self.page.summary is None
 
     @cached_property
     def object_renderers(self) -> list[ObjectRenderer]:
         """The renderers of the page's objects, which share the page's context"""
-        level = self.level if self._has_one_object else self.level + 1
+        level = self.level if self._has_object_title else self.level + 1
         return [
             self.make_renderer(c, level, page_path=self.path, _purpose=_RenderingPurpose.API_PAGE)
             for c in self.page.contents
         ]
 
     def render_metadata(self) -> BlockContent:
-        # Derive the title of the page from the first (top-level) object
         """
-        Render the page front matter from the first object's title and the page summary
+        Render the page front matter with its title and description
 
         The description comes from the authored summary, or else the first object's
         subject. The page raises `toc-depth` only when the site setting would hide
@@ -97,7 +94,8 @@ class APIPageRenderer(PageRendererMixin, BaseRenderer):
             The front matter.
         """
         obj = self.object_renderers[0]
-        title = obj.title_content
+        summary = self.page.summary
+        title = summary.name if summary else obj.title_content
         metadata: dict[str, object] = {
             "title": f"{title}",
             "body-classes": "doc-api-page doc-py-api-page",
@@ -109,8 +107,8 @@ class APIPageRenderer(PageRendererMixin, BaseRenderer):
         # Add a page override only when the site depth excludes members.
         if self.toc_depth < _MIN_MEMBER_TOC_DEPTH:
             metadata["toc-depth"] = _MIN_MEMBER_TOC_DEPTH
-        summary = self.page.summary
-        if description := metadata_value(summary.desc if summary else obj.docstring_subject):
+        subject = summary.desc if summary and summary.desc else obj.docstring_subject
+        if description := metadata_value(subject):
             metadata["description-meta"] = description
         return Meta(metadata)
 

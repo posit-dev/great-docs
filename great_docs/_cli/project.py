@@ -16,6 +16,7 @@ from .._project.layout import CONVENTIONAL_DOC_DIRS, Layout, _find_package_root
 from .._project.remote import HttpRemote
 from .._project.scaffold import update_gitignore
 from .._reference.exports import Exports
+from .._reference.sections import configured_objects
 from .._website import changelog as changelog_page
 from .._website import quarto_yml, website_overlay
 from ..core import GreatDocs
@@ -565,7 +566,7 @@ def scan(
         ref_classes_without_members = set()  # Classes with members: false
 
         for section in reference_config:
-            for item in section.get("contents", []):
+            for item in configured_objects(section.get("contents", [])):
                 if isinstance(item, str):
                     ref_items.add(item)
                 elif isinstance(item, dict):
