@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import os
 import tempfile
+from pathlib import Path
 
 import pytest
 
-from great_docs import BuildError, GreatDocs
-from great_docs import core
+from great_docs import BuildError, GreatDocs, core
 from great_docs._build import quarto
 from great_docs._build.quarto import QuartoNotFoundError, QuartoVersionError
-
+from great_docs.config import Config
 
 TROUBLESHOOTING_URL = "https://posit-dev.github.io/great-docs/recipes/fix-common-build-errors.html"
 
@@ -79,3 +80,22 @@ def test_build_reports_and_raises_quarto_not_found_when_quarto_missing(
             docs.build()
 
     assert capsys.readouterr().err == f"Error: {excinfo.value}\n"
+
+
+def test_environment_names_the_selected_source_directory_and_package_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    settings = Path("package/website/settings.yml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("freeze: true\n")
+    config = Config(Path("package"), config_path=settings)
+    monkeypatch.setenv("GREAT_DOCS_SOURCE_DIR", "stale-source")
+    monkeypatch.setenv("GREAT_DOCS_PACKAGE_ROOT", "stale-package")
+
+    env = quarto.environment(config)
+
+    assert env["GREAT_DOCS_SOURCE_DIR"] == str(settings.resolve().parent)
+    assert env["GREAT_DOCS_PACKAGE_ROOT"] == str((tmp_path / "package").resolve())
+    assert os.environ["GREAT_DOCS_SOURCE_DIR"] == "stale-source"
+    assert os.environ["GREAT_DOCS_PACKAGE_ROOT"] == "stale-package"

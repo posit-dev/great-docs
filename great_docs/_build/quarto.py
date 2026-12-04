@@ -128,7 +128,8 @@ def environment(config: Config) -> dict[str, str]:
     Use Python from a virtual environment in the project root (`.venv` or `venv`), falling
     back to the running interpreter. Prepend the project root and any existing `src/` and
     `python/` directories to `PYTHONPATH` so notebooks and pre-render scripts can import the
-    package without installing it.
+    package without installing it. Set `GREAT_DOCS_SOURCE_DIR` and `GREAT_DOCS_PACKAGE_ROOT`
+    to the absolute paths of the configuration directory and the package root.
 
     Parameters
     ----------
@@ -138,11 +139,13 @@ def environment(config: Config) -> dict[str, str]:
     Returns
     -------
     :
-        A copy of this process's environment with `QUARTO_PYTHON` and `PYTHONPATH` set, and
-        `PYTHONUTF8` defaulting to `1` so Python reads and writes UTF-8 on Windows.
+        A copy of this process's environment with the source directories, `QUARTO_PYTHON`
+        and `PYTHONPATH` set. `PYTHONUTF8` defaults to `1` so Python reads and writes UTF-8.
     """
     env = os.environ.copy()
     root = config.project_root
+    env["GREAT_DOCS_SOURCE_DIR"] = str(config.config_path.resolve().parent)
+    env["GREAT_DOCS_PACKAGE_ROOT"] = str(root.resolve())
     venv_pythons = (
         root / ".venv" / "bin" / "python",
         root / ".venv" / "Scripts" / "python.exe",
