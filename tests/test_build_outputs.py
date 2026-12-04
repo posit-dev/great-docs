@@ -101,7 +101,7 @@ def test_validate_rejects_pages_published_into_the_reference_output(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    "output", ["user-guide", "site_libs", "termshow", "assets/python", "scripts/python"]
+    "output", ["user-guide", "site_libs", "termshow", "assets/python", "_gd_scripts/python"]
 )
 def test_validate_rejects_a_reference_output_that_great_docs_fills(
     tmp_path: Path, output: str

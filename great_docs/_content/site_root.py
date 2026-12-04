@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, cast
 
 from yaml12 import format_yaml
 
+from .._build.ownership import RENDER_SCRIPTS_DIR
 from .._yaml import locate_front_matter
 from . import homepage as homepage_source
 from . import notebooks
@@ -120,7 +121,7 @@ _FILES = {
 
 _DIRECTORIES = {
     "assets": "copies `assets/` beside the configuration to `assets/`",
-    "scripts": "writes its scripts and pre-render scripts under `scripts/`",
+    RENDER_SCRIPTS_DIR: f"stages render scripts under `{RENDER_SCRIPTS_DIR}/`",
     "tags": "writes the tags index under `tags/`",
     "termshow": "writes rendered terminal recordings under `termshow/`",
     "notebooks": "writes marimo notebooks under `notebooks/`",

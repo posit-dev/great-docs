@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
+from .._build.ownership import RENDER_SCRIPTS_DIR
 from .._content import publish
 from .._content.naming import is_private_path
 from .._interlinks.sphinx_inventory import INVENTORY_FILENAME
@@ -90,15 +91,15 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
 
     pre_render: list[str] = []
     if config.freeze is not None or layout.freeze_dir.is_dir():
-        pre_render.append("scripts/restore-freeze.py")
+        pre_render.append(f"{RENDER_SCRIPTS_DIR}/restore-freeze.py")
     for script in config.pre_render:
-        entry = f"scripts/{Path(script).name}"
+        entry = f"{RENDER_SCRIPTS_DIR}/{Path(script).name}"
         if entry not in pre_render:
             pre_render.append(entry)
     if pre_render:
         project["pre-render"] = pre_render[0] if len(pre_render) == 1 else pre_render
 
-    post_render = [f"scripts/{Path(path).name}" for path in config.post_render]
+    post_render = [f"{RENDER_SCRIPTS_DIR}/{Path(path).name}" for path in config.post_render]
     if post_render:
         entries = [f'"{entry}"' if " " in entry else entry for entry in post_render]
         project["post-render"] = entries[0] if len(entries) == 1 else entries

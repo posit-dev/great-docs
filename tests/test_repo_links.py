@@ -56,8 +56,8 @@ def test_prepare_lists_the_authored_source_of_each_page(layout: Layout):
     manifest = json.loads((layout.build_dir / repo_links.MANIFEST).read_text(encoding="utf-8"))
     assert manifest == {"user-guide/overview.qmd": "docs/user_guide/01-overview.qmd"}
     assert count == 1
-    assert quarto_config["project"]["post-render"] == "scripts/repo-links.py"
-    assert (layout.build_dir / "scripts" / repo_links.SCRIPT).read_text() == _SCRIPT.read_text()
+    assert quarto_config["project"]["post-render"] == "_gd_scripts/repo-links.py"
+    assert (layout.build_dir / "_gd_scripts" / repo_links.SCRIPT).read_text() == _SCRIPT.read_text()
 
 
 def test_prepare_follows_existing_post_render_scripts(layout: Layout):
@@ -66,7 +66,10 @@ def test_prepare_follows_existing_post_render_scripts(layout: Layout):
 
     repo_links.prepare(layout.build_dir, quarto_config, _pages(layout), layout.package_root)
 
-    assert quarto_config["project"]["post-render"] == ["scripts/user.py", "scripts/repo-links.py"]
+    assert quarto_config["project"]["post-render"] == [
+        "scripts/user.py",
+        "_gd_scripts/repo-links.py",
+    ]
 
 
 @pytest.mark.parametrize("actions", [["issue"], "none", None])
@@ -77,7 +80,7 @@ def test_prepare_serves_every_site_with_a_repository(layout: Layout, actions: ob
     count = repo_links.prepare(layout.build_dir, quarto_config, _pages(layout), layout.package_root)
 
     assert count == 1
-    assert quarto_config["project"]["post-render"] == "scripts/repo-links.py"
+    assert quarto_config["project"]["post-render"] == "_gd_scripts/repo-links.py"
 
 
 def test_prepare_leaves_a_site_without_a_repository_alone(layout: Layout):

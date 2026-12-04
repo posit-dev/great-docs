@@ -16,6 +16,9 @@ QUARTO_YML_HEADER = (
     "# Configure settings in great-docs.yml instead.\n\n"
 )
 
+RENDER_SCRIPTS_DIR = "_gd_scripts"
+"""The private Quarto project directory containing staged render hooks"""
+
 
 GITIGNORE_CONTENT = """# Great Docs build directory
 # This directory is ephemeral and regenerated on each build

@@ -397,17 +397,28 @@ def test_post_render_scripts_publish_owned_files(
     monkeypatch.setattr(parallel_render, "render", partial(parallel_render.render, min_pages=1))
     docs = tmp_path / "docs"
     hooks = docs / "hooks"
+    scripts = docs / "scripts"
     hooks.mkdir(parents=True)
+    scripts.mkdir()
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "sample"\nversion = "1.0"\n')
     (docs / "great-docs.yml").write_text(
-        "freeze: false\nquarto:\n  project:\n"
+        "freeze: auto\npre_render: hooks/prepare.py\nsite_root:\n"
+        '  files: ["scripts/*.py", "**/restore-freeze.py", "**/prepared*.txt"]\n'
+        "quarto:\n  project:\n"
         "    post-render: [hooks/write schema.py, hooks/append.py]\n"
     )
     (docs / "index.qmd").write_text("---\ntitle: Home\n---\n\nHome page.\n")
     (docs / "details.qmd").write_text("---\ntitle: Details\n---\n\nDetails page.\n")
+    downloads = {"diff.py": b"# Public download\n", "prepare.py": b"# Public example\n"}
+    for name, source in downloads.items():
+        (scripts / name).write_bytes(source)
+    (hooks / "prepare.py").write_text(
+        'from pathlib import Path\nPath("prepared.txt").write_text("prepared")\n'
+    )
     (hooks / "write schema.py").write_text(
         "import os\nfrom pathlib import Path\n"
         'site = Path(os.environ["QUARTO_PROJECT_OUTPUT_DIR"])\n'
+        'assert Path("prepared.txt").read_text() == "prepared"\n'
         'assert (site / "index.html").is_file()\n'
         'assert (site / "details.html").is_file()\n'
         'target = site / "schema/brand.yml"\n'
@@ -425,8 +436,13 @@ def test_post_render_scripts_publish_owned_files(
     for _ in range(2):
         gd.build(jobs=jobs)
         assert (site / "schema/brand.yml").read_text() == "schema completed"
+        assert (site / "prepared.txt").read_text() == "prepared"
+        assert not (site / "_gd_scripts").exists()
         manifest = json.loads((site / ".great-docs-site.json").read_text())
         assert {"schema", "schema/brand.yml"} <= set(manifest["paths"])
+        for name, source in downloads.items():
+            assert (site / "scripts" / name).read_bytes() == source
+            assert f"scripts/{name}" in manifest["paths"]
         if jobs > 1:
             timings = json.loads((site / "build-timings.json").read_text())
             assert timings["render"]["processes"] == jobs
@@ -464,7 +480,7 @@ def test_freeze_custom_config_name(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     gd = GreatDocs(str(tmp_path), config_path=str(config))
     prepare_build_directory(gd, make_run(gd))
     monkeypatch.chdir(gd.layout.build_dir)
-    runpy.run_path(str(gd.layout.build_dir / "scripts/restore-freeze.py"))
+    runpy.run_path(str(gd.layout.build_dir / "_gd_scripts/restore-freeze.py"))
     assert (gd.layout.build_dir / "_freeze/result.json").read_text() == "cached"
 
 
@@ -521,7 +537,7 @@ def test_documentation_sources(source_project: tuple[Path, Path], explicit: bool
         "references.bib",
         "citation.csl",
         "style.css",
-        "scripts/prepare.py",
+        "_gd_scripts/prepare.py",
         "assets/logo.svg",
         "recipes/start.qmd",
         "custom/about.qmd",
@@ -534,7 +550,7 @@ def test_documentation_sources(source_project: tuple[Path, Path], explicit: bool
     assert (build / "user-guide" / guide_name).is_file()
     config = run.quarto_config
     assert config["project"]["output-dir"] == "_site"
-    assert "scripts/prepare.py" in config["project"]["pre-render"]
+    assert "_gd_scripts/prepare.py" in config["project"]["pre-render"]
     assert config["bibliography"] == "references.bib"
     assert {"file": "_includes/header.html"} in config["format"]["html"]["include-in-header"]
     assert gd.layout.package_root == root

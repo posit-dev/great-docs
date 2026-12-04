@@ -156,6 +156,11 @@ def test_files_outside_the_configuration_directory_are_rejected(tmp_path: Path, 
         ),
         ("site_root:\n  files: [reference/extra.json]\n", {}, "API reference"),
         (
+            'site_root:\n  files: ["_gd_scripts/*.py"]\n',
+            {"_gd_scripts/restore-freeze.py": ""},
+            "stages render scripts",
+        ),
+        (
             "reference:\n  output: api\nsite_root:\n  files: [api/extra.json]\n",
             {},
             "API reference under `api/`",
@@ -351,6 +356,7 @@ def test_listed_files_are_copied_and_published_as_resources(tmp_path: Path):
         "/data/b.csv",
         "/generated/**",
         "/raw.md",
+        "!/_gd_scripts/**",
     ]
     assert "!raw.md" in project["render"]
 

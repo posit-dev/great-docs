@@ -29,6 +29,7 @@ from typing import Any
 
 from yaml12 import format_yaml, parse_yaml
 
+from ..._build.ownership import RENDER_SCRIPTS_DIR
 from ..._yaml import YamlValue, split_front_matter
 from ..page_metadata import rendered_pages
 
@@ -36,7 +37,7 @@ SIDEBAR_IDS = ("reference", "cli-reference", "mcp-reference")
 """The sidebars Great Docs generates for its reference sections"""
 
 SCRIPT = "share-sidebars.py"
-"""The post-render script, copied from the package assets into `scripts/`"""
+"""The post-render script that restores shared sidebars on rendered pages"""
 
 MANIFEST = "_gd_sidebars.json"
 """What the post-render script needs, written to the build directory"""
@@ -103,7 +104,7 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
         _write_template(build_dir / plan.template, plan)
 
     project_config = quarto_config.setdefault("project", {})
-    entry = f"scripts/{SCRIPT}"
+    entry = f"{RENDER_SCRIPTS_DIR}/{SCRIPT}"
     post_render: YamlValue = project_config.get("post-render")
     if post_render is None:
         project_config["post-render"] = entry
@@ -111,8 +112,9 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
         scripts: list[YamlValue] = post_render if isinstance(post_render, list) else [post_render]
         project_config["post-render"] = [*scripts, entry]
 
-    (build_dir / "scripts").mkdir(exist_ok=True)
-    _ = shutil.copy2(Path(__file__).parents[2] / "assets" / SCRIPT, build_dir / "scripts" / SCRIPT)
+    scripts_dir = build_dir / RENDER_SCRIPTS_DIR
+    scripts_dir.mkdir(exist_ok=True)
+    _ = shutil.copy2(Path(__file__).parents[2] / "assets" / SCRIPT, scripts_dir / SCRIPT)
 
     _ = (build_dir / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return [plan.id for plan in plans]

@@ -22,7 +22,7 @@ from .._reference import sections as reference_sections
 from .._website import page_dates, quarto_extensions, quarto_yml, repo_links, scripts
 from .._website.navigation import shared_sidebar
 from . import content, outputs, reference
-from .ownership import GITIGNORE_CONTENT
+from .ownership import GITIGNORE_CONTENT, RENDER_SCRIPTS_DIR
 from .steps import Outcome, print_warning
 
 if TYPE_CHECKING:
@@ -101,7 +101,7 @@ def build_directory(
     build_dir.mkdir(parents=True, exist_ok=True)
     run.quarto_config = quarto_yml.write_initial(build_dir)
 
-    scripts_dir = build_dir / "scripts"
+    scripts_dir = build_dir / RENDER_SCRIPTS_DIR
     scripts_dir.mkdir(exist_ok=True)
 
     reference_dir = build_dir / config.reference_output
