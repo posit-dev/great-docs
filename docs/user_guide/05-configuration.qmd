@@ -848,7 +848,7 @@ sections:
     type: blog               # "blog" for listing page; omit for card grid
 ```
 
-Default sections get a card-grid index and sidebar navigation. Blog-type sections use Quarto's
+Default sections can generate a card-grid index and sidebar navigation. Blog-type sections use Quarto's
 native `listing:` directive. Posts are sorted by date and displayed with author, categories, and
 descriptions.
 
@@ -1190,6 +1190,20 @@ reference:
 ```
 
 If no `reference` config is provided, Great Docs auto-generates sections from discovered exports.
+
+### Reference Sidebar
+
+Set `reference.sidebar` to `false` to build the API reference without an automatic sidebar.
+The navbar still links to the index, which lists the reference pages.
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  sidebar: false
+```
+
+To supply a sidebar with your own links, use [`quarto.website.sidebar`](#navigation-and-footer).
+If you already list reference sections directly under `reference`, move them under
+`reference.sections` when adding the switch.
 
 ### Base Classes
 

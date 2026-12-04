@@ -19,6 +19,7 @@ import yaml
 
 from great_docs import GreatDocs
 from great_docs._apiref.api_reference import APIReference
+from great_docs._apiref.spec import ReferenceSpec
 from great_docs._build import reference
 from great_docs._build.log import BuildLog
 from great_docs._build.ownership import QUARTO_YML_HEADER
@@ -26,6 +27,7 @@ from great_docs._build.pipeline import Run
 from great_docs._build.steps import Outcome, Skipped
 from great_docs._interlinks.sphinx_inventory import decode
 from great_docs._reference import discovery_cache
+from great_docs._reference import sections as reference_sections
 from great_docs._reference.exports import Exports
 from great_docs._website import quarto_yml
 from great_docs._website.ai_agents import llms_txt
@@ -39,6 +41,17 @@ from tests.support import (
     write_config,
     write_pyproject,
 )
+
+
+def test_reference_sidebar_opt_out_keeps_the_navbar_link(tmp_path: Path) -> None:
+    config = write_config(tmp_path, "reference: {sidebar: false, output: api, title: API Docs}")
+    spec = ReferenceSpec("demo", [])
+
+    contribution = reference_sections.contribution(config, spec)
+
+    assert contribution.sidebars == ()
+    assert [link.href for link in contribution.navbar] == ["api/index.qmd"]
+    assert [link.text for link in contribution.navbar] == ["API Docs"]
 
 
 @pytest.mark.parametrize("dynamic", [False, True])

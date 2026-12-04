@@ -700,6 +700,48 @@ def test_card_index_keeps_subdirectory_groups_in_source_order():
     assert content.index("## Later") < content.index("10-later/z.qmd") < content.index("## Earlier")
 
 
+def test_sidebar_opt_out_keeps_the_section_navbar_and_card_index(tmp_path: Path) -> None:
+    source = tmp_path / "examples"
+    source.mkdir()
+    (source / "first.qmd").write_text("# First\n")
+    (source / "second.qmd").write_text("---\ntitle: Second\n---\nContent\n")
+    config = write_config(
+        tmp_path,
+        {
+            "breadcrumbs": True,
+            "sections": [{"title": "Examples", "dir": "examples", "index": True, "sidebar": False}],
+        },
+    )
+    layout = Layout.make(tmp_path)
+    (section,) = sections.read(config, layout, report=print)
+
+    published = sections.publish(
+        section,
+        config=config,
+        layout=layout,
+        pages=PageMap.make(config, layout, None, []),
+        add_dates=_without_dates,
+    )
+
+    assert published.sidebar is None
+    assert published.navbar.href == "examples/index.qmd"
+    for filename in ("index.qmd", "first.qmd", "second.qmd"):
+        front_matter, _ = split_front_matter((section.destination / filename).read_text())
+        assert front_matter.string("body-classes") == "gd-section-no-sidebar"
+    index = (section.destination / "index.qmd").read_text()
+    assert "first.qmd" in index
+    assert "second.qmd" in index
+
+
+def test_sidebar_switch_must_be_boolean(tmp_path: Path) -> None:
+    config = write_config(
+        tmp_path, 'sections: [{title: Examples, dir: examples, sidebar: "false"}]'
+    )
+
+    with pytest.raises(ValueError, match="sidebar must be true or false"):
+        sections.read(config, Layout.make(tmp_path), report=print)
+
+
 def test_read_stores_index_groups(tmp_path: Path):
     source = tmp_path / "examples"
     source.mkdir()
