@@ -7,7 +7,8 @@ when the site is served from the root of a domain, and never from a file. This s
 the rewriting. Script and style element contents, and comments, are left alone.
 
 Quarto 2 also leaves `.column-margin` content out of the page grid, so the homepage's
-metadata sidebar sits in the body column. This script puts it in the right margin.
+metadata sidebar sits in the body column. This script puts it in the right margin, in the
+container Quarto 1 writes around it.
 
 Quarto 1 gives the HTML tables of pandas and R data frames Bootstrap's table classes, and
 removes the border and styles pandas writes. Quarto 2 leaves them as written, so this script
@@ -27,6 +28,9 @@ _TOKEN = re.compile(
     r"|(?P<tag><[a-zA-Z][^>]*>)",
     re.DOTALL | re.IGNORECASE,
 )
+# A token, or the end of a `<div>`
+_ELEMENT = re.compile(_TOKEN.pattern + r"|(?P<div_end></div\s*>)", _TOKEN.flags)
+_SIDEBAR_CONTAINER = '<div class="no-row-height column-margin column-container">'
 _ATTRIBUTE = re.compile(r"""(\s(?:href|src|poster)=)(["'])/(?!/)""", re.IGNORECASE)
 _CLASS = re.compile(r"""\sclass=(["'])(?P<classes>[^"']*)\1""", re.IGNORECASE)
 _TAG_NAME = re.compile(r"<([a-zA-Z][a-zA-Z0-9-]*)")
@@ -106,27 +110,48 @@ def place_homepage_sidebar(html):
 
     Quarto 2 counts no `.column-margin` content as using the right margin, so it marks the
     page `fullcontent` and leaves `<main>` off the page grid. Great Docs writes the sidebar
-    directly in `<main>`, so the classes Quarto 1 writes on these three elements place it.
+    directly in `<main>`, so the classes Quarto 1 writes on `<body>` and `<main>` place it.
+    Quarto 1 also moves `column-margin` to a `column-container` div around the sidebar;
+    Quarto pads each child of that div after the first, so the sidebar must be its only child.
     """
     tags = [match.group("tag") for match in _TOKEN.finditer(html) if match.group("tag")]
     if not any({"column-margin", "gd-homepage-sidebar"} <= set(_classes(tag)) for tag in tags):
         return html
 
-    def token(match):
+    pieces = []
+    pos = 0
+    # The number of `<div>`s open in the sidebar, or `None` outside it
+    depth = None
+    for match in _ELEMENT.finditer(html):
+        pieces.append(html[pos : match.start()])
+        pos = match.end()
         markup = match.group("tag")
+        if match.group("div_end"):
+            if depth is not None:
+                depth -= 1
+                if depth == 0:
+                    depth = None
+                    pieces.append(match.group(0) + "</div>")
+                    continue
+            pieces.append(match.group(0))
+            continue
         if markup is None:
-            return match.group(0)
+            pieces.append(match.group(0))
+            continue
         name = _TAG_NAME.match(markup).group(1).lower()
         classes = _classes(markup)
         if name == "main" and "content" in classes:
-            return _change_classes(markup, add=("page-columns", "page-full"))
-        if name == "body":
-            return _change_classes(markup, remove=("fullcontent",))
-        if {"column-margin", "gd-homepage-sidebar"} <= set(classes):
-            return _change_classes(markup, add=("no-row-height", "column-container"))
-        return markup
-
-    return _TOKEN.sub(token, html)
+            markup = _change_classes(markup, add=("page-columns", "page-full"))
+        elif name == "body":
+            markup = _change_classes(markup, remove=("fullcontent",))
+        elif name == "div" and depth is not None:
+            depth += 1
+        elif name == "div" and {"column-margin", "gd-homepage-sidebar"} <= set(classes):
+            depth = 1
+            markup = _SIDEBAR_CONTAINER + _change_classes(markup, remove=("column-margin",))
+        pieces.append(markup)
+    pieces.append(html[pos:])
+    return "".join(pieces)
 
 
 def style_data_frames(html):
