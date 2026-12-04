@@ -34,6 +34,7 @@ __all__ = [
     "NOT_FOUND_PAGE",
     "Files",
     "GeneratedName",
+    "community_page_enabled",
     "find_generated",
     "find_pages",
     "generated_names",
@@ -75,20 +76,21 @@ class GeneratedName:
     """The source directory whose files may share this section's output"""
 
 
-_PROJECT_PAGES: dict[str, str | None] = {
-    "changelog": "changelog.enabled: false",
-    "citation": None,
-    "code-of-conduct": None,
-    "contributing": None,
-    "license": None,
-    "package-info": "package_info_page.enabled: false",
-    "roadmap": None,
-    "security": "show_security: false",
+_COMMUNITY_PAGE_SETTINGS = {
+    "citation": "show_citation",
+    "code-of-conduct": "show_code_of_conduct",
+    "contributing": "show_contributing",
+    "license": "show_licence",
+    "roadmap": "show_roadmap",
+    "security": "show_security",
 }
-"""
-The stems of the project pages that a page beside the configuration replaces, each with
-the setting that stops Great Docs generating it, or `None` when no setting does
-"""
+
+_PROJECT_PAGES = {
+    "changelog": "changelog.enabled",
+    "package-info": "package_info_page.enabled",
+    **_COMMUNITY_PAGE_SETTINGS,
+}
+"""The stems of replaceable project pages and the settings for their generators"""
 
 _FILES = {
     "_quarto.yml": "writes the Quarto project configuration `_quarto.yml`",
@@ -180,6 +182,7 @@ def generated_names(
             replaceable=True,
         )
         for stem in _PROJECT_PAGES
+        if stem not in _COMMUNITY_PAGE_SETTINGS or community_page_enabled(config, stem)
     )
     names.extend(_llms_txt_names(config))
     if config.sitemap_enabled:
@@ -640,6 +643,11 @@ def validate(config: Config, layout: Layout) -> None:
             )
 
 
+def community_page_enabled(config: Config, stem: str) -> bool:
+    """Check whether the project enables the named community page generator"""
+    return bool(config[_COMMUNITY_PAGE_SETTINGS[stem]])
+
+
 def generator_off_switch(page: Path) -> str | None:
     """
     Find the setting that stops Great Docs generating the project page `page` replaces
@@ -653,9 +661,10 @@ def generator_off_switch(page: Path) -> str | None:
     -------
     :
         The setting as written in the configuration, such as `changelog.enabled: false`,
-        or `None` when `page` replaces no project page or no setting stops its generation.
+        or `None` when `page` has no generated counterpart.
     """
-    return _PROJECT_PAGES.get(page.stem)
+    setting = _PROJECT_PAGES.get(page.stem)
+    return f"{setting}: false" if setting is not None else None
 
 
 def remove_generated_page(layout: Layout, page: Path) -> Path | None:

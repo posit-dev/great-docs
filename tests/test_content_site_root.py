@@ -306,7 +306,7 @@ def test_a_root_page_replaces_the_generated_project_page(tmp_path: Path, capsys)
     assert "Ours" in (docs.layout.build_dir / "contributing.md").read_text(encoding="utf-8")
     out = capsys.readouterr().out
     assert "in place of the generated contributing.qmd" in out
-    assert "⚠️" not in out
+    assert "set `show_contributing: false`" in out
 
 
 def test_replacing_a_switchable_project_page_warns_with_its_switch(tmp_path: Path, capsys):

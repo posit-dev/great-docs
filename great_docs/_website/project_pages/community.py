@@ -4,16 +4,23 @@ Pages copied from a project's contributing guide, code of conduct, roadmap and s
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlsplit, urlunsplit
 
+from ..._content import site_root
+from ..._source_refs import source_reference_spans
 from .. import page_dates
+from . import citation, licence
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from ..._project.layout import Layout
     from ...config import Config
 
-__all__ = ["PAGES", "SECURITY", "CommunityPage", "write_pages"]
+__all__ = ["Published", "write_pages"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -36,16 +43,7 @@ class CommunityPage:
     """The translation key of the page's link text on the homepage"""
 
 
-SECURITY = CommunityPage(
-    source="SECURITY.md",
-    in_github_dir=True,
-    filename="security.qmd",
-    title="Security Policy",
-    label_key="security_policy",
-)
-"""The security policy page, written only when `show_security` is enabled"""
-
-PAGES = (
+_PAGES = (
     CommunityPage(
         source="CONTRIBUTING.md",
         in_github_dir=True,
@@ -67,51 +65,86 @@ PAGES = (
         title="Roadmap",
         label_key="project_roadmap",
     ),
-    SECURITY,
+    CommunityPage(
+        source="SECURITY.md",
+        in_github_dir=True,
+        filename="security.qmd",
+        title="Security Policy",
+        label_key="security_policy",
+    ),
 )
 """The community pages, in the order the homepage links them"""
 
 
-def write_pages(
-    config: Config, layout: Layout, authors: list[dict[str, Any]]
-) -> list[CommunityPage]:
-    """
-    Write community pages from the project's Markdown files
+@dataclass(frozen=True, kw_only=True)
+class Published:
+    """The site's destinations for links to community pages"""
 
-    Each page uses its own title and the source text with an initial `# ` heading removed.
-    The security policy page is written only when `show_security` is enabled.
+    policies: tuple[CommunityPage, ...]
+    """The community Markdown pages, in homepage link order"""
+
+    licence: str | None
+    """The licence page filename if published"""
+
+    citation: str | None
+    """The citation page filename if published"""
+
+
+def write_pages(config: Config, layout: Layout, authors: list[dict[str, Any]]) -> Published:
+    """
+    Publish community Markdown and find the site's community page links
+
+    Use an authored site-root page when it replaces a generated page. Resolve
+    repository-relative links to the community pages the site actually publishes.
 
     Parameters
     ----------
     config
-        The Great Docs configuration.
+        The Great Docs configuration, including the page generators to run.
     layout
-        The package root holding the source Markdown files and the build directory
-        to write the community pages into.
+        The package root with the community Markdown files and the build directory
+        where community pages publish.
     authors
         The configured authors, with local portrait paths replaced by site URLs.
 
     Returns
     -------
     :
-        The pages written, in the order of `PAGES`.
+        The community destinations, including any licence and citation pages.
     """
-    package_root = layout.package_root
-    written: list[CommunityPage] = []
-    for page in PAGES:
-        if page is SECURITY and not config.show_security:
+    authored = {page.stem: page.name for page in site_root.find_pages(config, layout)}
+    policy_sources: dict[CommunityPage, Path] = {}
+    for page in _PAGES:
+        source = layout.package_root / page.source
+        if not source.is_file() and page.in_github_dir:
+            source = layout.package_root / ".github" / page.source
+        if not source.is_file():
             continue
-        source = package_root / page.source
-        if not source.exists() and page.in_github_dir:
-            source = package_root / ".github" / page.source
-        if not source.exists():
-            continue
+        stem = Path(page.filename).stem
+        if (replacement := authored.get(stem)) is not None:
+            policy_sources[replace(page, filename=replacement)] = source
+        elif site_root.community_page_enabled(config, stem):
+            policy_sources[page] = source
 
+    links = {source.resolve(): page.filename for page, source in policy_sources.items()}
+    licence_page = _published_filename(config, layout, licence.FILENAME, authored)
+    citation_page = _published_filename(config, layout, citation.FILENAME, authored)
+    for source_name, output in (
+        (licence.SOURCE_FILENAME, licence_page),
+        (citation.SOURCE_FILENAME, citation_page),
+    ):
+        source = layout.package_root / source_name
+        if output is not None and source.is_file():
+            links[source.resolve()] = output
+
+    for page, source in policy_sources.items():
+        if Path(page.filename).stem in authored:
+            continue
         text = source.read_text(encoding="utf-8")
-        lines = text.split("\n")
-        if lines and lines[0].startswith("# "):
-            text = "\n".join(lines[1:]).lstrip()
-
+        heading, _, body = text.partition("\n")
+        if heading.startswith("# "):
+            text = body.lstrip()
+        text = _rebase_links(text, source.parent, links)
         content = f"""---
 title: "{page.title}"
 ---
@@ -121,5 +154,36 @@ title: "{page.title}"
         _ = (layout.build_dir / page.filename).write_text(
             page_dates.add_to_page(content, source, config, authors), encoding="utf-8"
         )
-        written.append(page)
-    return written
+    return Published(policies=tuple(policy_sources), licence=licence_page, citation=citation_page)
+
+
+def _published_filename(
+    config: Config, layout: Layout, generated: str, authored: Mapping[str, str]
+) -> str | None:
+    """Find an authored or generated project page for a link"""
+    stem = Path(generated).stem
+    if (replacement := authored.get(stem)) is not None:
+        return replacement
+    if site_root.community_page_enabled(config, stem) and (layout.build_dir / generated).is_file():
+        return generated
+    return None
+
+
+def _rebase_links(text: str, directory: Path, published: Mapping[Path, str]) -> str:
+    """Point relative links to community files at their published pages"""
+    for start, end in reversed(source_reference_spans(text)):
+        try:
+            url = urlsplit(text[start:end])
+            path = unquote(url.path)
+            if url.scheme or url.netloc or not path or path.startswith("/"):
+                continue
+            destination = published.get((directory / path).resolve())
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if destination is not None:
+            # Quarto leaves URLs with queries as written, including their extensions.
+            if url.query:
+                destination = Path(destination).with_suffix(".html").name
+            updated = urlunsplit(("", "", destination, url.query, url.fragment))
+            text = text[:start] + updated + text[end:]
+    return text

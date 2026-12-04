@@ -310,8 +310,21 @@ show_dates: false
 # Show author attribution with dates
 show_author: true
 
-# Show security policy page (from SECURITY.md)
+# Generated Community Pages
+# -------------------------
+# Write these pages when their corresponding project files exist.
+# Generate a page from CONTRIBUTING.md
+show_contributing: true
+# Generate a page from CODE_OF_CONDUCT.md
+show_code_of_conduct: true
+# Generate a page from ROADMAP.md
+show_roadmap: true
+# Generate a page from SECURITY.md
 show_security: true
+# Generate a page from LICENSE
+show_licence: true
+# Generate a page from CITATION.cff
+show_citation: true
 
 # Changelog (repository releases)
 # ---------------------------
@@ -386,6 +399,9 @@ site_root:
 # : index - (default) separate homepage from the README / index source
 # : user_guide - the first user-guide page becomes the landing page
 homepage: index
+
+# Show the generated metadata margin on the homepage.
+show_homepage_metadata: true
 
 # User Guide
 # ----------

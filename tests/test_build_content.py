@@ -287,6 +287,117 @@ def test_a_user_guide_homepage_writes_the_project_pages_but_not_the_readme(tmp_p
     assert not (docs.layout.build_dir / "index.qmd").exists()
 
 
+@pytest.mark.parametrize(
+    ("setting", "stem"),
+    [
+        ("show_code_of_conduct", "code-of-conduct"),
+        ("show_contributing", "contributing"),
+        ("show_roadmap", "roadmap"),
+        ("show_licence", "license"),
+        ("show_citation", "citation"),
+    ],
+)
+def test_each_project_page_can_be_disabled(tmp_path: Path, setting: str, stem: str) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "docs/great-docs.yml": f"{setting}: false\n",
+            "docs/conduct.qmd": "# Our Conduct\n",
+            "CODE_OF_CONDUCT.md": "# Code of Conduct\n",
+            "CONTRIBUTING.md": "# Contributing\n",
+            "ROADMAP.md": "# Roadmap\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    config = docs._config
+    layout = docs.layout
+    run = make_run(docs)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.site_root_pages(run, config, layout, page_authors=run.page_authors)
+
+    assert (layout.build_dir / "conduct.qmd").is_file()
+    home = (layout.build_dir / "index.qmd").read_text()
+    for page in ("code-of-conduct", "contributing", "roadmap", "license", "citation"):
+        assert (layout.build_dir / f"{page}.qmd").exists() == (page != stem)
+        assert (f"{page}.qmd" in home) == (page != stem)
+
+
+def test_community_links_follow_published_pages(tmp_path: Path) -> None:
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "docs/great-docs.yml": "show_roadmap: false\n",
+            "docs/code-of-conduct.md": "# Authored conduct\n\n## Be kind\n",
+            ".github/CONTRIBUTING.md": (
+                "# Contributing\n\n[Conduct](../CODE_OF_CONDUCT.md?view=full#be-kind)\n"
+                "[Licence][licence]\n\n[licence]: ../LICENSE\n\n"
+                '<a href="../CITATION.cff#citation">Citation</a>\n\n'
+                "[Roadmap](../ROADMAP.md)\n"
+                "[Other project](https://example.org/CODE_OF_CONDUCT.md)\n"
+                "`[Example](../CODE_OF_CONDUCT.md)`\n"
+            ),
+            "CODE_OF_CONDUCT.md": "# Project conduct\n",
+            "ROADMAP.md": "# Roadmap\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    config = docs._config
+    layout = docs.layout
+    run = make_run(docs)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.site_root_pages(run, config, layout, page_authors=run.page_authors)
+
+    contribution = (layout.build_dir / "contributing.qmd").read_text()
+    assert "[Conduct](code-of-conduct.html?view=full#be-kind)" in contribution
+    assert "[licence]: license.qmd" in contribution
+    assert '<a href="citation.qmd#citation">Citation</a>' in contribution
+    assert "[Roadmap](../ROADMAP.md)" in contribution
+    assert "[Other project](https://example.org/CODE_OF_CONDUCT.md)" in contribution
+    assert "`[Example](../CODE_OF_CONDUCT.md)`" in contribution
+    assert not (layout.build_dir / "code-of-conduct.qmd").exists()
+    assert "Authored conduct" in (layout.build_dir / "code-of-conduct.md").read_text()
+    assert "(code-of-conduct.md)" in (layout.build_dir / "index.qmd").read_text()
+
+
+@pytest.mark.parametrize("source", ["index.qmd", "README.md", "user_guide/01-intro.qmd"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_homepage_metadata_is_independent_of_community_pages(
+    tmp_path: Path, source: str, enabled: bool
+) -> None:
+    mode = "user_guide" if source.startswith("user_guide/") else "index"
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "great-docs.yml": (
+                f"homepage: {mode}\nshow_homepage_metadata: {str(enabled).lower()}\n"
+            ),
+            source: "# Introduction\n\nWelcome to the project.\n",
+            "CONTRIBUTING.md": "# Contributing\n\nSend a pull request.\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    guide = discover_user_guide(docs)
+    layout = docs.layout
+    config = docs._config
+    run = make_run(docs, user_guide=guide)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    if mode == "user_guide":
+        content.user_guide(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+
+    home = (layout.build_dir / "index.qmd").read_text()
+    assert "Welcome to the project." in home
+    assert (".gd-homepage-sidebar" in home) is enabled
+    for filename in ("contributing.qmd", "license.qmd", "citation.qmd"):
+        assert (layout.build_dir / filename).is_file()
+        assert (filename in home) is enabled
+
+
 def test_the_user_guide_step_publishes_pages_with_a_sidebar_and_navbar_link(tmp_path: Path):
     docs = _project(
         tmp_path,

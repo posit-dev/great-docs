@@ -142,7 +142,9 @@ def homepage(
     _ = licence.write_page(config, layout, metadata["license"], page_authors, report=print)
     citation_ref = (
         source_ref(config, layout.package_root, warn=print_warning)
-        if run.project.repository is not None and (layout.package_root / "CITATION.cff").is_file()
+        if config.show_citation
+        and run.project.repository is not None
+        and (layout.package_root / citation.SOURCE_FILENAME).is_file()
         else "main"
     )
     _ = citation.write_page(

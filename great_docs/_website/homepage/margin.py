@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ..._project.layout import Layout
     from ..._project.repository import Repository
     from ...config import Config
-    from ..project_pages.community import CommunityPage
+    from ..project_pages.community import Published
 
 __all__ = ["render"]
 
@@ -62,14 +62,14 @@ def render(
     metadata: Manifest,
     repository: Repository | None,
     package_name: str | None,
-    community_pages: Sequence[CommunityPage],
+    community_pages: Published,
     llms_txt: Sequence[str],
 ) -> str:
     """
     Render the homepage sidebar as Markdown
 
-    The sidebar links to the licence, citation and package-info pages when they are in the
-    build directory, so it is rendered after them.
+    The sidebar links to the community and package information pages that the site publishes.
+    Return empty Markdown when `show_homepage_metadata` is disabled.
 
     Parameters
     ----------
@@ -85,7 +85,7 @@ def render(
     package_name
         The package name, for the PyPI link, the curated skill and the citation link.
     community_pages
-        The community pages written for the site.
+        The site's destinations for the community pages.
     llms_txt
         The `llms.txt` files the site publishes, which the sidebar links to.
 
@@ -94,13 +94,15 @@ def render(
     :
         The sidebar's Markdown, or `""` if no section has entries.
     """
+    if not config.show_homepage_metadata:
+        return ""
     lang = config.lang
     build_dir = layout.build_dir
     sections = [
         *_links(config, metadata, repository, package_name, lang),
         *_ai_agents(config, layout.package_root, package_name, lang, llms_txt=llms_txt),
         *_developers(config, metadata, repository, lang),
-        *_community(build_dir, metadata, package_name, community_pages, lang),
+        *_community(metadata, package_name, community_pages, lang),
         *_meta(config, build_dir, metadata, lang),
     ]
     return "\n".join(sections)
@@ -419,10 +421,9 @@ def _icon_row(icons: list[str]) -> str:
 
 
 def _community(
-    build_dir: Path,
     metadata: Manifest,
     package_name: str | None,
-    community_pages: Sequence[CommunityPage],
+    community_pages: Published,
     lang: str,
 ) -> list[str]:
     """
@@ -430,14 +431,12 @@ def _community(
 
     Parameters
     ----------
-    build_dir
-        The Quarto project directory, which may hold `license.qmd` and `citation.qmd`.
     metadata
         The package metadata, with the licence identifier.
     package_name
         The package name, for the citation link.
     community_pages
-        The community pages written for the site.
+        The site's destinations for the community pages.
     lang
         The site language.
 
@@ -447,25 +446,26 @@ def _community(
         The heading and one line per link, or no lines if there are no links.
     """
     items = [
-        f"[{translate(page.label_key, lang)}]({page.filename})<br>" for page in community_pages
+        f"[{translate(page.label_key, lang)}]({page.filename})<br>"
+        for page in community_pages.policies
     ]
 
-    if (build_dir / "license.qmd").exists():
+    if (licence := community_pages.licence) is not None:
         full_licence = translate("full_license", lang)
         licence_id: str = metadata.get("license", "")
         info = get_license_info(licence_id) if licence_id else None
         if info is not None:
             items.append(
-                f'<a href="license.qmd">{full_licence}</a> '
+                f'<a href="{licence}">{full_licence}</a> '
                 f'<span title="{html.escape(info.full_name)}" '
                 f'class="gd-spdx-badge">{info.spdx_id}</span><br>'
             )
         else:
-            items.append(f"[{full_licence}](license.qmd)<br>")
+            items.append(f"[{full_licence}]({licence})<br>")
 
-    if (build_dir / "citation.qmd").exists():
+    if (citation := community_pages.citation) is not None:
         citing = translate("citing", lang)
-        items.append(f"[{citing} {package_name or 'this package'}](citation.qmd)<br>")
+        items.append(f"[{citing} {package_name or 'this package'}]({citation})<br>")
 
     if not items:
         return []

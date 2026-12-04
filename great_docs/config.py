@@ -1466,6 +1466,11 @@ class Config:
         return self["display_name"]
 
     @property
+    def show_homepage_metadata(self) -> bool:
+        """Whether to show the generated metadata margin on the homepage"""
+        return bool(self["show_homepage_metadata"])
+
+    @property
     def homepage(self) -> str:
         """
         Get the homepage mode ('index' or 'user_guide')
@@ -1736,6 +1741,16 @@ class Config:
     def show_security(self) -> bool:
         """Whether to show the security policy page when SECURITY.md exists."""
         return bool(self["show_security"])
+
+    @property
+    def show_licence(self) -> bool:
+        """Whether to generate a page for the project's licence file"""
+        return bool(self["show_licence"])
+
+    @property
+    def show_citation(self) -> bool:
+        """Whether to generate a page for the project's citation file"""
+        return bool(self["show_citation"])
 
     @property
     def lang(self) -> str:

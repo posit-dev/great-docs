@@ -694,6 +694,13 @@ homepage: user_guide
 | `index` (default) | Separate homepage from README / `index.qmd`. "User Guide" appears as a navbar link. |
 | `user_guide` | First User Guide page becomes the landing page. Left sidebar shows the UG table of contents. Right sidebar shows project metadata. No separate "User Guide" navbar link. |
 
+### Homepage Metadata
+
+Set `show_homepage_metadata: false` to hide the generated margin with project links,
+authors and other metadata. The setting applies to an authored Markdown homepage, a
+README homepage and a homepage taken from the User Guide. Community pages such as
+`contributing.html` still publish according to their own settings.
+
 ### Homepage Front Matter
 
 In `index` mode, the homepage preserves its source file's front matter, including `execute`,
@@ -1505,8 +1512,26 @@ The timestamp records the site's last build.
 ```{.yaml filename="docs/great-docs.yml"}
 show_dates: true       # Enable/disable page metadata (default: false)
 show_author: true      # Show author attribution when enabled (default: true)
-show_security: true    # Show security policy page from SECURITY.md (default: true)
 ```
+
+### Community Pages
+
+Great Docs generates these pages when the corresponding project files exist. Set a page's
+option to `false` to keep an authored page at its existing URL without generating a second
+copy.
+
+| Setting | Project file | Generated URL |
+|---------|--------------|---------------|
+| `show_contributing` | `CONTRIBUTING.md` | `contributing.html` |
+| `show_code_of_conduct` | `CODE_OF_CONDUCT.md` | `code-of-conduct.html` |
+| `show_roadmap` | `ROADMAP.md` | `roadmap.html` |
+| `show_security` | `SECURITY.md` | `security.html` |
+| `show_licence` | `LICENSE` | `license.html` |
+| `show_citation` | `CITATION.cff` | `citation.html` |
+
+All six settings default to `true`. For example, if your site already publishes
+`conduct.html`, keep its source page in your documentation and set
+`show_code_of_conduct: false`.
 
 ### Author Attribution
 

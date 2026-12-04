@@ -17,9 +17,10 @@ if TYPE_CHECKING:
     from ..._project.layout import Layout
     from ...config import Config
 
-__all__ = ["FILENAME", "write_page"]
+__all__ = ["FILENAME", "SOURCE_FILENAME", "write_page"]
 
 FILENAME = "license.qmd"
+SOURCE_FILENAME = "LICENSE"
 
 
 def write_page(
@@ -53,10 +54,10 @@ def write_page(
     Returns
     -------
     :
-        The path of the written page, or `None` if the project has no `LICENSE` file.
+        The written page, or `None` when disabled or missing `LICENSE`.
     """
-    source = layout.package_root / "LICENSE"
-    if not source.exists():
+    source = layout.package_root / SOURCE_FILENAME
+    if not config.show_licence or not source.is_file():
         return None
 
     licence_text = source.read_text(encoding="utf-8")
