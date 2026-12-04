@@ -123,7 +123,8 @@ def write_readme(
     Write the homepage from the project's index page or README
 
     Use the first available source, or generate a landing page from package metadata if no
-    source exists. Preserve the source's front matter and lower its headings by one level.
+    source exists. Preserve the source's front matter and lower its headings by one level,
+    and fence a README's HTML blocks as raw HTML.
     Honour an explicit `toc` setting; otherwise, disable the table of contents. Add
     `gd-homepage` to the source's `body-classes`.
 
@@ -228,6 +229,9 @@ def write_readme(
     if sources:
         # The README's headings sit one level below the homepage's
         body = readme.bump_heading_levels(body)
+        # A README is written for GitHub, which reads no Markdown in its HTML blocks
+        if sources[0].name in source.README_NAMES:
+            body = readme.fence_html_blocks(body)
 
     sidebar = _sidebar(
         config,
