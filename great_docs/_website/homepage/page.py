@@ -245,13 +245,14 @@ def write_readme(
         # README headings sit below the homepage title.
         body = readme.bump_heading_levels(body)
 
-    sidebar = _sidebar(
+    community_pages = community.write_pages(config, layout, page_authors)
+    sidebar = margin.render(
         config,
         layout,
         metadata=metadata,
         repository=repository,
         package_name=package_name,
-        page_authors=page_authors,
+        community_pages=community_pages,
         llms_txt=llms_txt,
     )
 
@@ -339,13 +340,14 @@ def write_blended(
     # Preserve the front matter title so Quarto's title block matches other user guide pages.
     content = set_front_matter_option(content, "toc", False)
 
-    sidebar = _sidebar(
+    community_pages = community.write_pages(config, layout, page_authors)
+    sidebar = margin.render(
         config,
         layout,
         metadata=metadata,
         repository=repository,
         package_name=package_name,
-        page_authors=page_authors,
+        community_pages=community_pages,
         llms_txt=llms_txt,
     )
     hero_html, _ = _hero(
@@ -428,50 +430,3 @@ def _hero(
         pages=pages,
     )
     return html, found.body if html else None
-
-
-def _sidebar(
-    config: Config,
-    layout: Layout,
-    *,
-    metadata: Manifest,
-    repository: Repository | None,
-    package_name: str | None,
-    page_authors: list[dict[str, Any]],
-    llms_txt: Sequence[str],
-) -> str:
-    """
-    Write the community pages and render the homepage's metadata sidebar
-
-    Parameters
-    ----------
-    config
-        The Great Docs configuration.
-    layout
-        The package root to read community pages and discover curated skills, and
-        the build directory to write community pages and check for linked pages.
-    metadata
-        The package metadata.
-    repository
-        The selected repository, used for GitHub author-profile fallbacks.
-    package_name
-        The package name, or `None` if it is unknown.
-    page_authors
-        The configured authors, with local portrait paths replaced by site URLs.
-    llms_txt
-        The `llms.txt` files the site publishes.
-
-    Returns
-    -------
-    :
-        The sidebar's Markdown, or `""` when it has no sections.
-    """
-    return margin.render(
-        config,
-        layout,
-        metadata=metadata,
-        repository=repository,
-        package_name=package_name,
-        community_pages=community.write_pages(config, layout, page_authors),
-        llms_txt=llms_txt,
-    )

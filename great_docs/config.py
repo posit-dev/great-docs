@@ -1681,6 +1681,16 @@ class Config:
         return bool(self["show_security"])
 
     @property
+    def show_licence(self) -> bool:
+        """Whether to generate a page for the project's licence file"""
+        return bool(self["show_licence"])
+
+    @property
+    def show_citation(self) -> bool:
+        """Whether to generate a page for the project's citation file"""
+        return bool(self["show_citation"])
+
+    @property
     def lang(self) -> str:
         """The site language as a BCP 47 tag, from `quarto.format.html.lang`"""
         return self["quarto.format.html.lang"]
