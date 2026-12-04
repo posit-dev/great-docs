@@ -20,6 +20,16 @@ SITE_KEY = "{site_name}"
 _KEYS = re.compile(r"(\{page_title\}|\{site_name\})")
 
 
+_SITE_NAME_MARKUP = re.compile(r"[<*`\[\~^]|(?<!\w)_|&(?:#\w+|\w+);")
+
+
+def has_site_name_markup(site_name: str) -> bool:
+    """
+    Recognise site names that can contain Markdown, HTML or shortcodes
+    """
+    return _SITE_NAME_MARKUP.search(site_name) is not None
+
+
 def is_valid(template: object) -> TypeGuard[str]:
     """
     Check whether a configured title template can be applied

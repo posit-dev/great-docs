@@ -201,14 +201,15 @@ def page_title(title: str | None, site_name: str | None, config: Config) -> str 
     """
     if title is None or not site_name:
         return None
+    site_title = (
+        site_name if seo_title.has_site_name_markup(site_name) else metadata.as_metadata(site_name)
+    )
     if not title.strip():
-        return metadata.as_metadata(site_name)
+        return site_title
     template = seo_title.template(config)
     if template is None:
         return None
-    return seo_title.apply(
-        template, title, metadata.as_metadata(site_name), escape=metadata.as_metadata
-    )
+    return seo_title.apply(template, title, site_title, escape=metadata.as_metadata)
 
 
 def page_entries(

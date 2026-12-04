@@ -2,17 +2,22 @@
 Social card metadata rendered from site and page options
 """
 
+import io
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+from bs4 import BeautifulSoup
 from yaml12 import format_yaml
 
 import great_docs
+from great_docs._build import pipeline, quarto
+from great_docs._build.log import BuildLog
 from great_docs._website import page_metadata, social_cards
 from great_docs.config import Config
+from tests.support import StubRemote, write_config
 
 pytestmark = pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
 
@@ -129,3 +134,60 @@ def test_pages_with_their_own_tags_keep_them_alone(tmp_path):
     assert plain["og:type"] == ["website"]
     assert plain["og:url"] == ["https://docs.example.com/pkg/plain.html"]
     assert plain["og:title"] == ["Plain | Pkg"]
+
+
+@pytest.mark.parametrize(("seo", "separator"), [(True, "|"), (False, "–")])
+def test_formatted_site_name_has_plain_browser_and_card_titles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seo: bool, separator: str
+) -> None:
+    site_title = "Posit SDK <small>{{< env PROJECT_VERSION >}}</small> & *Tools*"
+    write_config(
+        tmp_path,
+        {
+            "reference": False,
+            "seo": {"enabled": seo},
+            "site_root": {"pages": ["quickstart.qmd", "custom.qmd"]},
+            "quarto": {"website": {"title": site_title, "navbar": {"left": ["quickstart.qmd"]}}},
+        },
+    )
+    (tmp_path / "index.qmd").write_text('---\ntitle: ""\n---\n\nWelcome.\n')
+    (tmp_path / "quickstart.qmd").write_text(
+        '---\ntitle: "Quick *Start* & Work"\n---\n\nQuick start guide.\n'
+    )
+    (tmp_path / "custom.qmd").write_text(
+        "---\ntitle: Custom\n"
+        "open-graph: {title: Curated card}\n"
+        "twitter-card: {title: Custom social card}\n"
+        "---\n\nCustom metadata.\n"
+    )
+    monkeypatch.setenv("PROJECT_VERSION", "0.17.0")
+    docs = great_docs.GreatDocs(project_path=str(tmp_path))
+    config = docs._config
+    pipeline.prepare_for_freeze(
+        config, docs.layout, BuildLog(stream=io.StringIO()), remote=StubRemote()
+    )
+    subprocess.run(
+        ["quarto", "render"],
+        cwd=docs.layout.build_dir,
+        env=quarto.environment(config),
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    output = docs.layout.build_dir / "_site"
+    plain_site_name = "Posit SDK 0.17.0 & Tools"
+    start = BeautifulSoup((output / "quickstart.html").read_text(), "html.parser")
+    expected = f"Quick Start & Work {separator} {plain_site_name}"
+    assert start.title.get_text() == expected
+    assert start.find("meta", property="og:title")["content"] == expected
+    assert start.find("meta", attrs={"name": "twitter:title"})["content"] == expected
+    assert start.select_one(".navbar-title small").get_text() == "0.17.0"
+    assert start.select_one(".navbar-title em").get_text() == "Tools"
+
+    index = BeautifulSoup((output / "index.html").read_text(), "html.parser")
+    assert index.title.get_text() == plain_site_name
+    assert index.find("meta", property="og:title")["content"] == plain_site_name
+
+    custom = BeautifulSoup((output / "custom.html").read_text(), "html.parser")
+    assert custom.find("meta", property="og:title")["content"] == "Curated card"
+    assert custom.find("meta", attrs={"name": "twitter:title"})["content"] == "Custom social card"
