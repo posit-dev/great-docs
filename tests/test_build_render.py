@@ -68,6 +68,33 @@ def test_site_stops_after_a_lasting_failure(
     assert quarto_render.call_count == renders
 
 
+def test_site_names_the_signal_that_stopped_quarto(tmp_path: Path, quarto_render: MagicMock):
+    _ = write_config(tmp_path)
+    quarto_render.return_value = quarto.RenderResult(-9, "", [])
+    log = MagicMock(spec=BuildLog)
+
+    with pytest.raises(StepError) as error:
+        _ = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
+
+    assert error.value.message == (
+        "Quarto render failed: Quarto was stopped by SIGKILL"
+        " (the system may have run out of memory)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("returncode", "expected"),
+    [
+        (1, "Quarto render failed"),
+        (137, "Quarto render failed: Quarto was stopped by SIGKILL"),
+        (-15, "Quarto render failed: Quarto was stopped by SIGTERM"),
+        (-200, "Quarto render failed: Quarto was stopped by signal 200"),
+    ],
+)
+def test_failure_message_names_a_signal(returncode: int, expected: str):
+    assert quarto.failure_message(returncode).startswith(expected)
+
+
 def test_site_warns_when_quarto_renders_no_pages(tmp_path: Path, quarto_render: MagicMock):
     _ = write_config(tmp_path)
     quarto_render.return_value = EMPTY
