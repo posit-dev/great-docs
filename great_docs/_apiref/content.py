@@ -213,6 +213,8 @@ class MemberPage(Page):
     contents: list[Any] = field(default_factory=list[Any])
     link_only: bool = False
     """Whether an authored page at this path already documents the member"""
+    target_anchor: str = ""
+    """The member's fragment when its authored page documents several objects"""
 
 
 @dataclass

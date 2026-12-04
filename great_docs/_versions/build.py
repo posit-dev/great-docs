@@ -903,12 +903,23 @@ def _rebuild_api_from_snapshot(
         Relative paths of API pages, with `.html` extensions.
     """
     from great_docs._api_evolution.model import ApiSnapshot
+    from great_docs._apiref.spec import SpecPage
 
     snap = ApiSnapshot.load(snapshot_path)
     directory = _reference_dir(config)
     ref_dir = dest_dir / directory
 
     snapshot_symbols = set(snap.symbols.keys())
+    reference_config = quarto_config.get("api-reference") or {}
+    grouped_paths = {
+        SpecPage.make(item).path
+        for section in reference_config.get("sections") or ()
+        for item in section.get("contents") or ()
+        if isinstance(item, dict) and item.get("kind") == "page"
+    }
+    # The historical snapshot cannot establish every object on a live grouped page.
+    for path in grouped_paths:
+        (ref_dir / f"{path}.qmd").unlink(missing_ok=True)
 
     # --- Prune existing pages not in the snapshot ---
     if ref_dir.exists():
@@ -986,7 +997,7 @@ def _rebuild_api_from_snapshot(
     # classes like {.doc-label ...}) vs. a plain placeholder. Rich pages are preserved and pruned;
     # plain/missing pages are regenerated from the snapshot.
     _has_rich_index = False
-    if index_path.exists():
+    if index_path.exists() and not grouped_paths:
         _idx_content = index_path.read_text(encoding="utf-8")
         _has_rich_index = "{.doc-" in _idx_content
 
@@ -1024,7 +1035,12 @@ def _rebuild_api_from_snapshot(
 
     generated.append(f"{directory}/index.html")
 
-    _prune_quarto_sidebar(quarto_config, directory, snapshot_symbols)
+    _prune_quarto_sidebar(
+        quarto_config,
+        directory,
+        snapshot_symbols,
+        excluded_paths={f"{directory}/{path}.qmd" for path in grouped_paths - snapshot_symbols},
+    )
 
     if config is not None:
         _write_snapshot_inventory(dest_dir, snap, config)
@@ -1428,7 +1444,11 @@ def _prune_reference_index(index_qmd: Path, valid_symbols: set[str]) -> None:
 
 
 def _prune_quarto_sidebar(
-    quarto_config: dict[str, Any], section: str, valid_symbols: set[str]
+    quarto_config: dict[str, Any],
+    section: str,
+    valid_symbols: set[str],
+    *,
+    excluded_paths: set[str] | None = None,
 ) -> None:
     """
     Remove sidebar entries for section pages absent from the version
@@ -1445,11 +1465,14 @@ def _prune_quarto_sidebar(
         Directory of the section's pages, such as `reference`.
     valid_symbols
         Names of the symbols the version has.
+    excluded_paths
+        Additional page paths relative to the Quarto project to remove from navigation.
 
     Returns
     -------
     :
     """
+    excluded_paths = excluded_paths or set()
     for sidebar in quarto_config.get("website", {}).get("sidebar", []):
         contents = sidebar.get("contents", [])
         if not contents:
@@ -1460,6 +1483,9 @@ def _prune_quarto_sidebar(
                 if isinstance(c, str) and c.startswith(f"{section}/"):
                     return True
                 if isinstance(c, dict):
+                    href = c.get("href")
+                    if isinstance(href, str) and href in excluded_paths:
+                        return True
                     sub = c.get("contents", [])
                     if sub and _has_section_ref(sub):
                         return True
@@ -1473,6 +1499,12 @@ def _prune_quarto_sidebar(
             new_items: list = []
             changed = False
             for item in items:
+                href = item.get("href") if isinstance(item, dict) else item
+                if isinstance(href, str) and href in excluded_paths:
+                    changed = True
+                    if not isinstance(item, dict) or not item.get("contents"):
+                        continue
+                    item = {key: value for key, value in item.items() if key != "href"}
                 if isinstance(item, str) and item.startswith(f"{section}/"):
                     if "/" in item.replace(f"{section}/", "", 1):
                         # Keep entries in subdirectories such as `<section>/cli/`.
