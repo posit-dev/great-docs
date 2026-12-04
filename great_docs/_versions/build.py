@@ -1898,6 +1898,7 @@ def _render_version(
     on_progress: Callable[[int, int], None] | None = None,
     *,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> tuple[str, int, str, str, list[dict[str, Any]]]:
     """
     Render a version's Quarto project, retrying once after a transient failure
@@ -1912,6 +1913,8 @@ def _render_version(
         Called as each page starts, with its position and the total page count.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -1925,10 +1928,15 @@ def _render_version(
         if on_progress is not None:
             on_progress(progress.current, progress.total)
 
+    def render() -> quarto.RenderResult:
+        return quarto.render(
+            Path(build_dir), env, on_page=on_page, no_execute=no_execute, no_freeze=no_freeze
+        )
+
     try:
-        result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
+        result = render()
         if result.failed_transiently:
-            result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
+            result = render()
     except OSError as e:
         return (build_dir, -1, "", str(e), [])
     return (build_dir, result.returncode, "", result.stderr, result.page_timings)
@@ -1941,6 +1949,7 @@ def render_versions_parallel(
     progress_callback: Callable[[int, int, int], None] | None = None,
     *,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> list[tuple[str, int, str, str, list[dict[str, Any]]]]:
     """
     Run `quarto render` in parallel for each version build directory
@@ -1958,6 +1967,8 @@ def render_versions_parallel(
         `(slot_index, current_page, total_pages)`.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -1973,7 +1984,9 @@ def render_versions_parallel(
             if progress_callback is not None:
                 progress_callback(slot, current, total)
 
-        return _render_version(str(build_dir), env_vars, _on_progress, no_execute=no_execute)
+        return _render_version(
+            str(build_dir), env_vars, _on_progress, no_execute=no_execute, no_freeze=no_freeze
+        )
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         return list(pool.map(_run, range(len(build_dirs)), build_dirs))
@@ -2172,6 +2185,7 @@ def run_versioned_build(
     quarto_config: dict[str, Any],
     documented_symbols: Callable[[str], list[str]] | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> dict[str, Any]:
     """
     Build and assemble the configured documentation versions
@@ -2222,6 +2236,8 @@ def run_versioned_build(
         those snapshots contain only the package's top-level exports.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -2310,12 +2326,13 @@ def run_versioned_build(
                 default_description,
                 structured_data,
                 authored_dir=authored_dir,
+                no_freeze=no_freeze,
             )
         _prune_missing_sidebar_pages(version_config, ver_dir)
         _adjust_quarto_config_for_version(version_config, entry, latest_tag)
         _add_upcoming_status_data(version_config, ver_dir)
         # Last, so the trimmed sidebars reflect every change above
-        shared_sidebar.prepare(ver_dir, version_config)
+        shared_sidebar.prepare(ver_dir, version_config, no_freeze=no_freeze)
         quarto_yml.write(ver_dir, version_config)
         pages_by_version[entry.tag] = pages
         dir_by_tag[entry.tag] = ver_dir
@@ -2363,6 +2380,7 @@ def run_versioned_build(
         max_workers=max_workers,
         progress_callback=progress_callback,
         no_execute=no_execute,
+        no_freeze=no_freeze,
     )
 
     errors_render: list[str] = []
@@ -2412,8 +2430,11 @@ def run_versioned_build(
                 if page_timings:
                     timings_by_version[tag] = page_timings
         else:
+            detail = quarto.render_error_detail(
+                stderr, Path(build_dir), layout.source_dir, quarto_env
+            )
             errors_render.append(
-                f"Version {tag}: Quarto render failed (exit {returncode})\n{stderr}"
+                f"Version {tag}: Quarto render failed (exit {returncode})\n{detail}"
             )
 
     errors.extend(errors_render)

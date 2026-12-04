@@ -135,7 +135,7 @@ def _share_sidebars(root: Path) -> tuple[str, dict[str, Any]]:
     stream = io.StringIO()
     config = _config(root)
     passes.shared_sidebars(
-        cast("Run", SimpleNamespace(watch=False, quarto_config=config)),
+        cast("Run", SimpleNamespace(watch=False, quarto_config=config, no_freeze=False)),
         cast("Config", SimpleNamespace(has_versions=False)),
         cast("Layout", SimpleNamespace(build_dir=root)),
         BuildLog(stream=stream),
@@ -262,6 +262,18 @@ def test_prepare_keeps_freeze_cache_of_pages_it_edits(tmp_path: Path):
         "prepared_yaml": "",
         "rendered_yaml": "---\nsidebar: false\n---\n\n",
     }
+
+
+def test_prepare_keeps_sidebar_edits_when_freeze_is_bypassed(tmp_path: Path) -> None:
+    root = _write_project(tmp_path / "proj")
+    options = root / "_gd_options.json"
+    options.write_text("{}")
+
+    shared_sidebar.prepare(root, _config(root), no_freeze=True)
+
+    member = root / "reference" / "Frame.shape.qmd"
+    assert "sidebar: false" in member.read_text()
+    assert options.read_text() == "{}"
 
 
 def test_prepare_writes_templates_and_manifest(tmp_path: Path):

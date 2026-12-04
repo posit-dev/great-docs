@@ -63,7 +63,9 @@ PREVIEW_ENV = "GREAT_DOCS_PREVIEW"
 _INPUT_SUFFIXES = (".qmd", ".md", ".markdown", ".rmd", ".Rmd", ".rmarkdown", ".ipynb")
 
 
-def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
+def prepare(
+    build_dir: Path, quarto_config: dict[str, Any], *, no_freeze: bool = False
+) -> list[str]:
     """
     Arrange for each long reference sidebar to be rendered once
 
@@ -81,6 +83,8 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
     quarto_config
         The project's Quarto configuration, changed in place when a sidebar
         is shared.
+    no_freeze
+        Whether the build bypasses the freeze cache.
 
     Returns
     -------
@@ -110,7 +114,11 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
         for directory in plan.tag_dirs:
             _tag_directory(build_dir / directory, plan.id)
         _write_template(build_dir / plan.template, plan)
-    _hide_sidebar(build_dir, dict.fromkeys(page for plan in plans for page in plan.hidden))
+    _hide_sidebar(
+        build_dir,
+        dict.fromkeys(page for plan in plans for page in plan.hidden),
+        no_freeze=no_freeze,
+    )
 
     project_config = quarto_config.setdefault("project", {})
     entry = f"{RENDER_SCRIPTS_DIR}/{SCRIPT}"
@@ -570,8 +578,8 @@ def _tag_directory(directory: Path, sidebar_id: str) -> None:
     _ = path.write_text(format_yaml(meta) + "\n", encoding="utf-8")
 
 
-def _hide_sidebar(build_dir: Path, pages: Iterable[str]) -> None:
-    """Turn the sidebar off in pages' front matter, keeping their freeze cache valid"""
+def _hide_sidebar(build_dir: Path, pages: Iterable[str], *, no_freeze: bool) -> None:
+    """Turn the sidebar off in pages' front matter"""
     edits: dict[str, tuple[str, str]] = {}
     for page in pages:
         path = build_dir / page
@@ -579,7 +587,8 @@ def _hide_sidebar(build_dir: Path, pages: Iterable[str]) -> None:
         after = set_front_matter_option(before, "sidebar", False)
         _ = path.write_text(after, encoding="utf-8")
         edits[page] = (before, after)
-    freeze.record_edits(build_dir, edits)
+    if not no_freeze:
+        freeze.record_edits(build_dir, edits)
 
 
 def _write_template(path: Path, plan: _Plan) -> None:

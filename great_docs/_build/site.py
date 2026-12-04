@@ -180,6 +180,7 @@ def update_quarto_config(run: Run, config: Config, layout: Layout, *, remote: Re
         pages=content.page_map(config, layout, run.user_guide),
         report=print,
         warn=print_warning,
+        no_freeze=run.no_freeze,
     )
 
 

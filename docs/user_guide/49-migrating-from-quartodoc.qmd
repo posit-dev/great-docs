@@ -336,6 +336,9 @@ Run `great-docs build`, then `great-docs preview`. The build log warns about pro
 migration tends to leave behind, such as a generated page that no navbar item or sidebar reaches,
 or a file in `site_root.files` that the site does not contain.
 
+Replace `quarto render -M freeze:false` with `great-docs build --no-freeze` to execute
+page code for a CI check while preserving the existing `_freeze/` cache for later builds.
+
 ## Next Steps
 
 - [Configuration](05-configuration.qmd) lists every `great-docs.yml` option

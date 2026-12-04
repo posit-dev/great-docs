@@ -124,6 +124,38 @@ def test_versioned_build_renders_each_version_from_the_configuration_in_memory(t
     assert seen["passed"]["website"] == {"title": "Prepared"}
 
 
+def test_bypass_omits_restore_and_save_and_writes_page_metadata(tmp_path: Path) -> None:
+    write_pyproject(tmp_path, "sample")
+    write_config(tmp_path, {"freeze": True, "reference": False, "pre_render": ["prepare.py"]})
+    (tmp_path / "index.qmd").write_text("---\ntitle: Home\n---\n\nFind the example.\n")
+    (tmp_path / "prepare.py").write_text("")
+    docs = GreatDocs(str(tmp_path))
+    docs.layout.freeze_dir.mkdir()
+    saved_page = docs.layout.freeze_dir / "index" / "execute-results"
+    saved_page.mkdir(parents=True)
+    cache = saved_page / "html.json"
+    cache.write_bytes(b"saved")
+
+    with (
+        stubbed_build(
+            run=("prepare.build_directory", "content.assets", "site.update_quarto_config")
+        ),
+        patch.object(pipeline.finish, "save_freeze_cache", autospec=True) as save,
+        patch.object(pipeline.freeze, "_authored_hash", autospec=True) as authored_hash,
+    ):
+        docs.build(no_freeze=True)
+
+    config = quarto_yml.read(docs.layout.build_dir)
+    assert config["project"]["pre-render"] == "_gd_scripts/prepare.py"
+    assert not (docs.layout.build_dir / "_gd_scripts" / "restore-freeze.py").exists()
+    page = (docs.layout.build_dir / "index.qmd").read_text()
+    assert "Find the example." in page
+    assert "open-graph:\n  title: Home | sample" in page
+    assert cache.read_bytes() == b"saved"
+    save.assert_not_called()
+    authored_hash.assert_not_called()
+
+
 def test_freeze_preparation_of_a_versioned_project_writes_the_configuration(tmp_path: Path):
     docs = _versioned_docs(tmp_path)
     log = BuildLog(stream=io.StringIO())
@@ -163,7 +195,7 @@ def test_gitlab_pages_url_is_a_build_default_without_changing_discovery(
     assert docs.layout.load_config().site_url == explicit
 
 
-@pytest.mark.parametrize("mode", ["build", "freeze", "watch"])
+@pytest.mark.parametrize("mode", ["build", "freeze", "watch", "watch-no-freeze"])
 def test_gitlab_pages_addresses_reach_build_freeze_and_watch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
@@ -188,6 +220,7 @@ def test_gitlab_pages_addresses_reach_build_freeze_and_watch(
         inputs: watch.WatchInputs | None = None,
         port: int | None = None,
         no_execute: bool = False,
+        no_freeze: bool = False,
     ) -> None:
         rebuild(layout)
 
@@ -197,12 +230,15 @@ def test_gitlab_pages_addresses_reach_build_freeze_and_watch(
                 docs._config, docs.layout, BuildLog(stream=io.StringIO()), remote=docs._remote
             )
         else:
-            docs.build(watch=mode == "watch", refresh=False)
+            docs.build(
+                watch=mode.startswith("watch"), refresh=False, no_freeze=mode == "watch-no-freeze"
+            )
         calls = stubs.steps["content.assets"].call_args_list
 
-    assert len(calls) == (2 if mode == "watch" else 1)
+    assert len(calls) == (2 if mode.startswith("watch") else 1)
     for call in calls:
         current, configured = call.args[:2]
+        assert current.no_freeze is (mode == "watch-no-freeze")
         assert current.identity.url == "https://team.gitlab.io/package/"
         assert current.identity.base_url == "https://canonical.example.org/"
         assert configured.site_url == current.identity.url

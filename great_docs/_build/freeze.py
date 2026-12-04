@@ -145,6 +145,7 @@ def write_page_metadata(
     structured_data: StructuredData | None,
     *,
     authored_dir: Path | None = None,
+    no_freeze: bool = False,
 ) -> None:
     """
     Write page metadata and record the source hashes used to reuse frozen results
@@ -166,6 +167,8 @@ def write_page_metadata(
         The JSON-LD to add to eligible pages.
     authored_dir
         Documentation sources, when available, including their native Quarto cache.
+    no_freeze
+        Whether to write page metadata without checking or recording frozen results.
     """
     inputs: dict[str, _PageInput] = {}
     project_root = project_dir.resolve()
@@ -209,7 +212,12 @@ def write_page_metadata(
             inputs[stem.as_posix()]["resources"] = resources
 
     _ = page_metadata.write_to_pages(
-        project_dir, quarto_config, config, default, structured_data, record=record
+        project_dir,
+        quarto_config,
+        config,
+        default,
+        structured_data,
+        record=None if no_freeze else record,
     )
     if inputs:
         options_path = project_dir / _OPTIONS

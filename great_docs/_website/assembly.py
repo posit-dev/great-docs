@@ -61,6 +61,7 @@ def assemble(
     pages: PageMap,
     report: Callable[[str], None],
     warn: Callable[[str], None],
+    no_freeze: bool = False,
 ) -> None:
     """
     Merge Great Docs' site-wide settings into a Quarto configuration
@@ -111,6 +112,8 @@ def assemble(
         navigation.
     warn
         Callback for warnings about the social card image.
+    no_freeze
+        Whether the build executes without a freeze cache.
 
     Returns
     -------
@@ -126,7 +129,7 @@ def assemble(
     has_repository = repo is not None
     build_dir = layout.build_dir
 
-    quarto_defaults.register(quarto_config, config, layout)
+    quarto_defaults.register(quarto_config, config, layout, no_freeze=no_freeze)
     scripts.add_resources(config, quarto_config, has_repository=has_repository)
     project_resources.register(quarto_config, config, layout)
     quarto_defaults.register_site(quarto_config, config, layout, report=report)

@@ -220,8 +220,12 @@ def test_build_rejects_invalid_watch_port(
     assert not docs.layout.build_dir.exists()
 
 
+@pytest.mark.parametrize("no_freeze", [False, True])
 def test_watch_propagates_preview_failure_after_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    no_freeze: bool,
 ) -> None:
     docs = _project(tmp_path)
     docs.layout.build_dir.mkdir(parents=True)
@@ -231,13 +235,23 @@ def test_watch_propagates_preview_failure_after_cleanup(
     monkeypatch.setattr(preview, "wait", lambda: 1)
 
     def start_preview(command: list[str], **kwargs: object) -> _Preview:
-        assert command == ["quarto", "preview", "--no-browser", "--port", "4200", "--no-execute"]
+        execution = ["--render", "all", "-M", "freeze:false"] if no_freeze else ["--no-execute"]
+        assert command == ["quarto", "preview", "--no-browser", "--port", "4200", *execution]
         return preview
 
     monkeypatch.setattr(subprocess, "Popen", start_preview)
 
     with pytest.raises(BuildError, match="exit status 1"):
-        watch.serve(docs.layout, {}, lambda staging: {}, {}, None, port=4200, no_execute=True)
+        watch.serve(
+            docs.layout,
+            {},
+            lambda staging: {},
+            {},
+            None,
+            port=4200,
+            no_execute=not no_freeze,
+            no_freeze=no_freeze,
+        )
 
     assert "Quarto preview failed with exit status 1" in capsys.readouterr().err
     assert not (docs.layout.cache_dir / "watch").exists()

@@ -48,6 +48,11 @@ from . import options as _options
     help="Render the site without executing code cells",
 )
 @click.option(
+    "--no-freeze",
+    is_flag=True,
+    help="Execute pages without using or saving the freeze cache",
+)
+@click.option(
     "--versions",
     "version_filter",
     type=str,
@@ -112,6 +117,7 @@ def build(
     jobs: str | None = None,
     config_path: str | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> None:
     """
     Build your documentation site
@@ -132,6 +138,7 @@ def build(
     Use '--no-refresh' to skip API discovery for faster rebuilds when your
     package's public API hasn't changed.
     Use '--no-execute' to render pages without running their code cells.
+    Use '--no-freeze' to execute pages without using or saving the freeze cache.
 
     When multi-version documentation is configured, use '--versions' to
     build only specific versions, or '--latest-only' to skip historical
@@ -169,6 +176,8 @@ def build(
     """
     if port is not None and not watch:
         raise click.BadParameter("requires --watch", param_hint="--port")
+    if no_freeze and no_execute:
+        raise click.BadParameter("cannot be used with --no-execute", param_hint="--no-freeze")
 
     try:
         if from_repo:
@@ -194,6 +203,7 @@ def build(
                 shallow=shallow,
                 config_path=config_path,
                 no_execute=no_execute,
+                no_freeze=no_freeze,
                 report=click.echo,
             )
             if preview_after:
@@ -220,6 +230,7 @@ def build(
                 jobs=jobs,
                 watch_port=port,
                 no_execute=no_execute,
+                no_freeze=no_freeze,
             )
     except KeyboardInterrupt:
         click.echo("\n👋 Stopped watching")
