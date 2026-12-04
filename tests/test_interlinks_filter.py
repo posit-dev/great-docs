@@ -496,3 +496,91 @@ def test_an_alias_of_this_project_links_a_package_level_name(tmp_path):
 
     assert out.count(f"/{uri}") == 2
     assert '"p.findinds()"' in out
+
+
+# Two classes claim `flush`, so only the scope of a documented object resolves it.
+_SCOPE_INDEX = """
+return {
+  add_function_parentheses = true,
+  callable_roles = { ["function"] = true, ["method"] = true },
+  prefixes = {},
+  role_synonyms = {},
+  ambiguous = { ["flush"] = true },
+  names = {
+    ["mypkg.Frame"] = {{ uri = "/reference/Frame.html", domain = "py", role = "class",
+                         ["local"] = true }},
+    ["mypkg.Frame.write"] = {{ uri = "/reference/Frame.write.html", domain = "py",
+                               role = "method", ["local"] = true }},
+    ["mypkg.Frame.flush"] = {{ uri = "/reference/Frame.flush.html", domain = "py",
+                               role = "method", ["local"] = true }},
+    ["mypkg.Cache.flush"] = {{ uri = "/reference/Cache.flush.html", domain = "py",
+                               role = "method", ["local"] = true }},
+    ["mypkg.run"] = {{ uri = "/reference/run.html", domain = "py", role = "function",
+                       ["local"] = true }},
+    ["mypkg.other.run"] = {{ uri = "/reference/other.run.html", domain = "py",
+                             role = "function", ["local"] = true }},
+    ["run"] = {{ uri = "/reference/other.run.html", domain = "py", role = "function",
+                 ["local"] = true }},
+    ["mypkg.Frame.missing"] = {{ uri = "https://ext.example/missing.html", domain = "py",
+                                 role = "method", source = "ext" }},
+  },
+}
+"""
+
+
+@pytest.mark.parametrize(
+    "markdown,present,absent",
+    [
+        # A sibling method, from the empty anchor of a single-object page
+        (
+            "::: {#mypkg.Frame.write}\n:::\n\nSee [](`~flush`).",
+            ["/reference/Frame.flush.html", '"flush()"'],
+            ["Cache.flush"],
+        ),
+        # The display text is the reference as written
+        ("::: {#mypkg.Frame.write}\n:::\n\nSee [](`flush`).", ['"flush()"'], []),
+        # A member of the class, from a heading that carries the anchor
+        ("## Frame {#mypkg.Frame}\n\nSee [](`flush`).", ["/reference/Frame.flush.html"], []),
+        # A name that resolves as written keeps its target
+        ("::: {#mypkg.Frame.write}\n:::\n\nSee [](`run`).", ["/reference/other.run.html"], []),
+        # Only local objects answer in a scope
+        ("::: {#mypkg.Frame.write}\n:::\n\nSee [](`missing`).", ['"missing"'], ["Link"]),
+        # Before any anchor, and in code spans, there is no scope
+        ("See [](`flush`).\n\n::: {#mypkg.Frame.write}\n:::\n", ['"flush"'], ["Link"]),
+        ("::: {#mypkg.Frame.write}\n:::\n\nCall `flush()`.", ['"flush()"'], ["Link"]),
+        # An identifier that names no documented object starts no scope
+        ("::: {#notes}\n:::\n\nSee [](`flush`).", ['"flush"'], ["Link"]),
+    ],
+)
+def test_a_reference_resolves_in_its_objects_scope(markdown, present, absent, tmp_path):
+    """Resolve a reference that fails as written in the scope of the documented object"""
+    out = _run_filter(markdown + "\n", _SCOPE_INDEX, tmp_path)
+
+    for fragment in present:
+        assert fragment in out
+    for fragment in absent:
+        assert fragment not in out
+
+
+def test_resolves_agrees_with_the_filter_in_a_scope(tmp_path):
+    """Match `Index.resolves` with a scope to the filter inside an object's documentation"""
+    local = {"domain": "py", "role": "method", "is_local": True}
+    index = Index(
+        names={
+            "mypkg.Frame.write": (IndexEntry(uri="/reference/Frame.write.html", **local),),
+            "mypkg.Frame.flush": (IndexEntry(uri="/reference/Frame.flush.html", **local),),
+            "mypkg.Cache.flush": (IndexEntry(uri="/reference/Cache.flush.html", **local),),
+            "mypkg.Frame.close": (
+                IndexEntry(
+                    uri="https://ext.example/close.html", domain="py", role="method", source="ext"
+                ),
+            ),
+        },
+        dropped={"flush": ("mypkg.Cache.flush", "mypkg.Frame.flush")},
+    )
+
+    for name in ("flush", "close", "nope"):
+        out = _run_filter_over_written_index(
+            f"::: {{#mypkg.Frame.write}}\n:::\n\n[](`{name}`)\n", index, tmp_path
+        )
+        assert ("gdls-link" in out) == index.resolves(name, scope="mypkg.Frame.write"), name
