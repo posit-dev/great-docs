@@ -6932,6 +6932,11 @@ def test_write_homepage_citation_parsing():
         assert "Bob Jones" in content
         assert "@Manual{" in content  # BibTeX
         assert "APA" in content
+        # Escaped, since Quarto 2 reads bare brackets as a span
+        assert (
+            "Smith, A. & Jones, B. (2024). *My Package* (Version 1.0.0) "
+            "\\[Computer software\\]. https://example.com" in content
+        )
         assert "RIS" in content
 
 
