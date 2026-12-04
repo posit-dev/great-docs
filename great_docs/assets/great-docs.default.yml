@@ -400,6 +400,9 @@ site_root:
 # : user_guide - the first user-guide page becomes the landing page
 homepage: index
 
+# Show the generated metadata margin on the homepage.
+show_homepage_metadata: true
+
 # User Guide
 # ----------
 # Where the User Guide .qmd files live, and optionally how they are ordered.

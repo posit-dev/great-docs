@@ -363,6 +363,41 @@ def test_community_links_follow_published_pages(tmp_path: Path) -> None:
     assert "(code-of-conduct.md)" in (layout.build_dir / "index.qmd").read_text()
 
 
+@pytest.mark.parametrize("source", ["index.qmd", "README.md", "user_guide/01-intro.qmd"])
+@pytest.mark.parametrize("enabled", [True, False])
+def test_homepage_metadata_is_independent_of_community_pages(
+    tmp_path: Path, source: str, enabled: bool
+) -> None:
+    mode = "user_guide" if source.startswith("user_guide/") else "index"
+    docs = _project(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "example"\nversion = "1.0"\n',
+            "great-docs.yml": (
+                f"homepage: {mode}\nshow_homepage_metadata: {str(enabled).lower()}\n"
+            ),
+            source: "# Introduction\n\nWelcome to the project.\n",
+            "CONTRIBUTING.md": "# Contributing\n\nSend a pull request.\n",
+            "LICENSE": "MIT License\n",
+            "CITATION.cff": 'title: "Example"\nauthors: []\n',
+        },
+    )
+    guide = discover_user_guide(docs)
+    layout = docs.layout
+    config = docs._config
+    run = make_run(docs, user_guide=guide)
+    content.homepage(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    if mode == "user_guide":
+        content.user_guide(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+
+    home = (layout.build_dir / "index.qmd").read_text()
+    assert "Welcome to the project." in home
+    assert (".gd-homepage-sidebar" in home) is enabled
+    for filename in ("contributing.qmd", "license.qmd", "citation.qmd"):
+        assert (layout.build_dir / filename).is_file()
+        assert (filename in home) is enabled
+
+
 def test_the_user_guide_step_publishes_pages_with_a_sidebar_and_navbar_link(tmp_path: Path):
     docs = _project(
         tmp_path,

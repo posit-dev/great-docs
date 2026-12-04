@@ -1430,6 +1430,11 @@ class Config:
         return self["display_name"]
 
     @property
+    def show_homepage_metadata(self) -> bool:
+        """Whether to show the generated metadata margin on the homepage"""
+        return bool(self["show_homepage_metadata"])
+
+    @property
     def homepage(self) -> str:
         """
         Get the homepage mode ('index' or 'user_guide')

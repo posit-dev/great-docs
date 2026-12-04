@@ -694,6 +694,13 @@ homepage: user_guide
 | `index` (default) | Separate homepage from README / `index.qmd`. "User Guide" appears as a navbar link. |
 | `user_guide` | First User Guide page becomes the landing page. Left sidebar shows the UG table of contents. Right sidebar shows project metadata. No separate "User Guide" navbar link. |
 
+### Homepage Metadata
+
+Set `show_homepage_metadata: false` to hide the generated margin with project links,
+authors and other metadata. The setting applies to an authored Markdown homepage, a
+README homepage and a homepage taken from the User Guide. Community pages such as
+`contributing.html` still publish according to their own settings.
+
 ### Homepage Front Matter
 
 In `index` mode, the homepage preserves its source file's front matter, including `execute`,

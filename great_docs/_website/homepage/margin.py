@@ -69,6 +69,7 @@ def render(
     Render the homepage sidebar as Markdown
 
     The sidebar links to the community and package information pages that the site publishes.
+    Return empty Markdown when `show_homepage_metadata` is disabled.
 
     Parameters
     ----------
@@ -93,6 +94,8 @@ def render(
     :
         The sidebar's Markdown, or `""` if no section has entries.
     """
+    if not config.show_homepage_metadata:
+        return ""
     lang = config.lang
     build_dir = layout.build_dir
     sections = [

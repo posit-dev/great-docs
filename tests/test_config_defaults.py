@@ -79,6 +79,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     # Added after the snapshot: pages and files published at the site root.
     "site_root": {"pages": None, "files": []},
     "homepage": "index",
+    "show_homepage_metadata": True,
     "user_guide": None,
     "bibliography": [],
     "csl": None,
