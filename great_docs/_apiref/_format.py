@@ -97,9 +97,10 @@ def escape_indents(s: str) -> str:
     -------
     :
         The text with each run of four spaces as four `&nbsp;` entities and each
-        newline as `<br>`.
+        newline as `<br>`, a raw HTML inline for Quarto 2 as in `code_html`.
     """
-    return s.replace(" " * 4, "&nbsp;" * 4).replace("\n", "<br>")
+    br = "`<br>`{=html}" if _is_q2() else "<br>"
+    return s.replace(" " * 4, "&nbsp;" * 4).replace("\n", br)
 
 
 def markdown_escape(s: str) -> str:
@@ -171,6 +172,58 @@ _CODE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _LIST_ITEM_RE = re.compile(r"^ {0,3}(?:[-*+:]|\d+[.)])(?:[ \t]|$)")
 
 
+def _code_blocks(lines: list[str]) -> list[tuple[int, int, bool]]:
+    """
+    Find the code blocks of docstring Markdown, as the start and end of their lines
+
+    A run of lines indented by four or more spaces is a code block when it follows a blank
+    line and does not continue a list item or a definition. Each block is returned with
+    whether it is indented; an indented block ends at its last non-blank line, and a fenced
+    block includes its fences.
+    """
+    blocks: list[tuple[int, int, bool]] = []
+    fence: str | None = None
+    start = 0
+    in_list = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if fence is not None:
+            if line.strip().startswith(fence) and not line.strip().lstrip(fence[0]):
+                fence = None
+                blocks.append((start, i + 1, False))
+            i += 1
+            continue
+        opening = _CODE_FENCE_RE.match(line)
+        if opening is not None:
+            fence = opening.group(1)
+            start = i
+            i += 1
+            continue
+        indented = line.startswith(("    ", "\t"))
+        after_blank = i == 0 or not lines[i - 1].strip()
+        if indented and line.strip() and after_blank and not in_list:
+            end = i
+            while end < len(lines) and (
+                not lines[end].strip() or lines[end].startswith(("    ", "\t"))
+            ):
+                end += 1
+            while not lines[end - 1].strip():
+                end -= 1
+            blocks.append((i, end, True))
+            i = end
+            continue
+        if _LIST_ITEM_RE.match(line):
+            in_list = True
+        elif line.strip() and not line[0].isspace() and after_blank:
+            in_list = False
+        i += 1
+    # A fence that never closes runs to the end of the text
+    if fence is not None:
+        blocks.append((start, len(lines), False))
+    return blocks
+
+
 def fence_indented_code(s: str) -> str:
     """
     Rewrite the indented code blocks of docstring Markdown as fenced code blocks
@@ -185,56 +238,96 @@ def fence_indented_code(s: str) -> str:
         return s
     lines = s.split("\n")
     output: list[str] = []
-    fence: str | None = None
-    in_list = False
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        if fence is not None:
-            if line.strip().startswith(fence) and not line.strip().lstrip(fence[0]):
-                fence = None
-            output.append(line)
-            i += 1
+    pos = 0
+    for start, end, indented in _code_blocks(lines):
+        if not indented:
             continue
-        opening = _CODE_FENCE_RE.match(line)
-        if opening is not None:
-            fence = opening.group(1)
-            output.append(line)
-            i += 1
-            continue
-        indented = line.startswith(("    ", "\t"))
-        after_blank = i == 0 or not lines[i - 1].strip()
-        if indented and line.strip() and after_blank and not in_list:
-            end = i
-            while end < len(lines) and (
-                not lines[end].strip() or lines[end].startswith(("    ", "\t"))
-            ):
-                end += 1
-            while not lines[end - 1].strip():
-                end -= 1
-            block = [row[1:] if row.startswith("\t") else row[4:] for row in lines[i:end]]
-            longest = max((len(run) for run in re.findall(r"`+", "\n".join(block))), default=0)
-            marker = "`" * max(3, longest + 1)
-            output.extend([marker, *block, marker])
-            i = end
-            continue
-        if _LIST_ITEM_RE.match(line):
-            in_list = True
-        elif line.strip() and not line[0].isspace() and after_blank:
-            in_list = False
-        output.append(line)
-        i += 1
+        output.extend(lines[pos:start])
+        block = [row[1:] if row.startswith("\t") else row[4:] for row in lines[start:end]]
+        longest = max((len(run) for run in re.findall(r"`+", "\n".join(block))), default=0)
+        marker = "`" * max(3, longest + 1)
+        output.extend([marker, *block, marker])
+        pos = end
+    output.extend(lines[pos:])
+    return "\n".join(output)
+
+
+# The tag-like text that `escape_placeholders` escapes, and the text it copies unchanged:
+# backslash escapes, code spans, math, comments and shortcodes
+_PLACEHOLDER_RE = re.compile(
+    r"(?P<keep>\\[\s\S]"
+    r"|(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
+    r"|\$\$[\s\S]+?\$\$"
+    r"|\$(?=[^\s$])[^$\n]*?(?<=[^\s$\\])\$(?!\d)"
+    r"|<!--[\s\S]*?-->"
+    r"|\{\{<[\s\S]*?>\}\})"
+    r"|<(?P<name>/?[A-Za-z][A-Za-z0-9_]*)>"
+)
+# The elements a browser renders, so that a tag naming one is HTML the docstring means
+_HTML_ELEMENTS = frozenset(
+    "a abbr acronym address applet area article aside audio b base basefont bdi bdo big "
+    "blink blockquote body br button canvas caption center cite code col colgroup data "
+    "datalist dd del details dfn dialog dir div dl dt em embed fieldset figcaption figure "
+    "font footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe "
+    "img input ins kbd label legend li link main map mark marquee math menu menuitem meta "
+    "meter nav nobr noframes noscript object ol optgroup option output p param picture pre "
+    "progress q rp rt ruby s samp script search section select slot small source span "
+    "strike strong style sub summary sup svg table tbody td template textarea tfoot th "
+    "thead time title tr track tt u ul var video wbr".split()
+)
+
+
+def escape_placeholders(s: str) -> str:
+    """
+    Escape the placeholders in docstring Markdown that read as HTML tags
+
+    A docstring may write a placeholder as `az://<container>/<path>` or a type as
+    `List<i64>`. Markdown reads `<container>` as an HTML tag, and the browser shows nothing
+    for an element it doesn't know. The `<` of a tag without attributes is escaped when its
+    name is no HTML element and, having no hyphen, no custom element either. Fenced and
+    indented code, code spans, math, comments and shortcodes are unchanged. Applies to
+    Quarto 1 and Quarto 2.
+
+    Parameters
+    ----------
+    s
+        Docstring Markdown.
+
+    Returns
+    -------
+    :
+        The Markdown with a backslash before each placeholder's `<`.
+    """
+    if "<" not in s:
+        return s
+
+    def escape(match: re.Match[str]) -> str:
+        name = match.group("name")
+        if name is None or name.lstrip("/").lower() in _HTML_ELEMENTS:
+            return match.group(0)
+        return "\\" + match.group(0)
+
+    lines = s.split("\n")
+    output: list[str] = []
+    pos = 0
+    for start, end, _ in [*_code_blocks(lines), (len(lines), len(lines), False)]:
+        if start > pos:
+            output.append(_PLACEHOLDER_RE.sub(escape, "\n".join(lines[pos:start])))
+        if end > start:
+            output.append("\n".join(lines[start:end]))
+        pos = end
     return "\n".join(output)
 
 
 def docstring_markdown(s: str) -> str:
     """
-    Prepare docstring Markdown for the page, for Quarto 2 (experimental)
+    Prepare docstring Markdown for the page
 
-    Fence indented code, then escape what Quarto 2 rejects or reads differently from
-    Pandoc, as `escape_prose` does. For Quarto 1 the text is returned unchanged.
+    Fence indented code for Quarto 2 (experimental), escape placeholders that read as HTML
+    tags, as `escape_placeholders` does, then escape what Quarto 2 rejects or reads
+    differently from Pandoc, as `escape_prose` does.
     """
-    return escape_prose(fence_indented_code(s))
+    return escape_prose(escape_placeholders(fence_indented_code(s)))
 
 
 # Text that `escape_prose` copies unchanged: backslash escapes, shortcodes, code spans,
