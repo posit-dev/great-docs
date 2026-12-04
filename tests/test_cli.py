@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -650,6 +651,22 @@ def test_build_command_uses_selected_config(
     )
     assert result.exit_code == 0, result.output
     assert (tmp_path / "website/_quarto/default/selection.txt").read_text() == "selected"
+
+
+@pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto not installed")
+def test_build_no_execute_renders_pages_with_a_failing_code_cell(tmp_path: Path) -> None:
+    (tmp_path / "great-docs.yml").write_text("reference: false\nfreeze: false\n")
+    (tmp_path / "index.qmd").write_text(
+        "---\ntitle: Structure check\njupyter: python3\n---\n\n"
+        "Text beside the code cell.\n\n"
+        '```{python}\nraise RuntimeError("This cell requires a service")\n```\n'
+    )
+
+    result = CliRunner().invoke(cli, ["build", "--project-path", str(tmp_path), "--no-execute"])
+
+    assert result.exit_code == 0, result.output
+    page = tmp_path / "great-docs" / "_site" / "index.html"
+    assert "Text beside the code cell." in page.read_text()
 
 
 @pytest.mark.parametrize("command", ["build", "preview"])

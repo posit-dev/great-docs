@@ -108,7 +108,6 @@ _NOT_FOR_QUARTO = ("api-reference",)
 _SIDEBAR_META = "_gd_render_sidebars.yml"
 
 _GLOB_CHARS = frozenset("*?[]{}")
-_ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 _URL_RE = re.compile(r"<url>.*?</url>", re.S)
 _LOC_RE = re.compile(r"<loc>([^<]*)</loc>")
 
@@ -690,6 +689,8 @@ class _Runner:
         page_freeze: set[str],
         on_page: Callable[[str], None] | None,
         overhead: float = TARGET_OVERHEAD,
+        *,
+        no_execute: bool = False,
     ):
         self.build_dir = build_dir
         self.quarto_config = quarto_config
@@ -699,6 +700,7 @@ class _Runner:
         self.freezes = freezes
         self.page_freeze = page_freeze
         self.on_page = on_page
+        self.no_execute = no_execute
         self.queue: queue.Queue[Target] = queue.Queue()
         for target in targets:
             self.queue.put(target)
@@ -803,8 +805,11 @@ class _Runner:
         if not target.single:
             (directory / target.path).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
+        command = ["quarto", "render", target.path, "--use-freezer"]
+        if self.no_execute:
+            command.append("--no-execute")
         proc = subprocess.Popen(
-            ["quarto", "render", target.path, "--use-freezer"],
+            command,
             cwd=directory,
             env=self.env,
             stdout=subprocess.PIPE,
@@ -819,34 +824,32 @@ class _Runner:
         warnings: list[str] = []
         stderr: list[str] = []
 
-        def handle(line: str) -> None:
-            plain = _ANSI_RE.sub("", line).strip()
-            if not plain:
-                return
-            progress = quarto.parse_progress(plain)
-            if progress is not None:
-                page = progress.page
-                pages.append((page, time.monotonic()))
-                if slot == 0:
-                    self.warm.set()
-                if self.on_page:
-                    self.on_page(page)
-            elif plain.startswith("WARN"):
-                warnings.append(plain)
+        def record_page(progress: quarto.Progress) -> None:
+            page = progress.page
+            pages.append((page, time.monotonic()))
+            if slot == 0:
+                self.warm.set()
+            if self.on_page:
+                self.on_page(page)
+
+        output = quarto.RenderOutput(
+            record_page, warnings.append, page=target.path if target.single else None
+        )
 
         def read_stderr() -> None:
             assert proc.stderr is not None
             for line in proc.stderr:
                 stderr.append(line)
-                handle(line)
+                output.feed(line, stream="stderr")
 
         reader = threading.Thread(target=read_stderr, daemon=True)
         reader.start()
         assert proc.stdout is not None
         for line in proc.stdout:
-            handle(line)
+            output.feed(line, stream="stdout")
         proc.wait()
         reader.join(timeout=5)
+        output.finish()
         with self._lock:
             self._procs.pop(slot, None)
         ended = time.monotonic()
@@ -1122,6 +1125,8 @@ def render(
     on_page: Callable[[str], None] | None = None,
     min_pages: int = MIN_PAGES,
     overhead: float | None = None,
+    *,
+    no_execute: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto website with several processes
@@ -1152,6 +1157,8 @@ def render(
         Seconds each Quarto process takes to start, as the last build
         measured it (see `read_startup()`). Estimated from the number of
         pages when not given.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1236,6 +1243,7 @@ def render(
         project.page_freeze,
         on_page,
         overhead,
+        no_execute=no_execute,
     )
     origin = time.monotonic()
     try:

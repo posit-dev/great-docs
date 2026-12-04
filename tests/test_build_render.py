@@ -39,15 +39,24 @@ def quarto_render() -> Generator[MagicMock]:
         yield stub
 
 
-def test_site_retries_a_transient_failure(tmp_path: Path, quarto_render: MagicMock):
+@pytest.mark.parametrize("no_execute", [False, True])
+def test_site_retries_a_transient_failure(
+    tmp_path: Path, quarto_render: MagicMock, no_execute: bool
+) -> None:
     _ = write_config(tmp_path)
     quarto_render.side_effect = [TRANSIENT, RENDERED]
     log = MagicMock(spec=BuildLog)
 
-    result = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
+    result = render.site(
+        mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None, no_execute=no_execute
+    )
 
     assert result == (RENDERED, None)
     assert quarto_render.call_count == 2
+    assert [call.kwargs["no_execute"] for call in quarto_render.call_args_list] == [
+        no_execute,
+        no_execute,
+    ]
     log.warn.assert_called_once()
 
 
@@ -104,3 +113,51 @@ def test_site_accepts_the_output_summary_without_progress(tmp_path: Path):
         _ = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
 
     log.warn.assert_not_called()
+
+
+def test_site_logs_a_multiline_warning_from_the_last_page(tmp_path: Path) -> None:
+    _ = write_config(tmp_path)
+    log = MagicMock(spec=BuildLog)
+    lines = [
+        "[1/2] index.qmd\n",
+        "[2/2] example.qmd\n",
+        "\x1b[33mWARNING (/quarto/main.lua:10090) \n",
+        "The following string was found in the document: ::::\n",
+        "\n",
+        "Check the fenced div.\n",
+        "\x1b[39m\n",
+        "Output created: _site/index.html\n",
+    ]
+    with patch("great_docs._build.quarto.subprocess.Popen", autospec=True) as popen:
+        process = popen.return_value
+        process.returncode = 0
+        process.stderr = iter(lines)
+        process.stdout = iter(())
+
+        result, _ = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
+
+    assert result.stderr == "".join(lines)
+    assert [entry["page"] for entry in result.page_timings] == ["index.qmd", "example.qmd"]
+    log.warn.assert_called_once_with(
+        "example.qmd: WARNING (/quarto/main.lua:10090)\n"
+        "The following string was found in the document: ::::\n\n"
+        "Check the fenced div."
+    )
+
+
+def test_an_ordinary_warning_keeps_its_stream_and_stops_at_the_next_message() -> None:
+    warnings: list[str] = []
+    output = quarto.RenderOutput(lambda _: None, warnings.append)
+    output.feed("WARN: first", stream="stderr")
+    output.feed("  stdout detail", stream="stdout")
+    output.feed("  first detail", stream="stderr")
+    output.feed("unrelated stderr output", stream="stderr")
+    output.feed("WARN: second", stream="stderr")
+    output.feed("  second detail", stream="stderr")
+    output.feed("Output created: _site/one.html", stream="stderr")
+    output.finish()
+
+    assert warnings == [
+        "_site/one.html: WARN: first\n  first detail",
+        "_site/one.html: WARN: second\n  second detail",
+    ]

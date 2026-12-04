@@ -64,6 +64,8 @@ def site(
     jobs: int,
     last_timings: dict[str, float],
     last_startup: float | None,
+    *,
+    no_execute: bool = False,
 ) -> tuple[quarto.RenderResult | parallel_render.RenderResult, dict[str, object] | None]:
     """
     Render a single-version site with Quarto and show its progress
@@ -89,6 +91,8 @@ def site(
     last_startup
         How long Quarto took to start in the last parallel build, which also guides the
         split; `None` when unknown.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -134,6 +138,7 @@ def site(
             on_start=on_start,
             on_page=on_page,
             overhead=last_startup,
+            no_execute=no_execute,
         )
         bar.finish()
         if parallel.fallback:
@@ -147,12 +152,14 @@ def site(
             result = parallel
 
     if result is None:
-        result = _render_in_one_process(layout, log, "Rendering pages", env)
+        result = _render_in_one_process(layout, log, "Rendering pages", env, no_execute=no_execute)
 
     if result.returncode != 0 and quarto.is_transient_error(result.stderr):
         log.warn("Quarto hit a transient filesystem error — retrying render...")
         render_stats = None
-        result = _render_in_one_process(layout, log, "Rendering pages (retry)", env)
+        result = _render_in_one_process(
+            layout, log, "Rendering pages (retry)", env, no_execute=no_execute
+        )
 
     if result.returncode != 0:
         raise StepError("Quarto render failed", detail=result.stderr)
@@ -168,13 +175,12 @@ def site(
 
 
 def _render_in_one_process(
-    layout: Layout, log: BuildLog, label: str, env: dict[str, str]
+    layout: Layout, log: BuildLog, label: str, env: dict[str, str], *, no_execute: bool
 ) -> quarto.RenderResult:
     """
     Render the site with Quarto in one process and show page progress
 
-    Quarto's warnings appear when the bar reaches its last page; warnings reported later
-    are dropped.
+    Show Quarto's warnings after the progress bar, including warnings from the last page.
 
     Parameters
     ----------
@@ -186,6 +192,8 @@ def _render_in_one_process(
         The progress bar's label.
     env
         The environment for Quarto.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -206,15 +214,13 @@ def _render_in_one_process(
         if progress.current >= progress.total:
             finished = True
             bar.finish()
-            for warning in warnings:
-                log.warn(warning)
 
-    def on_warning(warning: str) -> None:
-        if not finished:
-            warnings.append(warning)
-
-    result = quarto.render(layout.build_dir, env, on_page=on_page, on_warning=on_warning)
+    result = quarto.render(
+        layout.build_dir, env, on_page=on_page, on_warning=warnings.append, no_execute=no_execute
+    )
     bar.finish()  # The final page may already have finished the bar
+    for warning in warnings:
+        log.warn(warning)
     return result
 
 
@@ -228,6 +234,7 @@ def versions(
     *,
     default_description: str | None,
     structured_data: StructuredData | None,
+    no_execute: bool = False,
 ) -> tuple[Outcome, dict[str, Any]]:
     """
     Render the selected versions of a versioned site and assemble them
@@ -251,6 +258,8 @@ def versions(
         The description of pages that declare none.
     structured_data
         The site's structured data, or `None` for none.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -313,6 +322,7 @@ def versions(
         default_description=default_description,
         structured_data=structured_data,
         documented_symbols=documented_symbols,
+        no_execute=no_execute,
     )
 
     for warning in result.get("warnings", []):

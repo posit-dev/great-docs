@@ -46,6 +46,7 @@ def build(
     version_tags: list[str] | None = None,
     latest_only: bool = False,
     shallow: bool = False,
+    no_execute: bool = False,
     report: Callable[[str], None],
 ) -> Path:
     """
@@ -79,6 +80,8 @@ def build(
     shallow
         Whether to keep the shallow clone without fetching history. Versioned docs, page dates
         and tag-based source links then do not work.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
     report
         A callback that receives each progress line for the user.
 
@@ -127,6 +130,8 @@ def build(
             command += ["--config", str(layout.config_path)]
         if not refresh:
             command.append("--no-refresh")
+        if no_execute:
+            command.append("--no-execute")
         if version_tags:
             command += ["--versions", ",".join(version_tags)]
         if latest_only:

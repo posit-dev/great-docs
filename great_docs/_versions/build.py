@@ -1858,6 +1858,8 @@ def _render_version(
     build_dir: str,
     env_vars: dict[str, str] | None,
     on_progress: Callable[[int, int], None] | None = None,
+    *,
+    no_execute: bool = False,
 ) -> tuple[str, int, str, str, list[dict[str, Any]]]:
     """
     Render a version's Quarto project, retrying once after a transient failure
@@ -1870,6 +1872,8 @@ def _render_version(
         Variables to set in Quarto's environment, over this process's.
     on_progress
         Called as each page starts, with its position and the total page count.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1884,9 +1888,9 @@ def _render_version(
             on_progress(progress.current, progress.total)
 
     try:
-        result = quarto.render(Path(build_dir), env, on_page=on_page)
+        result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
         if result.failed_transiently:
-            result = quarto.render(Path(build_dir), env, on_page=on_page)
+            result = quarto.render(Path(build_dir), env, on_page=on_page, no_execute=no_execute)
     except OSError as e:
         return (build_dir, -1, "", str(e), [])
     return (build_dir, result.returncode, "", result.stderr, result.page_timings)
@@ -1897,6 +1901,8 @@ def render_versions_parallel(
     env_vars: dict[str, str] | None = None,
     max_workers: int | None = None,
     progress_callback: Callable[[int, int, int], None] | None = None,
+    *,
+    no_execute: bool = False,
 ) -> list[tuple[str, int, str, str, list[dict[str, Any]]]]:
     """
     Run `quarto render` in parallel for each version build directory
@@ -1912,6 +1918,8 @@ def render_versions_parallel(
     progress_callback
         Optional callback called as each page starts, with
         `(slot_index, current_page, total_pages)`.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -1927,7 +1935,7 @@ def render_versions_parallel(
             if progress_callback is not None:
                 progress_callback(slot, current, total)
 
-        return _render_version(str(build_dir), env_vars, _on_progress)
+        return _render_version(str(build_dir), env_vars, _on_progress, no_execute=no_execute)
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         return list(pool.map(_run, range(len(build_dirs)), build_dirs))
@@ -2125,6 +2133,7 @@ def run_versioned_build(
     layout: Layout,
     quarto_config: dict[str, Any],
     documented_symbols: Callable[[str], list[str]] | None = None,
+    no_execute: bool = False,
 ) -> dict[str, Any]:
     """
     Build and assemble the configured documentation versions
@@ -2173,6 +2182,8 @@ def run_versioned_build(
         stems for a project name. New snapshots for versions built from tags
         capture these stems. If the callable is omitted or returns no stems,
         those snapshots contain only the package's top-level exports.
+    no_execute
+        Whether to render documentation pages without executing their code cells.
 
     Returns
     -------
@@ -2312,6 +2323,7 @@ def run_versioned_build(
         env_vars=quarto_env,
         max_workers=max_workers,
         progress_callback=progress_callback,
+        no_execute=no_execute,
     )
 
     errors_render: list[str] = []

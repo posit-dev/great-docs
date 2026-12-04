@@ -12598,6 +12598,7 @@ def test_cli_build_success():
                 latest_only=False,
                 jobs=None,
                 watch_port=None,
+                no_execute=False,
             )
 
 
@@ -12622,6 +12623,7 @@ def test_cli_build_with_watch(port: int | None) -> None:
                 latest_only=False,
                 jobs=None,
                 watch_port=port,
+                no_execute=False,
             )
 
 
@@ -12661,6 +12663,7 @@ def test_cli_build_no_refresh():
                 latest_only=False,
                 jobs=None,
                 watch_port=None,
+                no_execute=False,
             )
 
 
@@ -12682,6 +12685,7 @@ def test_cli_build_jobs():
                 latest_only=False,
                 jobs="auto",
                 watch_port=None,
+                no_execute=False,
             )
 
 

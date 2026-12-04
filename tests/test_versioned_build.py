@@ -3597,7 +3597,7 @@ class TestRunVersionedBuild:
         source, project_root = layout.build_dir, layout.package_root
 
         # Mock render to return success
-        def mock_render(build_dirs, env_vars=None, max_workers=None, progress_callback=None):
+        def mock_render(build_dirs, **kwargs):
             results = []
             for d in build_dirs:
                 # Create a _site dir to simulate build output
@@ -4010,8 +4010,10 @@ class TestRenderVersion:
 
         progress = MagicMock()
 
-        with patch("subprocess.Popen", return_value=mock_proc):
-            result = _render_version(str(tmp_path), None, on_progress=progress)
+        with patch("subprocess.Popen", return_value=mock_proc) as popen:
+            result = _render_version(str(tmp_path), None, on_progress=progress, no_execute=True)
+
+        assert popen.call_args.args[0] == ["quarto", "render", "--no-execute"]
 
         assert result[0] == str(tmp_path)
         assert result[1] == 0
@@ -4064,7 +4066,7 @@ class TestRenderVersionsParallelOrder:
         d1.mkdir()
         d2.mkdir()
 
-        def mock_render(build_dir, env_vars, on_progress=None):
+        def mock_render(build_dir, env_vars, on_progress=None, *, no_execute: bool = False):
             if on_progress:
                 on_progress(1, 2)
             return (build_dir, 0, "", "")

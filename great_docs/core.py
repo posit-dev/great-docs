@@ -221,6 +221,7 @@ class GreatDocs:
         jobs: int | str | None = None,
         *,
         watch_port: int | None = None,
+        no_execute: bool = False,
     ) -> None:
         """
         Build the documentation site
@@ -257,6 +258,8 @@ class GreatDocs:
         watch_port
             A fixed localhost port from 1 to 65535 for watch mode. If omitted, Quarto
             chooses an available port.
+        no_execute
+            Whether to render documentation pages without executing their code cells.
 
         Raises
         ------
@@ -313,6 +316,7 @@ class GreatDocs:
             latest_only=latest_only,
             jobs=jobs,
             watch_port=watch_port,
+            no_execute=no_execute,
         )
 
     def preview(self, port: int = 3000, *, open_path: str = "", open_browser: bool = True) -> None:

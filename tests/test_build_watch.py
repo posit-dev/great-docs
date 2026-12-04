@@ -229,10 +229,15 @@ def test_watch_propagates_preview_failure_after_cleanup(
     preview = _Preview()
     monkeypatch.setattr(preview, "poll", lambda: 1)
     monkeypatch.setattr(preview, "wait", lambda: 1)
-    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: preview)
+
+    def start_preview(command: list[str], **kwargs: object) -> _Preview:
+        assert command == ["quarto", "preview", "--no-browser", "--port", "4200", "--no-execute"]
+        return preview
+
+    monkeypatch.setattr(subprocess, "Popen", start_preview)
 
     with pytest.raises(BuildError, match="exit status 1"):
-        watch.serve(docs.layout, {}, lambda staging: {}, {}, None, port=4200)
+        watch.serve(docs.layout, {}, lambda staging: {}, {}, None, port=4200, no_execute=True)
 
     assert "Quarto preview failed with exit status 1" in capsys.readouterr().err
     assert not (docs.layout.cache_dir / "watch").exists()

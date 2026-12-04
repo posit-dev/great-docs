@@ -187,6 +187,7 @@ def test_gitlab_pages_addresses_reach_build_freeze_and_watch(
         *args: Any,
         inputs: watch.WatchInputs | None = None,
         port: int | None = None,
+        no_execute: bool = False,
     ) -> None:
         rebuild(layout)
 
