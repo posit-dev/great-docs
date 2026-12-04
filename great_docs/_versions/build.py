@@ -56,6 +56,7 @@ if TYPE_CHECKING:
 
 
 _UNSAFE_TAG_CHARS = re.compile(r"[^A-Za-z0-9._-]")
+_PAGE_SUFFIXES = (".qmd", ".md", ".ipynb")
 
 
 def _safe_tag_dirname(tag: str) -> str:
@@ -446,7 +447,7 @@ def _prune_missing_sidebar_pages(quarto_config: dict[str, Any], dest_dir: Path) 
     """
     Remove sidebar entries whose pages are missing from the version
 
-    Version scoping can delete `.qmd` files still listed in the sidebars.
+    Version scoping can delete page sources still listed in the sidebars.
     Quarto displays these entries as raw paths instead of links. Remove the
     entries and any sections left empty.
 
@@ -468,31 +469,33 @@ def _prune_missing_sidebar_pages(quarto_config: dict[str, Any], dest_dir: Path) 
 
 
 def _prune_sidebar_contents(contents: list, dest_dir: Path) -> list:
-    """Recursively prune sidebar entries whose target files are missing."""
+    """
+    Remove sidebar links to missing local page sources and any empty groups
+    """
     result = []
     for item in contents:
-        if isinstance(item, str):
-            # Bare href like "user-guide/scale-to-fit.qmd"
-            if item.endswith((".qmd", ".md")) and not (dest_dir / item).exists():
-                continue
-            result.append(item)
-        elif isinstance(item, dict):
-            if "section" in item:
-                # Section group — recurse into contents
-                inner = _prune_sidebar_contents(item.get("contents", []), dest_dir)
-                if inner:
-                    result.append({**item, "contents": inner})
-                # else: drop the empty section entirely
-            elif "href" in item:
-                href = item["href"]
-                if href.endswith((".qmd", ".md")) and not (dest_dir / href).exists():
-                    continue
-                result.append(item)
-            else:
-                result.append(item)
-        else:
-            result.append(item)
+        if isinstance(item, dict) and "section" in item:
+            inner = _prune_sidebar_contents(item.get("contents", []), dest_dir)
+            if inner:
+                result.append({**item, "contents": inner})
+            continue
+        href = item.get("href") if isinstance(item, dict) else item
+        if isinstance(href, str) and _missing_sidebar_page(href, dest_dir):
+            continue
+        result.append(item)
     return result
+
+
+def _missing_sidebar_page(href: str, dest_dir: Path) -> bool:
+    """
+    Check whether a local link names a page source missing from this version
+    """
+    target = href.split("#", 1)[0].split("?", 1)[0]
+    if not target.endswith(_PAGE_SUFFIXES) or target.startswith("//"):
+        return False
+    if ":" in target.split("/", 1)[0]:
+        return False
+    return not (dest_dir / target.lstrip("/")).exists()
 
 
 def _prune_cli_pages_for_version(
@@ -570,8 +573,8 @@ def preprocess_version(
     Copy `source_dir` to `dest_dir` unless they are the same directory. Then:
 
     1. Remove pages whose front matter excludes the version.
-    2. Remove sections whose configuration excludes the version, along with
-       their navbar links.
+    2. Remove pages and notebooks in sections whose configuration excludes
+       the version, along with their navbar links.
     3. Process version fences in the remaining `.qmd` files.
     4. Expand version badges and callouts.
     5. Generate API reference pages from a configured snapshot, and rebuild
@@ -614,8 +617,7 @@ def preprocess_version(
     Returns
     -------
     :
-        Page paths relative to `dest_dir`, with `.qmd` extensions replaced by
-        `.html`.
+        HTML paths for retained Markdown sources relative to `dest_dir`.
     """
     # Build a set of directories excluded by section-level version scoping
     excluded_dirs = _compute_excluded_section_dirs(entry.tag, all_versions, section_configs, layout)
@@ -631,22 +633,26 @@ def preprocess_version(
     upcoming_pages: list[tuple[str, str | None]] = []
     reference_dir = Path(_reference_dir(config))
 
-    for qmd_file in _collect_qmd_files(dest_dir):
-        rel = qmd_file.relative_to(dest_dir)
+    page_files = sorted([*_collect_qmd_files(dest_dir), *dest_dir.rglob("*.ipynb")])
+    for page_file in page_files:
+        rel = page_file.relative_to(dest_dir)
 
         if _is_private_page(rel, reference_dir):
             continue
 
         # 0. Section-level version scoping
         if _in_excluded_section(rel, excluded_dirs):
-            qmd_file.unlink()
+            page_file.unlink()
             continue
 
-        content = qmd_file.read_text(encoding="utf-8", errors="replace")
+        if rel.suffix == ".ipynb":
+            continue
+
+        content = page_file.read_text(encoding="utf-8", errors="replace")
 
         # 1. Page-level version scoping
         if not page_matches_version(content, entry.tag, all_versions):
-            qmd_file.unlink()
+            page_file.unlink()
             continue
 
         # 2. Process version fences
@@ -671,7 +677,7 @@ def preprocess_version(
             upcoming_pages.append((page_href, upcoming_val))
 
         if processed != content:
-            qmd_file.write_text(processed, encoding="utf-8")
+            page_file.write_text(processed, encoding="utf-8")
 
         # Track included page (convert .qmd → .html for the manifest)
         html_rel = str(rel).replace(".qmd", ".html").replace(".md", ".html")
@@ -2328,11 +2334,12 @@ def run_versioned_build(
             continue
         if not any(
             not _is_private_page(page.relative_to(ver_dir), reference_dir)
-            for page in ver_dir.rglob("*.qmd")
+            for suffix in _PAGE_SUFFIXES
+            for page in ver_dir.rglob(f"*{suffix}")
         ):
             tag = dir_to_tag_pre.get(str(ver_dir), str(ver_dir))
             errors.append(
-                f"Version {tag}: No .qmd files found in build directory after preprocessing. "
+                f"Version {tag}: No page sources found in build directory after preprocessing. "
                 f"All pages may have been excluded by version scoping."
             )
 
@@ -2372,7 +2379,8 @@ def run_versioned_build(
             # Quarto may exit 0 without rendering anything (e.g. if it cannot find
             # renderable files or has a configuration issue). Detect this and report
             # a meaningful error instead of silently producing an empty site.
-            site_dir = Path(build_dir) / "_site"
+            version_dir = Path(build_dir)
+            site_dir = version_dir / "_site"
             html_files = list(site_dir.rglob("*.html")) if site_dir.exists() else []
             if not html_files:
                 # Gather diagnostic info
@@ -2395,6 +2403,12 @@ def run_versioned_build(
                 errors_render.append("\n".join(diag_parts))
             else:
                 versions_built.append(tag)
+                # Notebooks excluded from rendering can still be present as downloads.
+                pages = pages_by_version[tag]
+                for notebook in sorted(version_dir.rglob("*.ipynb")):
+                    page = notebook.relative_to(version_dir).with_suffix(".html").as_posix()
+                    if page not in pages and (site_dir / page).is_file():
+                        pages.append(page)
                 if page_timings:
                     timings_by_version[tag] = page_timings
         else:
