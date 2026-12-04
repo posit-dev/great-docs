@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 import watchfiles
 
 from .._project.layout import Layout
+from . import quarto
 from .steps import BuildError
 
 if TYPE_CHECKING:
@@ -312,6 +313,7 @@ def serve(
     inputs: WatchInputs | None = None,
     port: int | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> None:
     """
     Preview a prepared project and rebuild it after source edits
@@ -346,6 +348,8 @@ def serve(
         The requested localhost port, or `None` to let Quarto choose.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer, including the first preview.
 
     Raises
     ------
@@ -362,6 +366,8 @@ def serve(
         command.extend(["--port", str(port)])
     if no_execute:
         command.append("--no-execute")
+    if no_freeze:
+        command.extend(("--render", "all", *quarto.NO_FREEZE_ARGS))
     preview = subprocess.Popen(command, cwd=layout.build_dir, env=env)
 
     def wait_for_preview() -> None:

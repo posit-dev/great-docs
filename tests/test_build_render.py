@@ -43,16 +43,26 @@ def quarto_render() -> Generator[MagicMock]:
         yield stub
 
 
-@pytest.mark.parametrize("no_execute", [False, True])
+@pytest.mark.parametrize(
+    ("no_execute", "no_freeze"), [(False, False), (True, False), (False, True)]
+)
 def test_site_retries_a_transient_failure(
-    tmp_path: Path, quarto_render: MagicMock, no_execute: bool
+    tmp_path: Path, quarto_render: MagicMock, no_execute: bool, no_freeze: bool
 ) -> None:
     _ = write_config(tmp_path)
     quarto_render.side_effect = [TRANSIENT, RENDERED]
     log = MagicMock(spec=BuildLog)
 
     result = render.site(
-        mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None, no_execute=no_execute
+        mock_config(),
+        Layout.make(tmp_path),
+        {},
+        log,
+        1,
+        {},
+        None,
+        no_execute=no_execute,
+        no_freeze=no_freeze,
     )
 
     assert result == (RENDERED, None)
@@ -60,6 +70,10 @@ def test_site_retries_a_transient_failure(
     assert [call.kwargs["no_execute"] for call in quarto_render.call_args_list] == [
         no_execute,
         no_execute,
+    ]
+    assert [call.kwargs["no_freeze"] for call in quarto_render.call_args_list] == [
+        no_freeze,
+        no_freeze,
     ]
     log.warn.assert_called_once()
 

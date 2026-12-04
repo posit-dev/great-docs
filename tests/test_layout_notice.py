@@ -40,6 +40,22 @@ def test_clean_root_notice_gives_an_applicable_command(
     assert "Dry run complete" in result.output
 
 
+def test_root_notice_can_suggest_a_dry_run_without_inspecting_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = project(tmp_path)
+
+    def unexpected_preview(*args: object) -> None:
+        pytest.fail("The freeze bypass read migration inputs")
+
+    monkeypatch.setattr("great_docs._layout_migration.notice.analyse", unexpected_preview)
+    notice = layout_notice(Layout.make(root), check_migration=False)
+
+    assert notice is not None
+    assert "documentation at the root level, which is deprecated" in notice
+    assert "great-docs migrate-layout --project-path . --config great-docs.yml --dry-run" in notice
+
+
 def test_clean_root_notice_handles_directory_link_to_package_root(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()

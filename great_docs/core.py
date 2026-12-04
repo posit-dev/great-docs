@@ -223,6 +223,7 @@ class GreatDocs:
         *,
         watch_port: int | None = None,
         no_execute: bool = False,
+        no_freeze: bool = False,
     ) -> None:
         """
         Build the documentation site
@@ -261,6 +262,8 @@ class GreatDocs:
             chooses an available port.
         no_execute
             Whether to render documentation pages without executing their code cells.
+        no_freeze
+            Whether to execute pages without using or saving the freeze cache.
 
         Raises
         ------
@@ -272,7 +275,8 @@ class GreatDocs:
             cannot be generated, or Quarto fails to render the site. The failure has already
             been reported in the build log or on standard error.
         ValueError
-            If the watch port is invalid or supplied with watch mode off.
+            If the watch port is invalid or supplied with watch mode off, or if both
+            `no_execute` and `no_freeze` are set.
 
         Examples
         --------
@@ -318,6 +322,7 @@ class GreatDocs:
             jobs=jobs,
             watch_port=watch_port,
             no_execute=no_execute,
+            no_freeze=no_freeze,
         )
 
     def preview(self, port: int = 3000, *, open_path: str = "", open_browser: bool = True) -> None:

@@ -4053,7 +4053,8 @@ class TestRunVersionedBuild:
 
 
 class TestRenderVersion:
-    def test_successful_render_with_progress(self, tmp_path: Path):
+    @pytest.mark.parametrize("no_freeze", [False, True])
+    def test_successful_render_with_progress(self, tmp_path: Path, no_freeze: bool) -> None:
         from unittest.mock import MagicMock, patch
 
         from great_docs._versions.build import _render_version
@@ -4071,9 +4072,16 @@ class TestRenderVersion:
         progress = MagicMock()
 
         with patch("subprocess.Popen", return_value=mock_proc) as popen:
-            result = _render_version(str(tmp_path), None, on_progress=progress, no_execute=True)
+            result = _render_version(
+                str(tmp_path),
+                None,
+                on_progress=progress,
+                no_execute=not no_freeze,
+                no_freeze=no_freeze,
+            )
 
-        assert popen.call_args.args[0] == ["quarto", "render", "--no-execute"]
+        flags = ["-M", "freeze:false"] if no_freeze else ["--no-execute"]
+        assert popen.call_args.args[0] == ["quarto", "render", *flags]
 
         assert result[0] == str(tmp_path)
         assert result[1] == 0
@@ -4126,7 +4134,14 @@ class TestRenderVersionsParallelOrder:
         d1.mkdir()
         d2.mkdir()
 
-        def mock_render(build_dir, env_vars, on_progress=None, *, no_execute: bool = False):
+        def mock_render(
+            build_dir: str,
+            env_vars: dict[str, str] | None,
+            on_progress=None,
+            *,
+            no_execute: bool = False,
+            no_freeze: bool = False,
+        ) -> tuple[str, int, str, str]:
             if on_progress:
                 on_progress(1, 2)
             return (build_dir, 0, "", "")

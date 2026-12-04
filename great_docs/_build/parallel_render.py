@@ -683,7 +683,8 @@ class _Runner:
         overhead: float = TARGET_OVERHEAD,
         *,
         no_execute: bool = False,
-    ):
+        no_freeze: bool = False,
+    ) -> None:
         self.build_dir = build_dir
         self.quarto_config = quarto_config
         self.overhead = overhead
@@ -693,6 +694,7 @@ class _Runner:
         self.page_freeze = page_freeze
         self.on_page = on_page
         self.no_execute = no_execute
+        self.no_freeze = no_freeze
         self.queue: queue.Queue[Target] = queue.Queue()
         for target in targets:
             self.queue.put(target)
@@ -733,7 +735,7 @@ class _Runner:
             if self.stop.is_set():
                 return
             _copy_project(self.build_dir, directory, self.quarto_config)
-            if not self.freezes:
+            if not (self.freezes or self.no_freeze):
                 self._thaw_nothing(directory)
             # Quarto reads every page's metadata before rendering any, caching
             # it in `.quarto/idx`, so the first worker does that for the rest
@@ -797,7 +799,8 @@ class _Runner:
         if not target.single:
             (directory / target.path).mkdir(parents=True, exist_ok=True)
         started = time.monotonic()
-        command = ["quarto", "render", target.path, "--use-freezer"]
+        command = ["quarto", "render", target.path]
+        command.extend(quarto.NO_FREEZE_ARGS if self.no_freeze else ("--use-freezer",))
         if self.no_execute:
             command.append("--no-execute")
         proc = subprocess.Popen(
@@ -1119,6 +1122,7 @@ def render(
     overhead: float | None = None,
     *,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto website with several processes
@@ -1151,6 +1155,8 @@ def render(
         pages when not given.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -1236,6 +1242,7 @@ def render(
         on_page,
         overhead,
         no_execute=no_execute,
+        no_freeze=no_freeze,
     )
     origin = time.monotonic()
     try:
@@ -1341,13 +1348,14 @@ def _finish(
     if listings is not None:
         (site / _LISTINGS).write_text(json.dumps(listings, indent=2), encoding="utf-8")
 
-    # Without project-wide freezing, only pages that ask for it keep results
-    _merge_freeze(
-        [d / "_freeze" for d in runner.dirs],
-        build_dir / "_freeze",
-        owned,
-        keep=(lambda item: True) if freezes else project.page_freeze.__contains__,
-    )
+    # Without project-wide freezing, only pages that ask for it keep results.
+    if not runner.no_freeze:
+        _merge_freeze(
+            [d / "_freeze" for d in runner.dirs],
+            build_dir / "_freeze",
+            owned,
+            keep=(lambda item: True) if freezes else project.page_freeze.__contains__,
+        )
 
     output = ""
     if post_render:

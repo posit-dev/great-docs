@@ -52,7 +52,7 @@ def freeze_cache(
     Parameters
     ----------
     run
-        The build's watch status and Quarto configuration for page selection and metadata.
+        The build's render mode and Quarto configuration for page selection and metadata.
     config
         The project's configuration.
     layout
@@ -79,7 +79,10 @@ def freeze_cache(
             default_description,
             structured_data,
             authored_dir=layout.source_dir,
+            no_freeze=run.no_freeze,
         )
+    if run.no_freeze:
+        return Skipped("freeze cache bypassed"), []
     if frozen_pages:
         return f"Using {len(frozen_pages)} page(s) from the freeze cache", frozen_pages
     if layout.freeze_dir.is_dir():
@@ -251,7 +254,9 @@ def shared_sidebars(run: Run, config: Config, layout: Layout, log: BuildLog) -> 
         `None`; the result is a detail line of the previous step.
     """
     if run.watch or not config.has_versions:
-        shared = shared_sidebar.prepare(layout.build_dir, run.quarto_config)
+        shared = shared_sidebar.prepare(
+            layout.build_dir, run.quarto_config, no_freeze=run.no_freeze
+        )
         if shared:
             log.detail("Sharing rendered sidebar(s): " + ", ".join(shared))
     return None

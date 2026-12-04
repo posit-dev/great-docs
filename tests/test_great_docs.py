@@ -12625,6 +12625,7 @@ def test_cli_build_success():
                 jobs=None,
                 watch_port=None,
                 no_execute=False,
+                no_freeze=False,
             )
 
 
@@ -12650,6 +12651,7 @@ def test_cli_build_with_watch(port: int | None) -> None:
                 jobs=None,
                 watch_port=port,
                 no_execute=False,
+                no_freeze=False,
             )
 
 
@@ -12690,6 +12692,7 @@ def test_cli_build_no_refresh():
                 jobs=None,
                 watch_port=None,
                 no_execute=False,
+                no_freeze=False,
             )
 
 
@@ -12712,6 +12715,7 @@ def test_cli_build_jobs():
                 jobs="auto",
                 watch_port=None,
                 no_execute=False,
+                no_freeze=False,
             )
 
 

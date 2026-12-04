@@ -78,6 +78,8 @@ class Run:
         Whether the site is served in watch mode.
     page_authors
         The configured page authors, with local portrait paths replaced by site URLs.
+    no_freeze
+        Whether the build executes pages without using or saving the freeze cache.
     has_cli_reference
         Whether the site has command-line reference pages. A CLI reference step sets it when
         it writes them.
@@ -113,6 +115,7 @@ class Run:
     exports: Exports
     watch: bool
     page_authors: list[dict[str, Any]]
+    no_freeze: bool = False
     has_cli_reference: bool = False
     has_changelog: bool = False
     has_skills: bool = False
@@ -129,7 +132,7 @@ class Run:
             self.api_reference.close()
 
     @classmethod
-    def make(cls, config: Config, layout: Layout, *, watch: bool) -> Run:
+    def make(cls, config: Config, layout: Layout, *, watch: bool, no_freeze: bool = False) -> Run:
         """
         Create build state from the project's current files
 
@@ -141,6 +144,8 @@ class Run:
             The project's directories.
         watch
             Whether the site is served in watch mode.
+        no_freeze
+            Whether the build executes pages without using or saving the freeze cache.
 
         Returns
         -------
@@ -155,6 +160,7 @@ class Run:
             identity=identity,
             exports=Exports(config, project),
             watch=watch,
+            no_freeze=no_freeze,
             page_authors=page_dates.site_authors(config, layout.source_dir, identity.base_url),
         )
 
@@ -171,6 +177,7 @@ def run(
     jobs: int | str | None = None,
     watch_port: int | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> None:
     """
     Build the documentation site or serve it with `quarto preview`
@@ -203,6 +210,8 @@ def run(
         The requested localhost port in watch mode, or `None` to let Quarto choose.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using or saving the freeze cache.
 
     Raises
     ------
@@ -211,7 +220,11 @@ def run(
     BuildError
         If Quarto is missing or too old, or a build step reports a failure. The failure
         has already been reported.
+    ValueError
+        If both `no_execute` and `no_freeze` are set.
     """
+    if no_freeze and no_execute:
+        raise ValueError("no_freeze cannot be used with no_execute")
     config = site.with_ci_site_url(config)
     outputs.validate(config, layout)
     if not layout.config_path.exists():
@@ -239,7 +252,7 @@ def run(
         last_startup = parallel_render.read_startup(*timing_files)
 
     # Share project facts within this build; reread packaging files for each new build.
-    current = Run.make(config, layout, watch=watch)
+    current = Run.make(config, layout, watch=watch, no_freeze=no_freeze)
     log = _make_log(current, config, layout)
 
     # The finishing steps need timings collected during rendering.
@@ -255,6 +268,7 @@ def run(
             last_timings,
             last_startup,
             no_execute=no_execute,
+            no_freeze=no_freeze,
         )
         render_timings["page_timings"] = result.page_timings
         return "Site rendered"
@@ -315,7 +329,7 @@ def run(
         run_steps(steps, log, layout.build_dir)
         site_path = layout.site_dir / "index.html"
         log.footer(site_path=str(site_path if site_path.exists() else layout.site_dir))
-        finish.print_layout_notice(layout)
+        finish.print_layout_notice(layout, check_migration=not current.no_freeze)
     finally:
         current.close()
 
@@ -435,7 +449,7 @@ def preparation_steps(
         ),
         Step(
             "Show render settings",
-            lambda: render.show_settings(config, log),
+            lambda: render.show_settings(config, log, no_freeze=run.no_freeze),
             quiet=False,
             listed=False,
         ),
@@ -673,13 +687,16 @@ def _finishing_steps(
             quiet=False,
             listed=False,
         ),
-        Step(
-            "Save the freeze cache",
-            lambda: finish.save_freeze_cache(layout, log),
-            quiet=False,
-            listed=False,
-        ),
     ]
+    if not run.no_freeze:
+        steps.append(
+            Step(
+                "Save the freeze cache",
+                lambda: finish.save_freeze_cache(layout, log),
+                quiet=False,
+                listed=False,
+            )
+        )
     if config.has_versions:
         steps.append(
             Step(
@@ -755,7 +772,7 @@ def _watch(
     finally:
         run.close()
     log.footer(watch_mode=True)
-    finish.print_layout_notice(layout)
+    finish.print_layout_notice(layout, check_migration=not run.no_freeze)
     preview_env = quarto.environment(config)
     preview_env[shared_sidebar.PREVIEW_ENV] = "1"
     package_init = run.project.package_init if config.is_python_project else None
@@ -769,7 +786,7 @@ def _watch(
 
     def rebuild(staging: watch.Staging) -> dict[str, Any]:
         edited = site.with_ci_site_url(layout.load_config())
-        current = Run.make(edited, staging, watch=True)
+        current = Run.make(edited, staging, watch=True, no_freeze=run.no_freeze)
         if current.project.importable_name:
             watch.forget_package(current.project.importable_name)
         rebuild_log = BuildLog()
@@ -793,6 +810,7 @@ def _watch(
         inputs=inputs,
         port=port,
         no_execute=no_execute,
+        no_freeze=run.no_freeze,
     )
 
 

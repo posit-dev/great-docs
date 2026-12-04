@@ -493,10 +493,15 @@ def test_render_falls_back_with_one_process(tmp_path: Path):
     assert result.fallback == "one render process requested"
 
 
-def test_a_single_target_names_the_page_when_quarto_omits_progress(tmp_path: Path) -> None:
+@pytest.mark.parametrize("no_freeze", [False, True])
+def test_a_single_target_names_the_page_when_quarto_omits_progress(
+    tmp_path: Path, no_freeze: bool
+) -> None:
     target = pr.Target("index.qmd", ["index.qmd"], cost=1)
     pages: list[str] = []
-    runner = pr._Runner(tmp_path, {}, [target], 1, {}, False, set(), pages.append)
+    runner = pr._Runner(
+        tmp_path, {}, [target], 1, {}, False, set(), pages.append, no_freeze=no_freeze
+    )
     lines = [
         "WARNING (/quarto/main.lua:10090)\n",
         "The following string was found in the document: ::::\n",
@@ -511,6 +516,8 @@ def test_a_single_target_names_the_page_when_quarto_omits_progress(tmp_path: Pat
 
         result = runner._render(0, tmp_path, target)
 
+    freezer = ["-M", "freeze:false"] if no_freeze else ["--use-freezer"]
+    assert popen.call_args.args[0] == ["quarto", "render", "index.qmd", *freezer]
     assert result.stderr == "".join(lines)
     assert pages == ["index.qmd"]
     assert result.warnings == [

@@ -306,7 +306,7 @@ def record_site_ownership(layout: Layout) -> Outcome:
     return None
 
 
-def print_layout_notice(layout: Layout) -> None:
+def print_layout_notice(layout: Layout, *, check_migration: bool = True) -> None:
     """
     Print migration guidance for documentation at the project root
 
@@ -315,6 +315,8 @@ def print_layout_notice(layout: Layout) -> None:
     layout
         The project's directories. Nothing is printed for documentation in its own
         directory.
+    check_migration
+        Whether to inspect migration inputs before suggesting a command.
 
     Returns
     -------
@@ -322,7 +324,7 @@ def print_layout_notice(layout: Layout) -> None:
     """
     from .._layout_migration.notice import layout_notice
 
-    notice = layout_notice(layout)
+    notice = layout_notice(layout, check_migration=check_migration)
     if notice is not None:
         import click
 

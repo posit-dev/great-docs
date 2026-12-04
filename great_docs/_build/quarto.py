@@ -49,6 +49,7 @@ __all__ = [
 # The bundled extensions set the stage at which their filters run, which
 # Quarto's extension schema accepts from this release
 MIN_VERSION = (1, 9, 18)
+NO_FREEZE_ARGS = ("-M", "freeze:false")
 
 # Quarto can fail while copying output in large projects when one process renames
 # a file as another removes it. A retry can succeed after the filesystem race ends.
@@ -490,6 +491,7 @@ def render(
     on_page: Callable[[Progress], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto project once
@@ -510,6 +512,8 @@ def render(
         Called with each warning and its page when known, without colour codes.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -525,6 +529,8 @@ def render(
     command = ["quarto", "render"]
     if no_execute:
         command.append("--no-execute")
+    if no_freeze:
+        command.extend(NO_FREEZE_ARGS)
     process = subprocess.Popen(
         command,
         cwd=project,

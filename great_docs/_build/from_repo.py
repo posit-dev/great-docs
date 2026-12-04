@@ -47,6 +47,7 @@ def build(
     latest_only: bool = False,
     shallow: bool = False,
     no_execute: bool = False,
+    no_freeze: bool = False,
     report: Callable[[str], None],
 ) -> Path:
     """
@@ -82,6 +83,8 @@ def build(
         and tag-based source links then do not work.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using or saving the freeze cache.
     report
         A callback that receives each progress line for the user.
 
@@ -132,6 +135,8 @@ def build(
             command.append("--no-refresh")
         if no_execute:
             command.append("--no-execute")
+        if no_freeze:
+            command.append("--no-freeze")
         if version_tags:
             command += ["--versions", ",".join(version_tags)]
         if latest_only:

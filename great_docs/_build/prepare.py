@@ -112,7 +112,7 @@ def build_directory(
     page_dates.mark_generated(reference_dir, config)
 
     # Restore an existing freeze cache even when freezing is disabled for this build.
-    if config.freeze or layout.freeze_dir.is_dir():
+    if not run.no_freeze and (config.freeze or layout.freeze_dir.is_dir()):
         _ = shutil.copy2(_ASSETS / "restore-freeze.py", scripts_dir / "restore-freeze.py")
 
     for script_path in hook_paths:
