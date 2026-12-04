@@ -94,6 +94,12 @@ You can reference an object by a short name, writing `` [](`Cache`) `` rather th
 neither claims it: the reference renders unlinked rather than pointing at whichever object came
 first. Qualify the reference to fix it.
 
+In a docstring, a reference that does not resolve on its own is also tried in the scope of the
+documented object, nearest first. In the docstring of `mypkg.Frame.write`, `` [](`flush`) `` links
+to `mypkg.Frame.flush` even when `mypkg.Cache.flush` also claims `flush`, so a See Also section
+can name sibling methods as NumPy-style docstrings do. Code spans are not tried this way, since a
+parameter often shares a method's name.
+
 A name your package re-exports from a submodule outranks the other claims on it. If
 `mypkg/__init__.py` imports `findinds` from `mypkg.maths`, then `` [](`findinds`) `` links to that
 function even when a method `Frame.findinds` also claims the name, and the method stays reachable
