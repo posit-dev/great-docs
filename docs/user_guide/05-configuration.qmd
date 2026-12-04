@@ -1191,6 +1191,29 @@ reference:
 
 If no `reference` config is provided, Great Docs auto-generates sections from discovered exports.
 
+### Entry Options
+
+Set `reference.include_empty` to `true` to document members without docstrings. It defaults
+to `false`. An entry can set its own `include_empty` value. An explicit `members` list includes
+the named members regardless of their docstrings.
+
+Use `signature_name: short` on a callable entry to show only its final name in the signature.
+Set `dynamic: false` on an entry to read its definition using static analysis. Entries without
+their own `dynamic` value follow the site setting.
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  include_empty: true
+  sections:
+    - title: Data Tools
+      contents:
+        - name: tools.Loader
+          include_empty: false
+        - name: tools.read_file
+          signature_name: short
+          dynamic: false
+```
+
 ### Reference Sidebar
 
 Set `reference.sidebar` to `false` to build the API reference without an automatic sidebar.

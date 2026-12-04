@@ -17,6 +17,8 @@ from ._walkable import Walkable
 if TYPE_CHECKING:
     import griffe as gf
 
+    from .typing import DisplayNameFormat
+
 
 @dataclass
 class Doc(Walkable):
@@ -28,8 +30,8 @@ class Doc(Walkable):
     """The name the object is documented under, which the `doc` name format shows"""
     anchor: str = ""
     """The object's anchor on its page"""
-    signature_name: str = "relative"
-    """How a callable's name is written in its signature"""
+    signature_name: DisplayNameFormat | None = None
+    """The authored signature name format, or `None` for the renderer's default"""
 
     @classmethod
     def from_griffe(
@@ -38,7 +40,7 @@ class Doc(Walkable):
         obj: gf.Object | gf.Alias,
         members: list[Any] | None = None,
         anchor: str | None = None,
-        signature_name: str = "relative",
+        signature_name: DisplayNameFormat | None = None,
         fields: list[DocAttribute] | None = None,
     ) -> DocFunction | DocAttribute | DocTypeAlias | DocClass | DocModule:
         """
@@ -60,7 +62,7 @@ class Doc(Walkable):
         anchor
             The anchor, or `None` to use the object's qualified path.
         signature_name
-            How a callable's name is written in its signature.
+            The authored signature name format, or `None` for the renderer's default.
         fields
             The attributes a dataclass node documents as constructor parameters, or
             `None` for none.

@@ -179,7 +179,7 @@ class Config:
         reference = config["reference"]
         if isinstance(reference, dict):
             options = cast("ConfigDict", reference)
-            for key in ("show_bases", "sidebar"):
+            for key in ("show_bases", "sidebar", "include_empty"):
                 if key in options and not isinstance(options[key], bool):
                     raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
             self._validate_reference_output(options.get("output"), self.config_path)
@@ -1577,6 +1577,15 @@ class Config:
         reference = self["reference"]
         return (
             isinstance(reference, dict) and cast("ConfigDict", reference).get("show_bases") is True
+        )
+
+    @property
+    def reference_include_empty(self) -> bool:
+        """Whether the reference includes members without docstrings by default"""
+        reference = self["reference"]
+        return (
+            isinstance(reference, dict)
+            and cast("ConfigDict", reference).get("include_empty") is True
         )
 
     @property

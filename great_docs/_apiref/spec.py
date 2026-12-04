@@ -15,10 +15,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from dataclasses import fields as dc_fields
 from functools import partial
-from typing import Any, Final, Self, cast
+from typing import TYPE_CHECKING, Any, Final, Self, cast
 
 from ._walkable import MISSING, MissingType, Walkable
 from .introspect import validate_dynamic
+
+if TYPE_CHECKING:
+    from .typing import DisplayNameFormat
 
 
 @dataclass(frozen=True)
@@ -59,7 +62,7 @@ def _validate_members(members: list[str] | None, owner: object) -> None:
 class SpecOptions(Walkable):
     """Documentation options that apply to a `SpecObject` element and, optionally, its members"""
 
-    signature_name: str = "relative"
+    signature_name: DisplayNameFormat | None = None
     members: list[str] | None = None
     include_private: bool = False
     include_imports: bool = False

@@ -672,7 +672,7 @@ class Resolver:
         el = el.with_defaults(self.options)
 
         dynamic = el.dynamic if el.dynamic is not None else self.dynamic
-        return path, el, dynamic
+        return path, el, dynamic and not self.settings.force_static
 
     def _resolve_documented_object(
         self, el: SpecObject, static_node: gf.Object | gf.Alias | None = None
@@ -914,7 +914,8 @@ class Resolver:
 
         # The remaining filters read the prepared documentation. Enum members are always
         # shown: their names and values document them even without a docstring.
-        if not el.include_empty and not is_enum(obj):
+        include_empty = el.specified_options().get("include_empty", self.settings.include_empty)
+        if not include_empty and not is_enum(obj):
             candidates = {k: v for k, v in candidates.items() if v.docstring is not None}
 
         if not el.include_attributes:

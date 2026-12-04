@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
     """
-    Preserve member selection and page placement for a reference entry
+    Translate an authored entry to the reference options it supplies
     """
     if "inline_methods" in item:
         raise ValueError(
@@ -32,6 +32,10 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
             "to give each member a page, or use `members` to select which members to document."
         )
     name = item["name"]
+    options = ("members_on_same_page", "include_empty", "dynamic", "signature_name")
+    if unsupported := item.keys() - {"name", "members", "include_inherited", *options}:
+        keys = ", ".join(sorted(map(str, unsupported)))
+        raise ValueError(f"Unsupported options for reference entry `{name}`: {keys}.")
     members = item.get("members", True)
     entry: dict[str, Any] = {"name": name}
     if members is False:
@@ -40,10 +44,10 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
         entry["members"] = members
     if members is not False and item.get("include_inherited") is not None:
         entry["include_inherited"] = item["include_inherited"]
-    if "members_on_same_page" in item:
-        if not isinstance(item["members_on_same_page"], bool):
-            raise ValueError("Per-entry `members_on_same_page` must be true or false.")
-        entry["members_on_same_page"] = item["members_on_same_page"]
+    for key in ("members_on_same_page", "include_empty"):
+        if key in item and not isinstance(item[key], bool):
+            raise ValueError(f"Per-entry `{key}` must be true or false.")
+    entry.update({key: item[key] for key in options if key in item})
     return entry if len(entry) > 1 else name
 
 

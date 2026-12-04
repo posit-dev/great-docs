@@ -88,6 +88,7 @@ class APIReference:
             lets the resolver discover the sections.
         dynamic
             The introspection mode for this attempt, or `None` to use the site setting.
+            An explicit `False` selects static analysis for all entries.
         source_links
             The source-link destinations, or `None` to disable source links.
         extension_source
