@@ -172,6 +172,98 @@ def test_reference_index_keeps_description_only_sections(
     )
 
 
+@pytest.mark.parametrize("site_include_empty", [None, True])
+def test_authored_entries_control_member_selection_and_signatures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site_include_empty: bool | None
+) -> None:
+    """
+    Apply entry options when building the reference pages and inventory
+    """
+    name = "reference_entry_options"
+    monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.delitem(sys.modules, f"{name}.tools", raising=False)
+    write_pyproject(tmp_path, name)
+    package = tmp_path / name
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "tools.py").write_text(
+        dedent("""
+        class Inherit:
+            "A class that uses the site's member selection"
+
+            def silent(self):
+                pass
+
+        class Include(Inherit):
+            "A class that opts in"
+
+            def silent(self):
+                pass
+
+        class Exclude(Inherit):
+            "A class that opts out"
+
+            def silent(self):
+                pass
+
+        def static_example(source):
+            "The source signature"
+
+        def dynamic_example(live):
+            "The runtime signature"
+
+        globals()["static_example"] = dynamic_example
+        """),
+        encoding="utf-8",
+    )
+    reference_config: dict[str, Any] = {
+        "sections": [
+            {
+                "title": "API",
+                "contents": [
+                    "tools.Inherit",
+                    {"name": "tools.Include", "include_empty": True},
+                    {"name": "tools.Exclude", "include_empty": False},
+                    {"name": "tools.static_example", "signature_name": "short", "dynamic": False},
+                    "tools.dynamic_example",
+                ],
+            }
+        ]
+    }
+    if site_include_empty is not None:
+        reference_config["include_empty"] = site_include_empty
+    write_config(tmp_path, {"reference": reference_config})
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(tmp_path)
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    monkeypatch.chdir(docs.layout.build_dir)
+
+    outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+    assert outcome == "API reference generated"
+    assert ref is not None
+    reference_dir = docs.layout.build_dir / "reference"
+    static_page = (reference_dir / "tools.static_example.qmd").read_text(encoding="utf-8")
+    dynamic_page = (reference_dir / "tools.dynamic_example.qmd").read_text(encoding="utf-8")
+    assert "static_example(source)" in static_page
+    assert "tools.static_example(source)" not in static_page
+    assert "tools.dynamic_example(live)" in dynamic_page
+
+    entries = decode((docs.layout.build_dir / "objects.inv").read_bytes()).entries
+    names = {entry.name for entry in entries}
+    assert f"{name}.tools.Include.silent" in names
+    assert f"{name}.tools.Exclude.silent" not in names
+    assert (f"{name}.tools.Inherit.silent" in names) is bool(site_include_empty)
+
+
+def test_reference_entry_reports_unknown_keys() -> None:
+    """Identify unsupported options and the entry that supplies them"""
+    configured = [{"title": "API", "contents": [{"name": "Widget", "signature_names": "short"}]}]
+    with pytest.raises(ValueError, match="Widget.*signature_names"):
+        reference_sections.from_reference_config(configured)
+
+
 def _source_linked_project(root: Path, name: str, branch: str) -> GreatDocs:
     """
     Create a project whose API reference links to a branch of its GitHub repository

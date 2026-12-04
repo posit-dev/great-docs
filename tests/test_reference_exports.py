@@ -44,7 +44,7 @@ class TestNames:
         exports = make_exports(_make_gd(tmp_path))
         searches: list[str] = []
 
-        def discover_exports(package, config, report):
+        def discover_exports(package, config, report, runtime_function):
             searches.append(package)
             return ["X"]
 
@@ -63,7 +63,7 @@ class TestNames:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.discover_exports",
-            lambda package, config, report: next(found),
+            lambda package, config, report, runtime_function: next(found),
         )
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.parse_dunder_all",
@@ -83,7 +83,7 @@ class TestNames:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.discover_exports",
-            lambda package, config, report: None,
+            lambda package, config, report, runtime_function: None,
         )
 
         assert exports.names("mypkg") == ["Y"]
@@ -128,7 +128,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -158,7 +158,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -187,7 +187,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference: empty_categories(),
+            lambda package, reference, runtime_function: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None

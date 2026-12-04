@@ -106,6 +106,8 @@ def configure(config: Config, quarto_config: dict[str, Any], spec: ReferenceSpec
         api_ref_config["desc"] = config.reference_desc
     if config.reference_show_bases:
         api_ref_config["show_bases"] = True
+    if config.reference_include_empty:
+        api_ref_config["include_empty"] = True
     if config.members_on_same_page is not None:
         api_ref_config["members_on_same_page"] = config.members_on_same_page
     api_ref_config["max_members_on_same_page"] = config.max_members_on_same_page

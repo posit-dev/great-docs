@@ -176,10 +176,11 @@ class Config:
                 f"{self.config_path}: max_members_on_same_page: {maximum!r} "
                 "must be a non-negative integer."
             )
-        reference = config["reference"]
+        reference: object = config["reference"]
+        self._validate_reference_packages(reference)
         if isinstance(reference, dict):
             options = cast("ConfigDict", reference)
-            for key in ("show_bases", "sidebar"):
+            for key in ("show_bases", "sidebar", "include_empty"):
                 if key in options and not isinstance(options[key], bool):
                     raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
             self._validate_reference_output(options.get("output"), self.config_path)
@@ -206,6 +207,41 @@ class Config:
                 "must be true, false or null."
             )
         return config
+
+    def _validate_reference_packages(self, reference: object) -> None:
+        """Require dotted Python names or null for reference package scopes"""
+
+        def validate(options: ConfigDict, key: str) -> None:
+            if (package := options.get("package")) is None:
+                return
+            if not isinstance(package, str) or not all(
+                part.isidentifier() for part in package.split(".")
+            ):
+                raise ConfigError(
+                    f"{self.config_path}: {key}.package must be a dotted Python name or null."
+                )
+
+        sections = reference
+        if isinstance(reference, dict):
+            options = cast("ConfigDict", reference)
+            validate(options, "reference")
+            sections = options.get("sections")
+        if not isinstance(sections, list):
+            return
+
+        for index, section in enumerate(cast("list[object]", sections), 1):
+            if not isinstance(section, dict):
+                continue
+            section_options = cast("ConfigDict", section)
+            label = f"reference section {index}"
+            validate(section_options, label)
+            contents = section_options.get("contents")
+            if not isinstance(contents, list):
+                continue
+            for entry in cast("list[object]", contents):
+                if isinstance(entry, dict):
+                    entry_options = cast("ConfigDict", entry)
+                    validate(entry_options, f"{label}, entry {entry_options.get('name')!r}")
 
     def _validate_repository(self, config: ConfigDict) -> None:
         """
@@ -1515,6 +1551,18 @@ class Config:
                 return cast("list[ConfigDict]", sections)
         return []
 
+    def reference_package(self, default: str) -> str | None:
+        """
+        Look up the package scope for authored reference entries
+
+        Use `default` when the setting is absent. An explicit `None` means that
+        entry names are fully qualified.
+        """
+        reference = self["reference"]
+        if isinstance(reference, dict):
+            return cast("ConfigDict", reference).get("package", default)
+        return default
+
     @property
     def reference_output(self) -> str:
         """
@@ -1577,6 +1625,15 @@ class Config:
         reference = self["reference"]
         return (
             isinstance(reference, dict) and cast("ConfigDict", reference).get("show_bases") is True
+        )
+
+    @property
+    def reference_include_empty(self) -> bool:
+        """Whether the reference includes members without docstrings by default"""
+        reference = self["reference"]
+        return (
+            isinstance(reference, dict)
+            and cast("ConfigDict", reference).get("include_empty") is True
         )
 
     @property

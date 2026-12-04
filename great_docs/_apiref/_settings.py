@@ -73,6 +73,10 @@ class Settings:
     """How callable signatures are written and wrapped"""
     dynamic: bool | None = None
     """Whether to load objects by importing the package, or `None` for the default"""
+    force_static: bool = False
+    """Whether an explicitly static build uses source analysis for every entry"""
+    include_empty: bool = False
+    """Whether to select undocumented members by default"""
     members_on_same_page: bool | None = None
     """Same-page override for top-level entries, or `None` to use the member limit"""
     max_members_on_same_page: int = 5
@@ -132,6 +136,7 @@ class Settings:
             The project's documentation configuration.
         dynamic
             The introspection mode for this attempt, or `None` to use the site setting.
+            An explicit `False` selects static analysis for all entries.
         source_links
             The destinations for source links, or `None` to disable them.
 
@@ -147,6 +152,8 @@ class Settings:
                 wrap=config.callable_signatures_wrap,
             ),
             dynamic=config.dynamic if dynamic is None else dynamic,
+            force_static=dynamic is False,
+            include_empty=config.reference_include_empty,
             members_on_same_page=config.members_on_same_page,
             max_members_on_same_page=config.max_members_on_same_page,
             dir=config.reference_output,

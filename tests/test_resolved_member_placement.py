@@ -446,3 +446,81 @@ def test_yaml_member_options_validate_nested_placement(replace: bool) -> None:
             SpecObject(name="Widget").replace(**options)
         else:
             SpecObject(name="Widget", **options)
+
+
+def test_declaration_and_runtime_member_pages_use_the_public_class_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "public_members"
+    package.mkdir()
+    (package / "__init__.py").write_text("from .internal import Widget as Widget\n")
+    (package / "internal.py").write_text(
+        dedent(
+            '''
+            class Widget:
+                """A widget"""
+
+                size: int
+                """Attribute available on instances"""
+
+                def run(self):
+                    """Run the widget"""
+            '''
+        )
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    ref = reference_from_options(
+        {
+            "package": "public_members",
+            "dynamic": True,
+            "members_on_same_page": False,
+            "sections": [{"contents": ["Widget"]}],
+        }
+    )
+    try:
+        assert {page.path for page in ref.manifest.pages if isinstance(page, MemberPage)} == {
+            "public_members.Widget.run",
+            "public_members.Widget.size",
+        }
+    finally:
+        ref.close()
+
+
+def test_an_explicit_member_page_owns_the_member_link_and_inventory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "linked_members.py").write_text(dedent(_SOURCE))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    ref = reference_from_options(
+        {
+            "package": "linked_members",
+            "dynamic": False,
+            "sections": [
+                {
+                    "contents": [
+                        {
+                            "name": "Widget",
+                            "members": ["run", "stop"],
+                            "members_on_same_page": False,
+                        },
+                        "Widget.run",
+                    ],
+                }
+            ],
+        }
+    )
+    try:
+        assert {page.path for page in ref.manifest.pages} == {
+            "Widget",
+            "Widget.run",
+            "linked_members.Widget.stop",
+        }
+        widget = next(page.contents[0] for page in ref.manifest.pages if page.path == "Widget")
+        [run, stop] = widget.members
+        assert run.path == "Widget.run"
+        assert stop.path == "linked_members.Widget.stop"
+        uris = [item.uri for item in ref.items if item.name == "linked_members.Widget.run"]
+        assert len(uris) == 1
+        assert uris[0] is not None and uris[0].startswith("reference/Widget.run.html")
+    finally:
+        ref.close()
