@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import shutil
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .._content import custom_pages as authored_pages
 from .._content import homepage as homepage_source
@@ -483,6 +483,25 @@ def sections(
     if not found:
         return "No sections to process"
 
+    section_ids = {section.slug for section in found}
+    generated_ids = {
+        sidebar.id for contribution in run.contributions for sidebar in contribution.sidebars
+    }
+    # An API sidebar keeps its ID for overlays even when its pages publish elsewhere.
+    reference_section_id = "reference"
+    if run.api_spec is not None and "reference" in section_ids & generated_ids:
+        reserved_ids = section_ids | generated_ids
+        for entry in quarto_yml.entries(dict(config.quarto_website), "sidebar"):
+            if isinstance(entry, dict):
+                sidebar_id = cast("dict[str, object]", entry).get("id")
+                if isinstance(sidebar_id, str):
+                    reserved_ids.add(sidebar_id)
+        reference_section_id = "reference-section"
+        suffix = 2
+        while reference_section_id in reserved_ids:
+            reference_section_id = f"reference-section-{suffix}"
+            suffix += 1
+
     pages = page_map(config, layout, run.user_guide)
     add_dates = partial(page_dates.add_to_page, config=config, authors=page_authors)
     for section in found:
@@ -509,12 +528,15 @@ def sections(
             )
 
         link = published.navbar
+        sidebar = published.sidebar
+        if sidebar is not None and sidebar["id"] == "reference":
+            sidebar = {**sidebar, "id": reference_section_id}
         run.contributions.append(
             Contribution(
                 navbar=(
                     NavbarLink(link.text, link.href, kind="authored", after=published.navbar_after),
                 ),
-                sidebars=(_sidebar(published.sidebar),) if published.sidebar is not None else (),
+                sidebars=(_sidebar(sidebar),) if sidebar is not None else (),
                 resources=tuple(resources),
             )
         )
