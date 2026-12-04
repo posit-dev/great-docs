@@ -76,6 +76,8 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     """
     project = cast("dict[str, Any]", quarto_config["project"])
     project["output-dir"] = "_site"
+    if execute_dir := config.execute_dir:
+        project["execute-dir"] = execute_dir
 
     if is_private_path(Path(config.reference_output)):
         # Quarto's render globs skip underscore directories.

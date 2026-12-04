@@ -66,6 +66,7 @@ Each row names a key in `_quarto.yml` and the `great-docs.yml` key that replaces
 | `website.bread-crumbs` | `breadcrumbs` |
 | `project.resources` | `site_root.files`, or `llms_txt.index` and `llms_txt.full` for the llms files (see [Pages and Files](#pages-and-files)) |
 | `project.pre-render` | `pre_render` |
+| `project.execute-dir` | `quarto.project.execute-dir`. Use `project` to run code from the site root or `file` to run it from each page's directory. |
 | `execute.freeze` | `freeze`, which is `auto` by default |
 
 The interlinks rows carry over almost unchanged. Sciris's aliases move onto their sources, and its

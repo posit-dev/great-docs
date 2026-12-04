@@ -27,6 +27,19 @@ def _register_site(
 
 
 class TestRegister:
+    @pytest.mark.parametrize("mode", ["file", "project"])
+    def test_preserves_the_execution_directory(self, tmp_path: Path, mode: str) -> None:
+        quarto_config = _initial()
+        config = write_config(tmp_path, f"quarto: {{project: {{execute-dir: {mode}}}}}")
+        quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
+        assert quarto_config["project"]["execute-dir"] == mode
+
+    def test_omits_an_empty_execution_directory(self, tmp_path: Path) -> None:
+        quarto_config = _initial()
+        config = write_config(tmp_path, "quarto: {project: {execute-dir: null}}")
+        quarto_defaults.register(quarto_config, config, Layout.make(tmp_path))
+        assert "execute-dir" not in quarto_config["project"]
+
     def test_freeze_mode_restores_the_cache_before_rendering(self, tmp_path: Path):
         quarto_config = _initial()
         config = write_config(tmp_path)
