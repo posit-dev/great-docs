@@ -28,15 +28,133 @@ module-per-page reference under `api/`, root pages such as `overview.qmd` and `4
 | Generated output | `reference/` directory with `.qmd` files and `_sidebar.yml` | `docs/_quarto/default/` project (generated, gitignored) |
 | Sidebar | You include a generated `_sidebar.yml` via `metadata-files` | Managed automatically |
 
+## Migrate with an Agent
+
+A coding agent can carry out the migration this page describes. Give it the prompt below in the
+project's repository, on a clean working tree so that you can review its changes as one diff. It
+reads this page, follows the [key mapping](#key-mapping), builds the site and checks the result
+against the old one. It ends with a report of every changed address, every setting it could not
+carry over and the decisions you should review.
+
+```{.markdown filename="Prompt"}
+Migrate this project's documentation site from quartodoc to Great Docs. Readers should find the
+same pages at the same addresses, with the same reference, navigation, theme and executed output.
+Only the tool that builds the site changes.
+
+1. Install the latest Great Docs into the project's environment, so you have the keys the guide
+   names. Read the migration guide,
+   https://posit-dev.github.io/great-docs/user-guide/migrating-from-quartodoc.html, before you
+   change anything. Its key-mapping table says where every `_quarto.yml` key goes. Follow it, and
+   follow its links when a row points to another page. A key the guide gives no place has none:
+   leave it out and report it.
+2. Find the site: the `_quarto.yml` with a `quartodoc` key. Put `great-docs.yml` in the same
+   directory, so the pages and assets beside it keep their paths. Run `great-docs init` there
+   (use `--config <dir>/great-docs.yml` when the directory isn't `docs/`). Keep that `--config`
+   on every later command. When that directory is the package root, finish the migration there,
+   then move the site out of the root as the guide's Initial Setup section describes: run
+   `great-docs migrate-layout --dry-run` without `--config`, so that it chooses the directory.
+   Apply the move only when the dry run lists no blocker and no changed address, then use the
+   build command it prints; otherwise leave the site at the root and report why.
+3. Replace the `reference` that `init` discovered with `quartodoc.sections`, as the guide's
+   Reference Layout section describes. Every object quartodoc documented must stay documented, at
+   the same address, with the same members and docstring sections. When an entry needs a
+   workaround, apply it to that entry only.
+4. Map every other `_quarto.yml` key by the table, and carry each key's comments with it. Carry
+   the navbar, sidebars and footer across whole. Replace a sidebar's hand-listed reference entries
+   with `"{{ contents }}"` only when they follow the groups and order of `quartodoc.sections`;
+   otherwise keep the list.
+5. Move hand-written text out of the pages `quartodoc build` wrote, and keep or move any settings
+   beside them, such as a `_metadata.yml`, as the guide describes. Then delete those pages,
+   `_quarto.yml`, any `_sidebar.yml` quartodoc generated, and `_extensions/machow/interlinks/`.
+6. In the project's scripts and CI, replace `quartodoc build` and `quarto render` with
+   `great-docs build` and drop the interlinks steps. Keep everything else they do: other
+   extensions they install, a pinned Quarto, environment variables, and what the site deploys and
+   where. Change how it deploys only as the guide describes. Before you change a script target or
+   its arguments, find every caller in CI and other scripts, and keep them working. Update the
+   build commands in contributor instructions the same way.
+7. Remove quartodoc, and any pin that exists only for it, from the documentation dependencies. Add
+   Great Docs where quartodoc was, without extras and at least at the version you built with,
+   never to a group the tests install. Check that the dependencies resolve under each Python
+   version CI uses, from a scratch copy, so no environment is left in the repository. When the
+   repository commits a lock file that CI installs from, update it with the tool CI uses; when you
+   can't, name the CI jobs that will fail until it is updated.
+8. Change the project's pages, notebooks, scripts and data only to update a link or path that the
+   migration moved, or text that tells readers how to build the documentation. Don't convert, move
+   or delete them, or add files that imitate another layout, to make the build pass. When a page
+   needs a file that Great Docs leaves out of the build, use the setting the guide gives for it.
+   Only when none fits, write a `pre_render` script that puts what the page needs into the build
+   directory, by copying a file or creating a directory the page writes to, and does nothing else.
+   Code readers see is content: list every page whose code you changed, and why, among the
+   decisions to review. Report anything Great Docs still can't publish, with the error.
+9. Keep the old site's execution settings, such as `eval`, `error` and `freeze`. Run
+   `great-docs build` and fix each error, and each warning about a missing `site_root.files`
+   entry or a page no navbar item or sidebar reaches, unless the old site left that page
+   unreached too. When a page fails, find out whether the old site executed it or served it from
+   `_freeze`, and report it with its error. If the build can't finish without `error: true`, set
+   it and list it among the decisions to review.
+10. After your last change, build twice without clearing `_freeze`, and check the second build's
+    `_site`, not only the configuration:
+    - every page the old site published is there (the pages its `project.render` matched, or all
+      of them when it had none);
+    - every object quartodoc documented is in the new `objects.inv`, at the address it had;
+    - no page shows a traceback the old page didn't, and every image or file a page names exists;
+    - one page of each kind, such as the home page, a tutorial and a reference page, shows its
+      code output, figures, links, members and docstring sections as before;
+    - every navbar, sidebar and footer entry survived, and nothing appears in them or on the home
+      page that the old site lacked, unless you report it.
+
+    Run each build script or Makefile target you changed, and each other CI step whose
+    dependencies you changed, except deploy targets, and restore any committed site output it
+    overwrote.
+
+Finish by replying with a report that lists:
+
+- every file you deleted, moved or renamed; every page whose address changed, with its old and
+  new address; and every address that now serves different content;
+- every `_quarto.yml` setting you could not carry over, and why;
+- pre-render and post-render commands that took arguments, since Great Docs takes script paths,
+  and what you did with them;
+- the pages and features Great Docs added that the old site lacked, from the guide's Default
+  Pages and Features table, each with the setting the guide gives to turn it off, or "no
+  setting". Turn off those that change a page the old site had, such as the hero and the footer
+  attribution, and added pages the carried navigation doesn't reach. Leave the other added pages
+  on;
+- decisions the maintainers should review, and the command that builds the site, written to run
+  from the repository root.
+```
+
 ## Initial Setup
 
 Run `great-docs init` in the project root. It discovers your package and writes
 `docs/great-docs.yml`. When your Quarto site already lives in `docs/`, as Sciris's does, the
 configuration lands beside your existing pages, and they can stay where they are.
 
+When the Quarto site sits beside the package rather than inside it, as in a repository with
+`docs/` and `python/my_package/`, put `great-docs.yml` in the site's directory and set
+`package_root` to the package's directory (see
+[Documentation in a Monorepo](05-configuration.qmd#documentation-in-a-monorepo)).
+
+When `_quarto.yml` sits at the package root, Great Docs still builds there, but it treats that
+layout as deprecated and builds into `great-docs/_site`. Migrate the site in place first. Then
+`great-docs migrate-layout` moves the configuration and the root pages into a directory of their
+own and updates the paths that point at them. It picks `docs/`, or the next free name such as
+`docs-website/` when `docs/` already holds other files, such as committed site output.
+
+Root pages keep their addresses through the move, but a section whose directory sits inside the
+new one would publish one level up, so `docs/getting-started.html` would become
+`getting-started.html`. Before the move, set each section's `output` to the directory it publishes
+under now. List under `site_root.pages` every root page the old site published, the `.qmd` pages
+as well as `.md` pages such as `CHANGELOG.md`, because a list publishes only the pages it names
+(see [Root Pages](#root-pages)). `migrate-layout` leaves each listed page at the repository root,
+where links to it keep working, and publishes it through a relative symlink in the new directory.
+`migrate-layout` doesn't appear in `great-docs --help`. Run it without `--config`, so that it finds
+the root `great-docs.yml` and chooses the directory itself. Then run `great-docs migrate-layout --dry-run`. When it lists no
+blockers and no section whose published path changes, run it again with `--yes`. Otherwise keep the
+site at the package root.
+
 Keep the old `_quarto.yml` open while you work through the [key mapping](#key-mapping), then
-delete it. Delete the directory of `.qmd` files that `quartodoc build` wrote too (`reference/`, or
-the `dir` you set), after moving any hand-written text out of it. Sciris's `api/index.qmd`
+delete it. Delete the `.qmd` files that `quartodoc build` wrote too (in `reference/`, or the `dir`
+you set), after moving any hand-written text out of them. Sciris's `api/index.qmd`
 introduction, for example, belongs in `reference.desc`.
 
 ## Key Mapping
@@ -52,7 +170,11 @@ Each row names a key in `_quarto.yml` and the `great-docs.yml` key that replaces
 | `quartodoc.parser` | `parser` |
 | `quartodoc.render_interlinks` | Delete it. Links in docstrings always resolve. |
 | `quartodoc.style` | Delete it. |
-| `interlinks.sources` | `interlinks.sources`, with the same `url` for each source |
+| `quartodoc.options` | `include_empty` goes to `reference.include_empty` and `dynamic` to `dynamic`. Set `include_inherited` and `signature_name` on each entry that needs them, as in [Entry Options](05-configuration.qmd#entry-options). `children: embedded` becomes `members_on_same_page: true` and `children: separate` becomes `members_on_same_page: false`. Other options have no counterpart. |
+| `quartodoc.renderer`, `quartodoc.css`, `quartodoc.sidebar`, `quartodoc.rewrite_all_pages`, `quartodoc.source_dir` | Delete them. The reference uses Great Docs' own layout. Entries take only `name`, `members`, `include_inherited`, `members_on_same_page`, `include_empty`, `dynamic`, `signature_name` and `package`, and the build stops on any other key. |
+| `quartodoc.sections[].package` and an entry's `package` | `package` on the section or entry, or `reference.package` for every section (see [Package Scopes](05-configuration.qmd#package-scopes)) |
+| An entry with `kind: page` | The same entry, with its `path`, `summary` and `contents` (see [Grouped Reference Pages](06-api-documentation.qmd#grouped-reference-pages)) |
+| `interlinks.sources` | `interlinks.sources`, with the same `url` for each source. A source's `inv` has no counterpart: Great Docs reads the inventory from `<url>/objects.inv`. |
 | `interlinks.aliases` for another project | `aliases` on that project's entry in `interlinks.sources` |
 | `interlinks.aliases` for your own package | `interlinks.aliases` |
 | `interlinks.fast`, `interlinks.autolink`, `filters: [interlinks]` | Delete them. Great Docs links references and inline code itself. |
@@ -66,8 +188,17 @@ Each row names a key in `_quarto.yml` and the `great-docs.yml` key that replaces
 | `website.bread-crumbs` | `breadcrumbs` |
 | `project.resources` | `site_root.files`, or `llms_txt.index` and `llms_txt.full` for the llms files (see [Pages and Files](#pages-and-files)) |
 | `project.pre-render` | `pre_render` |
+| `project.post-render` | `quarto.project.post-render` |
+| `project.render` | `quarto.project.render` for its `!` exclusions. Delete the patterns that select pages: Great Docs chooses the pages itself (see [Pages and Files](#pages-and-files)). |
 | `project.execute-dir` | `quarto.project.execute-dir`. Use `project` to run code from the site root or `file` to run it from each page's directory. |
-| `execute.freeze` | `freeze`, which is `auto` by default |
+| `execute.freeze` | `freeze`, which is `auto` by default. When `_quarto.yml` sets none, set `freeze: false` to keep executing every page on every build. |
+| Document options at the top level, such as `lang`, `crossref` and `notebook-links` | `quarto.format.html` |
+| `jupyter` | `jupyter` |
+| Other `execute` options (`enabled`, `cache`, `echo`, `warning`, `error`) | `quarto.format.html.execute` |
+| Other `website` keys (`page-navigation`, `description`, `open-graph`, `twitter-card`, `plausible-analytics`, ...) | `quarto.website` |
+| `lightbox` | Delete it. Great Docs replaces Quarto's lightbox with its own, which opens images that have the `.lightbox` class, or every image on a page whose front matter sets `lightbox: auto` (see [Lightbox](44-lightbox.qmd)). |
+| `website.repo-subdir` | Delete it when `pyproject.toml` sits at the repository root (see [Navigation and Footer](#navigation-and-footer)) |
+| `project.output-dir`, `metadata-files`, `editor`, and formats other than `html` | Delete them. They have no counterpart: the site builds to `_site` beside `great-docs.yml`, and pages execute from a copy of the site in the build directory (see [Files at the Site Root](#files-at-the-site-root)). |
 
 The interlinks rows carry over almost unchanged. Sciris's aliases move onto their sources, and its
 own entry, `sciris: [null, sc]`, becomes one key:
@@ -132,6 +263,12 @@ Without `members_on_same_page: true`, a module with more than `max_members_on_sa
 set `members_on_same_page: true` on those entries instead. See
 [Member Page Placement](06-api-documentation.qmd#member-page-placement).
 
+### Special Methods
+
+quartodoc leaves out every member whose name starts with `_`. Great Docs documents special
+methods that have docstrings, such as `__call__`. To keep a class page as it was, list the
+entry's `members`.
+
 ### Suppressing Members
 
 quartodoc uses `members: []` to leave a class's methods off its page. Great Docs uses
@@ -151,20 +288,30 @@ reference:
   output: api
 ```
 
-The pages, the navbar link, `objects.inv` and cross-references all use `api/`. The value is one
-directory name, not a nested path such as `docs/api`. See
+The pages, the navbar link, `objects.inv` and cross-references all use `api/`. The value is a
+path relative to the site root, so a `dir` such as `_reference` or `pkg/py` keeps its address. See
 [URL Path](05-configuration.qmd#reference-output).
+
+A `_metadata.yml` in quartodoc's `dir`, such as one that gives every reference page a social-card
+`image`, keeps working: leave it in the reference directory beside `great-docs.yml` when you delete
+the generated pages.
 
 ## Pages and Files
 
 A Quarto site keeps pages in its project directory and lists extra files in `project.resources`.
-Great Docs publishes the same things from the directory that holds `great-docs.yml`.
+Great Docs publishes the same things from the directory that holds `great-docs.yml`. Its pages
+are `.qmd`, `.md` and Jupyter notebook (`.ipynb`) files. To keep a notebook out of the render,
+for instance one offered as a download, exclude it with `quarto.project.render` (see
+[Render Exclusions](05-configuration.qmd#render-exclusions)).
 
 ### Root Pages
 
 A `.qmd` or `.md` page beside `great-docs.yml` publishes at the site root under its own name, as
-a page beside `_quarto.yml` does. Sciris's `overview.qmd`, `whatsnew.qmd`, `style_guide.qmd` and
-`404.qmd` publish as `overview.html`, `whatsnew.html`, `style_guide.html` and `404.html` without
+a page beside `_quarto.yml` does. When `great-docs.yml` sits at the package root rather than in
+`docs/`, `.md` files there don't publish, because they are written for the repository. To publish
+those the old site published, such as `CHANGELOG.md`, list every root page under
+`site_root.pages`, the `.qmd` pages included: a list publishes only the pages it names. Sciris's
+`overview.qmd`, `whatsnew.qmd`, `style_guide.qmd` and `404.qmd` publish as `overview.html`, `whatsnew.html`, `style_guide.html` and `404.html` without
 any setting. A name that starts with `_` stays unpublished, and `site_root.pages` can list the
 pages to publish, or turn them off with `false`.
 
@@ -174,9 +321,15 @@ the page keeps its styles at any address.
 `{{{< var version >}}}` keeps working with a `_variables.yml` beside the configuration.
 
 Your Quarto extensions stay in `_extensions/` beside the configuration, and their shortcodes keep
-working. A filter extension listed under `filters` in `_quarto.yml` moves to
-`quarto.format.html.filters`. An extension can't share a name with one Great Docs bundles, so
-delete quartodoc's `_extensions/machow/interlinks/`, or the build stops and names it. Great Docs
+working. A filter listed under `filters` in `_quarto.yml` moves to `quarto.format.html.filters`,
+where a path is relative to `great-docs.yml`. A filter that a page names in its own front matter
+must come from an extension in `_extensions/`; a bare `.lua` file named there is left out of the
+build. A page that renders only to another format, such as a `format: gfm` README source, belongs
+under the `quarto.project.render` exclusions. Files that a theme or include refers to in turn,
+such as fonts in a `url()`, publish when they sit under `assets/` or when `site_root.files` lists
+them. A `_brand.yml`
+beside the configuration keeps working. An extension can't share a name with one Great Docs
+bundles, so delete quartodoc's `_extensions/machow/interlinks/`, or the build stops and names it. Great Docs
 links references itself.
 
 See [Pages Beside the Configuration](09-custom-sections.qmd#root-pages) for the full rules.
@@ -184,18 +337,27 @@ See [Pages Beside the Configuration](09-custom-sections.qmd#root-pages) for the 
 ### Directories of Pages
 
 A directory such as `tutorials/` can stay where it is. List it under `sections` and it publishes
-at the same path, with its own sidebar and a navbar item:
+with a navbar item, and a sidebar when it has more than one page. Great Docs lowercases the directory's name, turns
+underscores and spaces into hyphens, and drops numeric prefixes from page names, so
+`Examples/01_basics.qmd` would publish as `examples/basics.html`. Set `output` to the old
+directory name and `keep_numeric_prefixes: true` to keep the old addresses:
 
 ```{.yaml filename="docs/great-docs.yml"}
 sections:
   - title: Tutorials
     dir: tutorials
+    output: tutorials
+    keep_numeric_prefixes: true
 ```
+
+A default section's `sidebar: false` leaves out the generated sidebar when the old site had none.
 
 An `index.qmd` inside the directory becomes the section's landing page, so Sciris's
 `tutorials.qmd` can move to `tutorials/index.qmd`. See [Custom Sections](09-custom-sections.qmd).
 Narrative pages can also go into `user_guide/`, which gives them the User Guide's sidebar and
-ordering (see [User Guides](08-user-guides.qmd)), but nothing requires the move.
+ordering (see [User Guides](08-user-guides.qmd)), but nothing requires the move. The User Guide
+publishes under `user-guide/`. A site whose guide lived at `user_guide/` keeps that address with
+`user_guide: {dir: user_guide, output: user_guide}`.
 
 ### Files at the Site Root
 
@@ -212,13 +374,21 @@ Both publish unchanged at the site root. `api.json` does not exist until the `pr
 writes it into the build directory, and a listed name that matches no file still publishes once a
 script writes it.
 
-Use `site_root.build_files` for data that code reads during the build. For example, set
-`build_files: ["data/*.csv"]` under `site_root` to copy CSV files from the `data/` directory
-beside `great-docs.yml`. The build keeps their relative paths and omits the files from the
-published site.
+Pages execute from a copy of the site in the build directory, so their code finds only the files
+the build copies. Use `site_root.build_files` for data that code reads during the build. For
+example, set `build_files: ["data/*.csv"]` under `site_root` to copy CSV files from the `data/`
+directory beside `great-docs.yml`. The build keeps their relative paths and omits the files from
+the published site; list a file that readers should also download under `site_root.files`
+instead. A page or a `pre_render` script reads any other file of the project from
+`GREAT_DOCS_PACKAGE_ROOT` or `GREAT_DOCS_SOURCE_DIR` (see
+[Project File Paths](37-freeze.qmd#project-file-paths)).
 
 Some names stay with Great Docs. `objects.inv` is written by Great Docs, so drop it, and drop
-quartodoc's `objects.json`. A project that writes its own `llms.txt` and `llms-full.txt` sets
+quartodoc's `objects.json`. An `assets/` directory beside `great-docs.yml` publishes whole at
+`assets/`, so leave the files under it out of `site_root.files`. The directories `notebooks/`,
+`tags/` and the User Guide's output directory (`user-guide/` by default) are Great Docs' own, and
+the build names any file of yours that collides with them. So are `sitemap.xml` and `robots.txt`:
+to publish your own, turn off `seo.sitemap.enabled` or `seo.robots.enabled` first. A project that writes its own `llms.txt` and `llms-full.txt` sets
 `llms_txt.index` and `llms_txt.full` instead of listing them, and the files must exist before
 the build starts (see [Supplying Your Own Files](39-llms-txt.qmd#supplying-your-own-files)).
 
@@ -275,10 +445,16 @@ about any generated page, such as the Changelog, that no navbar item or sidebar 
 generated API sections, so it no longer lists each module by hand. The footer text is followed by
 "Site created with Great Docs" while `attribution` is `true`.
 
+When an old sidebar groups or orders the reference pages differently from `quartodoc.sections`,
+keep its list rather than `"{{ contents }}"`, linking the reference pages by their published paths.
+
+Great Docs fills both sides of the navbar. When the old navbar used one side, set the other to
+`[]`. For a site that had no navbar, set `quarto.website.navbar: null`.
+
 Set the `website` keys that have settings of their own, such as `logo` and `site_url`, through
 those settings (see the [key mapping](#key-mapping)). A `logo` hides the text title by default,
-as `title: false` did. `quarto.website` rejects `bread-crumbs` and points at `breadcrumbs`. The
-`edit` and `source` actions of `repo-actions` open the page's own source file, so
+as `title: false` did, and `logo.show_title: true` keeps it. `quarto.website` rejects
+`bread-crumbs` and points at `breadcrumbs`. The `edit` and `source` actions of `repo-actions` open the page's own source file, so
 `repo-subdir`, if you set it, names the directory with `pyproject.toml` rather than the Quarto
 project. See [Navigation and Footer](05-configuration.qmd#navigation-and-footer) for the merge
 rules and the pages that show only the `issue` link.
@@ -307,7 +483,7 @@ Great Docs reads or manages some of these keys; see
 A theme with `light` and `dark` entries gets one toggle in the navbar, Great Docs' own, which
 switches between the two themes. Quarto's toggle is hidden, unless `dark_mode_toggle: false`
 removes Great Docs' toggle. Great Docs' colours for the page background, navbar and sidebar still
-apply over both themes. See
+apply over the `dark` theme. See
 [Dark Mode Toggle](11-theming.qmd#dark-mode-toggle).
 
 ## Default Pages and Features
@@ -320,17 +496,32 @@ first build:
 | A hero banner on the homepage | A logo | `hero: false` |
 | A Changelog page and navbar item | GitHub or GitLab releases | `changelog.enabled: false` |
 | A version badge beside the navbar title or a release tooltip on the logo | GitHub or GitLab releases | `show_release_badge: false` |
-| Contributing and code of conduct pages, linked from the homepage | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | Put `contributing.qmd` or `code-of-conduct.qmd` beside `great-docs.yml` |
+| Contributing, code of conduct, roadmap, licence and citation pages | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ROADMAP.md`, `LICENSE`, `CITATION.cff` | `show_contributing`, `show_code_of_conduct`, `show_roadmap`, `show_licence`, `show_citation`, each `false` |
+| Project links, authors and other metadata in the homepage margin | `pyproject.toml` | `show_homepage_metadata: false` |
+| A sidebar on the API reference | The reference sections | `reference.sidebar: false` |
+| "Developed by" and the authors in the footer | `pyproject.toml` authors | A `quarto.website.page-footer.center` of your own, or `page-footer: null` for no footer |
+| Source links on reference pages | The repository | `source.enabled: false` |
+| A dark-mode toggle | | `dark_mode_toggle: false` |
 | A security policy page | `SECURITY.md` | `show_security: false` |
 | A Package Info page | `pyproject.toml` dependencies | `package_info_page: false` |
 | `llms.txt` and `llms-full.txt` | The API reference | `llms_txt.index`, `llms_txt.full`, or `llms_txt.enabled: false` |
 | "Site created with Great Docs" in the footer | | `attribution: false` |
+| A Skills page and `skill.md` | The API reference | `skill.enabled: false` |
+| A Markdown copy of each page | Every page | `markdown_pages.enabled: false` |
+| A wide-layout toggle | | `wide_layout.enabled: false` |
+| A back-to-top button | | `back_to_top: false` |
+| Keyboard shortcuts | | `keyboard_nav: false` |
+| A filter box on long sidebars | | `sidebar_filter.enabled: false` |
+| `sitemap.xml` and `robots.txt` | Every page | `seo.sitemap.enabled: false`, `seo.robots.enabled: false` |
+| Social-card meta tags | Every page | `social_cards.enabled: false` |
+| A repository link at the right of the navbar | `repo` in `great-docs.yml` or the repository URL in `pyproject.toml` | A `quarto.website.navbar.right` list, such as `[]` |
 
-The community pages have no switch, but a page of the same name beside `great-docs.yml` replaces
-the generated one. Sciris's `contributing.qmd` does so without changes. Its `conduct.qmd` would
-publish beside a generated `code-of-conduct.html`, so rename it to `code-of-conduct.qmd` and
-update the links to it. See [Community Files](18-community-files.qmd) and
-[llms.txt](39-llms-txt.qmd).
+A `.qmd` page of the same name beside `great-docs.yml` also replaces a generated community page.
+Sciris's `contributing.qmd` does so without changes. A code of conduct under another name, such
+as Sciris's `conduct.qmd`, keeps its address with `show_code_of_conduct: false`, which stops
+Great Docs publishing a second copy as `code-of-conduct.html`. See
+[Community Pages](05-configuration.qmd#community-pages), [Community Files](18-community-files.qmd)
+and [llms.txt](39-llms-txt.qmd).
 
 ## Building and Previewing
 
@@ -338,8 +529,20 @@ Run `great-docs build`, then `great-docs preview`. The build log warns about pro
 migration tends to leave behind, such as a generated page that no navbar item or sidebar reaches,
 or a file in `site_root.files` that the site does not contain.
 
-Replace `quarto render -M freeze:false` with `great-docs build --no-freeze` to execute
-page code for a CI check while preserving the existing `_freeze/` cache for later builds.
+In scripts and CI, `great-docs build` replaces both `quartodoc build` and `quarto render`. It
+needs Python 3.11 or later, so a CI job on an older Python must move. A step that ran
+`quarto render --no-execute` becomes `great-docs build --no-execute`. Replace
+`quarto render -M freeze:false` with `great-docs build --no-freeze`, which executes page code for
+a CI check while preserving the existing `_freeze/` cache for later builds.
+
+Publish the finished site in `_site` beside `great-docs.yml`. The Quarto project in
+`_quarto/default/` lacks files that Great Docs adds after rendering, such as `sitemap.xml`, so
+`quarto publish` and `quarto-actions/publish` no longer fit. To keep deploying from the
+`gh-pages` branch, push `_site` to it with a tool such as `ghp-import`. To deploy with GitHub
+Actions instead, `great-docs setup-github-pages` writes the workflow (see
+[Deployment](14-deployment.qmd)), and the repository's Pages source changes to GitHub Actions.
+Another `quarto publish` target gives way to the host's own command on `_site`, such as
+`netlify deploy --prod --dir docs/_site` with the site id from `_publish.yml`.
 
 ## Next Steps
 
