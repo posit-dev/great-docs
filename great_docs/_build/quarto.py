@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -77,6 +78,10 @@ _Q2_OUTPUT = re.compile(r"\bINFO\b.*\bOutput: (.+)$")
 _Q2_RENDERED = re.compile(r"^Rendered (\d+) of (\d+) files")
 # Warnings read `Warning [Q-11-7]: ...`, or `Warning: ...` without a code
 _Q2_WARNING = re.compile(r"^Warning:?\s*(?:\[(Q-[\d-]+)\])?:?\s*(.*)$")
+# `signal.SIGKILL` is missing on Windows
+_SIGKILL = 9
+# A Lua filter's `quarto.log.warning` reads `(W) interlinks: no match for x`
+_Q2_LUA_WARNING = re.compile(r"^\(W\)\s*(.*)$")
 
 
 class QuartoNotFoundError(BuildError):
@@ -299,6 +304,39 @@ def is_transient_error(stderr: str) -> bool:
     return any(pattern in stderr for pattern in _TRANSIENT_ERRORS)
 
 
+def failure_message(returncode: int) -> str:
+    """
+    Describe a failed render from Quarto's exit status
+
+    A process stopped by a signal has a negative status, or `128 + 9` when a shell started it
+    and the signal was `SIGKILL`. Quarto then writes no error of its own, so name the signal.
+    A system that runs out of memory stops its largest process with `SIGKILL`.
+
+    Parameters
+    ----------
+    returncode
+        Quarto's exit status.
+
+    Returns
+    -------
+    :
+        The failure line for the build log.
+    """
+    number = -returncode if returncode < 0 else 0
+    if returncode == 128 + _SIGKILL:
+        number = _SIGKILL
+    if not number:
+        return "Quarto render failed"
+    try:
+        name = signal.Signals(number).name
+    except ValueError:
+        name = f"signal {number}"
+    message = f"Quarto render failed: Quarto was stopped by {name}"
+    if number == _SIGKILL:
+        message += " (the system may have run out of memory)"
+    return message
+
+
 @dataclass(frozen=True)
 class RenderResult:
     """The outcome of one `quarto render`"""
@@ -337,7 +375,8 @@ def render(
 
     Quarto 2 names its pages only once it has rendered them all, so `on_page` then runs for
     every page at the end and the result has no page timings. Its warnings reach
-    `on_warning` once per warning code, with a count.
+    `on_warning` once per warning code, with a count, and a Lua filter's warnings once
+    per filter.
 
     Parameters
     ----------
@@ -403,6 +442,10 @@ def render(
         elif warning := _Q2_WARNING.match(plain):
             code, message = warning.group(1) or "", warning.group(2).strip()
             q2_warnings.setdefault(code, []).append(f"[{code}] {message}" if code else message)
+        elif lua_warning := _Q2_LUA_WARNING.match(plain):
+            # Group a filter's warnings by the filter name that starts them
+            message = lua_warning.group(1).strip()
+            q2_warnings.setdefault(f"lua:{message.split(':', 1)[0]}", []).append(message)
         elif _Q2_RENDERED.match(plain):
             # Report warnings first: a caller may stop taking them after the last page
             report_q2_warnings()
