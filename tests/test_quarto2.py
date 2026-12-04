@@ -11,8 +11,10 @@ from typing import Any
 import pytest
 
 from great_docs._apiref._format import (
+    code_html,
+    docstring_markdown,
     escape_code_text,
-    escape_emphasis,
+    escape_prose,
     fence_indented_code,
     format_value,
     markdown_escape,
@@ -376,7 +378,8 @@ class TestMetadataPartial:
 class TestEscapes:
     def test_quarto_1_escapes_only_a_leading_underscore(self):
         assert markdown_escape("__init__") == r"\__init__"
-        assert escape_emphasis("*Ts") == "*Ts"
+        assert markdown_escape("Alias[*Ts]") == "Alias[*Ts]"
+        assert code_html("[k]{.a}") == "<code>[k]{.a}</code>"
         assert escape_code_text("_DEFAULT * 2") == "_DEFAULT * 2"
         assert format_value("'$HOME'") == "[&quot;$HOME&quot;]{.st}"
         assert pretty_code('"{{"') == "[&quot;{{&quot;]{.st}"
@@ -387,11 +390,14 @@ class TestEscapes:
         monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
         assert markdown_escape("__init__") == r"\_\_init\_\_"
         assert markdown_escape("a*b") == r"a\*b"
-        assert escape_emphasis("*Ts") == r"\*Ts"
+        assert markdown_escape("Alias[*Ts]") == r"Alias\[\*Ts\]"
+        assert code_html("[k]{.a}") == "`<code>`{=html}[k]{.a}`</code>`{=html}"
         assert escape_code_text("_DEFAULT * 2") == r"\_DEFAULT \* 2"
         assert format_value("'$HOME'") == r"[&quot;\$HOME&quot;]{.st}"
         assert pretty_code('"{{"') == "[&quot;&#123;&#123;&quot;]{.st}"
         assert pretty_code("{'a': 'b'}") == "{[&apos;a&apos;]{.st}: [&apos;b&apos;]{.st}}"
+        assert escape_code_text("list[str] | dict") == r"list\[str\] | dict"
+        assert format_value("{'a': [1]}") == r"\{[&apos;a&apos;]{.st}: \[1\]\}"
 
 
 class TestCliHelp:
@@ -431,6 +437,7 @@ class TestCliHelp:
             "Environment variable: `MY_SHELL`."
         ) in page
         assert cli_render.escape_markup("``a ` b_c`` d_e") == r"``a ` b_c`` d\_e"
+        assert cli_render.escape_markup("Scale [default: 2]") == r"Scale \[default: 2\]"
 
 
 class TestFenceIndentedCode:
@@ -471,3 +478,60 @@ class TestFenceIndentedCode:
     def test_quarto_1_leaves_the_text_unchanged(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("GREAT_DOCS_QUARTO")
         assert fence_indented_code("Text\n\n    code\n") == "Text\n\n    code\n"
+
+
+class TestEscapeProse:
+    @pytest.fixture(autouse=True)
+    def _quarto_2(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            ("e.g. [1, 2] and [x].", r"e.g. \[1, 2\] and \[x\]."),
+            ("The interval [a, b) here.", r"The interval \[a, b) here."),
+            ("A dict of {name:type} pairs.", r"A dict of \{name:type\} pairs."),
+            ("Use *args and **kwargs.", r"Use \*args and \*\*kwargs."),
+            ("A _private name.", r"A \_private name."),
+            ('Set "*" to select.', r'Set "\*" to select.'),
+            ("The (*) mark.", r"The (\*) mark."),
+            ('Pass "a", "b, "c".', r"Pass \"a\", \"b, \"c\"."),
+            ('Ends with a quote".', r"Ends with a quote\"."),
+            ("Costs $5.", r"Costs \$5."),
+            ("They aren`t needed.", r"They aren\`t needed."),
+            ("- They aren`t\n- `False` is", "- They aren\\`t\n- `False` is"),
+            ("[`StructArray`]'s size.", r"\[`StructArray`\]\'s size."),
+            ("A (b)' c.", r"A (b)\' c."),
+            ("A (b)'s and 'c' d.", r"A (b)\'s and \'c' d."),
+        ],
+    )
+    def test_escapes_what_quarto_2_rejects(self, markdown: str, expected: str):
+        assert escape_prose(markdown) == expected
+
+    @pytest.mark.parametrize(
+        "markdown",
+        [
+            "Use `{x: [1]}` and ``a`b``.",
+            "Math $x_{1} * y$ and\n$$\n\\{a\\} [b)\n$$",
+            "See [](`~pkg.Name`), [link](https://x.org/a_(b)) and ![alt](a.png){width=10}.",
+            "A [span]{.cls}, a note[^1], a citation [@key] and `code`{.python}.",
+            '::: {.callout-note title="Changed in version 1.0"}\nBody.\n:::',
+            "## Heading {#anchor}",
+            '{{< var "x" >}} and <span class="a">b</span> and <https://x.org/a_b>.',
+            "Snake a_b_c, a * b, *any*, **bold**, __dunder__ and don't.",
+            'Quoted "a" and "b".',
+            "It's 'min', 'max' or the `x`'s value; x' and b.'s.",
+            "Escaped \\[x\\] and \\*y.",
+            "Text\n\n```python\nd = {'a': [1], \"b\": *x}\n```",
+        ],
+    )
+    def test_leaves_valid_markdown_alone(self, markdown: str):
+        assert escape_prose(markdown) == markdown
+
+    def test_quarto_1_leaves_the_text_unchanged(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("GREAT_DOCS_QUARTO")
+        assert escape_prose("e.g. [1, 2] and {a} *args") == "e.g. [1, 2] and {a} *args"
+
+    def test_docstring_markdown_fences_code_before_escaping(self):
+        markdown = "A {set}.\n\n    {'a': [1]}\n"
+        assert docstring_markdown(markdown) == "A \\{set\\}.\n\n```\n{'a': [1]}\n```\n"
