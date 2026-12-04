@@ -130,7 +130,7 @@ def write_readme(
     pages: PageMap,
     page_authors: list[dict[str, Any]],
     has_api_reference: bool,
-    has_user_guide: Callable[[], bool],
+    user_guide_entry: Callable[[], str | None],
     llms_txt: Sequence[str],
     report: Callable[[str], None],
 ) -> Path:
@@ -162,10 +162,9 @@ def write_readme(
         The configured authors, with local portrait paths replaced by site URLs.
     has_api_reference
         Whether the site has an API reference, which a landing page links to.
-    has_user_guide
-        A callback that reports whether the site has a user guide. User guide discovery
-        reports directory problems, so the callback is called only for a landing page,
-        which links to the guide when present.
+    user_guide_entry
+        Supplies the guide's first published page for a landing page link, or `None` if
+        the site has no guide.
     llms_txt
         The `llms.txt` files the site publishes, which the sidebar links to.
     report
@@ -196,7 +195,7 @@ def write_readme(
             package_name,
             metadata.get("description", ""),
             reference_index=f"{config.reference_output}/index.qmd" if has_api_reference else None,
-            has_user_guide=has_user_guide(),
+            user_guide_entry=user_guide_entry(),
         )
     else:
         source_file = sources[0]

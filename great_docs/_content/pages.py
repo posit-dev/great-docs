@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from . import notebooks, site_root
-from .naming import is_private_path, published_path, section_slug
+from .naming import is_private_path, published_path, section_slug, section_strips_prefix
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -54,8 +54,8 @@ def section_destination(layout: Layout, section: Mapping[str, object]) -> Path |
     """
     Resolve a section's destination directory in the build tree
 
-    The destination is the slug of the section's `dir`. If `dir` is absolute or contains
-    `..`, use its path relative to the package root. This preserves the name of a shared
+    Use `output` when set. Otherwise slug the section's `dir`. If `dir` is absolute or
+    contains `..`, use its path relative to the package root. This preserves the name of a shared
     section when documentation sources are in a subdirectory. For a section outside the
     package, use only the directory name.
 
@@ -74,6 +74,9 @@ def section_destination(layout: Layout, section: Mapping[str, object]) -> Path |
     directory = section.get("dir")
     if not directory or not isinstance(directory, str):
         return None
+    output = section.get("output")
+    if isinstance(output, str):
+        return output_destination(layout, output)
     source = Path(directory)
     if source.is_absolute() or ".." in source.parts:
         resolved = (layout.source_dir / source).resolve()
@@ -171,7 +174,7 @@ class PageMap:
             roots.append(
                 PageRoot(
                     guide["source_dir"].resolve(),
-                    layout.build_dir / "user-guide",
+                    output_destination(layout, config.user_guide_output),
                     not guide.get("explicit", False),
                 )
             )
@@ -185,7 +188,7 @@ class PageMap:
                     PageRoot(
                         (layout.source_dir / str(section["dir"])).resolve(),
                         destination,
-                        section.get("type") != "blog",
+                        section_strips_prefix(section),
                         prefer_markdown_index=True,
                         exclude_private=True,
                     )

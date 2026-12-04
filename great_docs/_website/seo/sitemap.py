@@ -9,6 +9,9 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import TYPE_CHECKING
+from urllib.parse import quote
+
+from ..._content.naming import DEFAULT_USER_GUIDE_OUTPUT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,7 +32,7 @@ The empty HTML document Quarto leaves at a draft address in `gone` mode
 """
 
 
-def page_type(path: str, reference_dir: str) -> str:
+def page_type(path: str, reference_dir: str, guide_dir: str = DEFAULT_USER_GUIDE_OUTPUT) -> str:
     """
     Classify a rendered page for its sitemap settings
 
@@ -40,6 +43,8 @@ def page_type(path: str, reference_dir: str) -> str:
         backslashes are accepted as separators.
     reference_dir
         The directory of the API, CLI and MCP references.
+    guide_dir
+        The directory of the user guide.
 
     Returns
     -------
@@ -53,7 +58,7 @@ def page_type(path: str, reference_dir: str) -> str:
         return "homepage"
     elif path.startswith(f"{reference_dir}/"):
         return "reference"
-    elif path.startswith("user-guide/"):
+    elif path.startswith(f"{guide_dir}/"):
         return "user_guide"
     elif path == "changelog.html":
         return "changelog"
@@ -117,7 +122,7 @@ def write(
     entries: list[tuple[float, str, str, str]] = []
     for html_file in site_dir.rglob("*.html"):
         rel_path = html_file.relative_to(site_dir).as_posix()
-        kind = page_type(rel_path, config.reference_output)
+        kind = page_type(rel_path, config.reference_output, config.user_guide_output)
 
         # Keep internal site files and the page for missing addresses out of search-engine
         # discovery.
@@ -141,9 +146,9 @@ def write(
         if rel_path == "index.html":
             loc = base_url
         elif rel_path.endswith("/index.html"):
-            loc = base_url + rel_path[: -len("index.html")]
+            loc = base_url + quote(rel_path[: -len("index.html")])
         else:
-            loc = base_url + rel_path
+            loc = base_url + quote(rel_path)
 
         lastmod = datetime.fromtimestamp(html_file.stat().st_mtime).strftime("%Y-%m-%d")
         entries.append(

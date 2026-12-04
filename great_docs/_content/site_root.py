@@ -44,6 +44,7 @@ __all__ = [
     "select_files",
     "strip_navbar_options",
     "unmatched_page_patterns",
+    "user_guide_name",
     "validate",
 ]
 
@@ -118,7 +119,6 @@ _FILES = {
 """Files Great Docs may write at the site root in any build, with what writes each"""
 
 _DIRECTORIES = {
-    "user-guide": "writes the user guide under `user-guide/`",
     "assets": "copies `assets/` beside the configuration to `assets/`",
     "scripts": "writes its scripts and pre-render scripts under `scripts/`",
     "tags": "writes the tags index under `tags/`",
@@ -203,6 +203,7 @@ def generated_names(
         )
 
     names.append(reference_name(config))
+    names.append(user_guide_name(config))
     names.extend(GeneratedName(f"{name}/", writer) for name, writer in _DIRECTORIES.items())
     if not include_content_directories:
         return names
@@ -232,6 +233,12 @@ def generated_names(
                 GeneratedName(f"{directory}/", f"publishes the custom pages `{page['dir']}` there")
             )
     return names
+
+
+def user_guide_name(config: Config) -> GeneratedName:
+    """Name the generated user guide directory for output validation"""
+    directory = f"{config.user_guide_output}/"
+    return GeneratedName(directory, f"writes the user guide under `{directory}`")
 
 
 def reference_name(config: Config) -> GeneratedName:
@@ -504,7 +511,7 @@ def _select_files(
         }
         for directory in directories:
             published = section.destination / published_path(
-                directory, strip_prefix=not section.blog
+                directory, strip_prefix=section.strip_prefix
             )
             _ = section_directories.setdefault((section.source / directory).resolve(), published)
     section_outputs = _section_page_outputs(sections, layout)
@@ -568,7 +575,7 @@ def _section_page_outputs(sections: list[Section], layout: Layout) -> dict[str, 
     for section in sections:
         for page in section.files:
             relative = published_path(
-                page.relative_to(section.source), strip_prefix=not section.blog
+                page.relative_to(section.source), strip_prefix=section.strip_prefix
             )
             path = (section.destination / relative).relative_to(layout.build_dir)
             for output in (path, path.with_suffix(".html")):

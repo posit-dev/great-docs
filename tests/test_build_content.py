@@ -20,6 +20,7 @@ from great_docs._build import content
 from great_docs._build.ownership import QUARTO_YML_HEADER
 from great_docs._build.steps import Outcome, Skipped
 from great_docs._contribution import Contribution, NavbarLink
+from great_docs._website import website_overlay
 from great_docs._website.quarto_yml import apply as apply_contribution
 from great_docs._website.quarto_yml import edit as edit_quarto_yml
 from great_docs._website.quarto_yml import read as read_quarto_yml
@@ -2577,6 +2578,76 @@ def test_notebooks_publish_with_saved_outputs_and_navigation(tmp_path: Path) -> 
     assert 'href="nested/demo.ipynb"' in index
     assert "Notebook heading" in index
     assert {"text": "Root notebook", "href": "root.ipynb"} in website["navbar"]["left"]
+
+
+def test_configured_guide_and_section_outputs_keep_numbered_urls(tmp_path: Path) -> None:
+    notebook = _notebook("# Notebook\n[Guide](../../user_guide/01-intro.qmd)\n")
+    docs = _project(
+        tmp_path,
+        {
+            "great-docs.yml": """user_guide:
+  dir: user_guide
+  output: Manual/Quick Start
+  sections:
+    - section: Introduction
+      contents: [01-intro.qmd]
+sections:
+  - title: Examples
+    dir: examples
+    output: Example Pages
+    keep_numeric_prefixes: true
+    index: true
+site_root:
+  files: [examples/01-nested/download.csv]
+quarto:
+  website:
+    sidebar:
+      - id: examples
+        title: Example archive
+        contents: ["{{ contents }}"]
+""",
+            "user_guide/01-intro.qmd": "[Example](../examples/01-nested/007-demo.ipynb)\n",
+            "examples/01-nested/007-demo.ipynb": json.dumps(notebook),
+            "examples/01-nested/download.csv": "value\n17\n",
+            "examples/01-nested/_metadata.yml": "freeze: auto",
+        },
+    )
+    run = make_run(docs, user_guide=discover_user_guide(docs))
+    config = docs._config
+    layout = docs.layout
+    content.user_guide(run, config, layout, page_authors=run.page_authors, remote=StubRemote())
+    content.sections(run, config, layout, page_authors=run.page_authors)
+    content.site_root_files(run, config, layout)
+    apply_contributions(docs, run)
+
+    build = layout.build_dir
+    guide = "Manual/Quick Start/01-intro.qmd"
+    section = "Example Pages/01-nested"
+    assert (
+        "[Example](../../Example%20Pages/01-nested/007-demo.ipynb)" in (build / guide).read_text()
+    )
+    published = json.loads((build / section / "007-demo.ipynb").read_text())
+    assert (
+        published["cells"][0]["source"][1] == "[Guide](../../Manual/Quick%20Start/01-intro.qmd)\n"
+    )
+    assert published["cells"][1] == notebook["cells"][1]
+    assert (build / section / "_metadata.yml").read_text() == "freeze: auto"
+    assert (build / section / "download.csv").read_text() == "value\n17\n"
+
+    quarto = read_quarto_yml(build)
+    website_overlay.apply(
+        quarto, config, layout, content.page_map(config, layout, run.user_guide), report=pytest.fail
+    )
+    website = quarto["website"]
+    guide_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "user-guide")
+    assert guide_sidebar["contents"][0]["contents"][0]["href"] == guide
+    section_sidebar = next(sidebar for sidebar in website["sidebar"] if sidebar["id"] == "examples")
+    assert section_sidebar["title"] == "Example archive"
+    assert section_sidebar["contents"][1]["contents"][0]["href"] == f"{section}/007-demo.ipynb"
+    assert {"text": "User Guide", "href": guide} in website["navbar"]["left"]
+    assert {"text": "Examples", "href": "Example Pages/index.qmd"} in website["navbar"]["left"]
+    assert 'href="01-nested/007-demo.ipynb"' in (build / "Example Pages/index.qmd").read_text()
+    assert f"/{section}/download.csv" in run.quarto_config["project"]["resources"]
 
 
 def test_markdown_page_directories_copy_linked_assets_and_leave_unlisted_files(

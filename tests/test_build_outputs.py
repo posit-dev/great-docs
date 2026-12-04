@@ -137,6 +137,29 @@ def test_validate_allows_content_beside_nested_reference(
         outputs.validate(config, layout)
 
 
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ("user_guide: {output: Assets/guide}\n", "great docs.*assets"),
+        (
+            "user_guide: {output: Manuals/start}\nsections: [{title: Manuals, dir: manuals}]\n",
+            "overlaps 'manuals/'",
+        ),
+        (
+            "sections: [{title: One, dir: one, output: Manuals}, "
+            "{title: Two, dir: two, output: manuals}]\n",
+            "overlaps 'manuals/'",
+        ),
+    ],
+)
+def test_validate_rejects_conflicting_authored_outputs(
+    tmp_path: Path, settings: str, message: str
+) -> None:
+    config = write_config(tmp_path, settings)
+    with pytest.raises(ValueError, match=f"(?i){message}"):
+        outputs.validate(config, Layout.make(tmp_path))
+
+
 def test_validate_rejects_file_where_a_reference_parent_is_created(tmp_path: Path) -> None:
     config = write_config(tmp_path, "reference: {output: pkg/api}\nsite_root: {files: [pkg]}\n")
     (tmp_path / "pkg").write_text("A raw site file.\n", encoding="utf-8")

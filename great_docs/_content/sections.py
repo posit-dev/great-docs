@@ -21,7 +21,13 @@ from .._website.navigation import navbar
 from .._yaml import add_body_class, locate_front_matter, set_front_matter_option
 from . import notebooks
 from . import publish as page_publish
-from .naming import is_private_path, published_path, strip_numeric_prefix, title_from_name
+from .naming import (
+    is_private_path,
+    published_path,
+    section_strips_prefix,
+    strip_numeric_prefix,
+    title_from_name,
+)
 from .pages import section_destination
 
 if TYPE_CHECKING:
@@ -82,14 +88,20 @@ class Section:
     blog: bool
     """Whether the section is a blog, whose posts keep their names and front matter"""
 
+    strip_prefix: bool
+    """Whether published paths drop the numeric ordering prefixes"""
+
     files: tuple[Path, ...]
     """The published pages, in sorted order"""
 
     destination: Path
     """The section's directory in the build"""
 
-    slug: str
+    output: str
     """The destination relative to the build directory, in POSIX form"""
+
+    sidebar_id: str
+    """The navigation ID based on the source directory's default output"""
 
     show_sidebar: bool
     """Whether the section can generate a sidebar for multiple pages"""
@@ -217,13 +229,16 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
         # Only ancestors within the section directory are consulted, since a hidden
         # directory above the project says nothing about the content inside.
         blog = options.get("type") == "blog"
+        strip_prefix = section_strips_prefix(options)
         files = sorted(
             file
             for file in source.rglob("*")
             if file.suffix in _CONTENT_SUFFIXES
             and file.name != "README.md"
             and notebooks.markdown_index(file) is None
-            and not is_private_path(published_path(file.relative_to(source), strip_prefix=not blog))
+            and not is_private_path(
+                published_path(file.relative_to(source), strip_prefix=strip_prefix)
+            )
             and not any(
                 layout.is_reserved_directory(parent)
                 for parent in file.parents
@@ -237,15 +252,19 @@ def read(config: Config, layout: Layout, *, report: Callable[[str], None]) -> li
         # Tag and status scanning find pages at the same destination
         destination = section_destination(layout, options)
         assert destination is not None
+        default_destination = section_destination(layout, {"dir": directory})
+        assert default_destination is not None
         sections.append(
             Section(
                 title=title,
                 dir=directory,
                 source=source,
                 blog=blog,
+                strip_prefix=strip_prefix,
                 files=tuple(files),
                 destination=destination,
-                slug=destination.relative_to(layout.build_dir).as_posix(),
+                output=destination.relative_to(layout.build_dir).as_posix(),
+                sidebar_id=default_destination.relative_to(layout.build_dir).as_posix(),
                 show_sidebar=show_sidebar,
                 index=bool(options.get("index", False)),
                 index_columns=options.get("index_columns", 2),
@@ -305,7 +324,7 @@ def publish(
     if not has_markdown_index and section.source / notebook_index.name in section.files:
         index = notebook_index
     has_user_index = has_markdown_index or index == notebook_index
-    index_href = f"{section.slug}/{index.name}"
+    index_href = f"{section.output}/{index.name}"
     section_sidebar = None
 
     if section.blog:
@@ -336,6 +355,7 @@ def publish(
             pages=pages,
             add_dates=add_dates,
             show_breadcrumbs=config.show_breadcrumbs,
+            strip_prefix=section.strip_prefix,
         )
         content_pages = [page for page in copied if page["filename"] != index.name]
         if not has_user_index and section.index:
@@ -352,14 +372,15 @@ def publish(
                 index_source = add_body_class(index_source, _NO_SIDEBAR_CLASS)
             _ = index.write_text(index_source, encoding="utf-8")
         elif not has_user_index and content_pages:
-            index_href = f"{section.slug}/{content_pages[0]['filename']}"
+            index_href = f"{section.output}/{content_pages[0]['filename']}"
 
         if section.show_sidebar:
             section_sidebar = sidebar(
                 section.title,
-                section.slug,
+                section.output,
                 copied,
                 has_index=has_user_index or section.index,
+                sidebar_id=section.sidebar_id,
                 index_name=index.name,
                 dir_titles=section.dir_titles,
                 sidebar_groups=section.sidebar_groups,
@@ -405,11 +426,10 @@ def copy_pages(
     pages: PageMap,
     add_dates: Callable[[str, Path], str],
     show_breadcrumbs: bool,
+    strip_prefix: bool = True,
 ) -> list[Page]:
     """
     Copy a default section's pages into the build
-
-    Numeric prefixes are dropped from every part of a page's path.
 
     Parameters
     ----------
@@ -428,6 +448,8 @@ def copy_pages(
     show_breadcrumbs
         Whether pages show their breadcrumbs. When false, a page that does not set
         `bread-crumbs` hides them.
+    strip_prefix
+        Whether published page paths drop their numeric ordering prefixes.
 
     Returns
     -------
@@ -436,21 +458,21 @@ def copy_pages(
     """
     copied: list[Page] = []
     for source in files:
-        # Copied paths and rewritten links must drop the same numeric prefixes
-        published = published_path(source.relative_to(source_dir), strip_prefix=True)
+        published = published_path(source.relative_to(source_dir), strip_prefix=strip_prefix)
         front_matter = page_publish.page(
             source,
             dest_dir / published,
             layout=layout,
             pages=pages,
             add_dates=add_dates,
-            strip_prefix=True,
+            strip_prefix=strip_prefix,
             show_breadcrumbs=show_breadcrumbs,
         )
         copied.append(
             {
                 "filename": str(published),
-                "title": front_matter.string("title") or title_from_name(published.stem),
+                "title": front_matter.string("title")
+                or title_from_name(strip_numeric_prefix(source.stem)),
                 "description": front_matter.string("description") or "",
                 "image": front_matter.string("image") or "",
             }
@@ -921,10 +943,11 @@ def _card_text(entry: Page, title_style: str, desc_style: str) -> list[str]:
 
 def sidebar(
     title: str,
-    slug: str,
+    output: str,
     pages: Sequence[Page],
     *,
     has_index: bool,
+    sidebar_id: str | None = None,
     index_name: str = "index.qmd",
     dir_titles: dict[str, str] | None = None,
     sidebar_groups: list[dict[str, Any]] | None = None,
@@ -942,12 +965,14 @@ def sidebar(
     ----------
     title
         The section's title.
-    slug
+    output
         The section's directory relative to the build directory.
     pages
         The section's pages.
     has_index
         Whether the section has an index page.
+    sidebar_id
+        The ID users can refer to in navigation settings. Defaults to the section's output.
     index_name
         The file name of the section's index, when it has one.
     dir_titles
@@ -958,8 +983,7 @@ def sidebar(
     Returns
     -------
     :
-        The sidebar, with `slug` as its `id`, or `None` if the section has at most one
-        page, including its index.
+        The sidebar, or `None` if the section has at most one page, including its index.
     """
     by_filename = {page["filename"]: page for page in pages if page["filename"] != index_name}
     # Count pages, including the index: one top-level subdirectory can contain
@@ -972,10 +996,10 @@ def sidebar(
         label = title
         if index_name.endswith(notebooks.SUFFIX):
             label = next(page["title"] for page in pages if page["filename"] == index_name)
-        contents.append({"text": label, "href": f"{slug}/{index_name}"})
+        contents.append({"text": label, "href": f"{output}/{index_name}"})
 
     def link(page: Page) -> dict[str, Any]:
-        return {"text": page["title"], "href": f"{slug}/{page['filename']}"}
+        return {"text": page["title"], "href": f"{output}/{page['filename']}"}
 
     for group in _page_groups(pages, dir_titles=dir_titles, sidebar_groups=sidebar_groups):
         links = [link(page) for page in group.pages]
@@ -984,7 +1008,7 @@ def sidebar(
         else:
             contents.extend(links)
 
-    return {"id": slug, "title": title, "contents": contents}
+    return {"id": sidebar_id or output, "title": title, "contents": contents}
 
 
 def add_no_sidebar_class(

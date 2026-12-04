@@ -61,7 +61,7 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     build_dir = layout.build_dir
     resources = [
         *_marimo(config, build_dir),
-        *_asset_dirs(build_dir / "user-guide", build_dir),
+        *_asset_dirs(build_dir / config.user_guide_output, build_dir),
         *(["assets/**"] if (build_dir / "assets").is_dir() else []),
         "_shared/**",
         *_section_asset_dirs(config, layout),

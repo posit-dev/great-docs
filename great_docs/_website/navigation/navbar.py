@@ -45,8 +45,8 @@ class OwnItem:
 
     target: str | None
     """
-    The item's exact `href`, a directory prefix ending in `/`, or `None` for the reference
-    directory
+    The item's exact `href`, a directory prefix ending in `/`, or `None` for a
+    directory named by the site's configuration
     """
 
     def label(self, config: Config) -> str:
@@ -83,13 +83,16 @@ class OwnItem:
         """
         if not isinstance(href, str):
             return False
-        target = self.target if self.target is not None else f"{config.reference_output}/"
+        target = self.target
+        if target is None:
+            directory = config.user_guide_output if self is USER_GUIDE else config.reference_output
+            target = f"{directory}/"
         if target.endswith("/"):
             return href.startswith(target)
         return href == target
 
 
-USER_GUIDE = OwnItem("User Guide", "user_guide", "user-guide/")
+USER_GUIDE = OwnItem("User Guide", "user_guide", None)
 RECIPES = OwnItem("Recipes", "recipes", "recipes/")
 REFERENCE = OwnItem("Reference", "reference", None)
 CHANGELOG = OwnItem("Changelog", "changelog", "changelog.qmd")

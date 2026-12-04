@@ -4,7 +4,18 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import unquote
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+DEFAULT_USER_GUIDE_OUTPUT = "user-guide"
+
+
+def section_strips_prefix(section: Mapping[str, object]) -> bool:
+    """Check whether section page paths drop their numeric prefixes"""
+    return section.get("type") != "blog" and section.get("keep_numeric_prefixes") is not True
 
 
 def strip_numeric_prefix(filename: str) -> str:
