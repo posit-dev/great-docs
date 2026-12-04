@@ -1284,7 +1284,8 @@ the named members regardless of their docstrings.
 
 Use `signature_name: short` on a callable entry to show only its final name in the signature.
 Set `dynamic: false` on an entry to read its definition using static analysis. Entries without
-their own `dynamic` value follow the site setting.
+their own `dynamic` value follow the section setting when present and the site setting otherwise.
+Use `dynamic: true` for names that a package exposes only when imported.
 
 ```{.yaml filename="docs/great-docs.yml"}
 reference:

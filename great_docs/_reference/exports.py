@@ -285,6 +285,7 @@ class Exports:
                 continue
             section = cast("dict[str, Any]", raw).copy()
             scope = cast("str | None", section.get("package", site_scope))
+            dynamic = discovery.reference_dynamic(section, default=self.config.dynamic)
             if scope != name:
                 section["package"] = scope
 
@@ -299,14 +300,14 @@ class Exports:
 
             categories = discovery.empty_categories()
             for entry_scope, contents in by_scope.items():
-                found = self._reference_categories(name, entry_scope, contents)
+                found = self._reference_categories(name, entry_scope, contents, dynamic=dynamic)
                 if entry_scope == scope:
                     categories = found
             sections.extend(reference_sections.from_explicit_config([section], categories) or ())
         return sections
 
     def _reference_categories(
-        self, name: str, scope: str | None, contents: list[object]
+        self, name: str, scope: str | None, contents: list[object], *, dynamic: bool
     ) -> Categories:
         """
         Check the listed objects against their package, module or class
@@ -316,7 +317,7 @@ class Exports:
         contribute names for expansion.
         """
         if scope is not None:
-            return self._categorise_in_scope(name, scope, contents)
+            return self._categorise_in_scope(name, scope, contents, dynamic=dynamic)
 
         by_parent: defaultdict[str, list[object]] = defaultdict(list)
         for item in contents:
@@ -325,20 +326,28 @@ class Exports:
                 continue
             parent, separator, member = entry.replace(":", ".").rpartition(".")
             if separator:
-                by_parent[parent].append(member)
+                by_parent[parent].append(
+                    {**cast("dict[str, object]", item), "name": member}
+                    if isinstance(item, dict)
+                    else member
+                )
             else:
-                _ = self._categorise_in_scope(name, entry, [])
+                _ = self._categorise_in_scope(name, entry, [], dynamic=dynamic)
         for parent, members in by_parent.items():
-            _ = self._categorise_in_scope(name, parent, members)
+            _ = self._categorise_in_scope(name, parent, members, dynamic=dynamic)
         return discovery.empty_categories()
 
-    def _categorise_in_scope(self, name: str, scope: str, contents: list[object]) -> Categories:
+    def _categorise_in_scope(
+        self, name: str, scope: str, contents: list[object], *, dynamic: bool
+    ) -> Categories:
         """
         Check names relative to a particular scope
 
-        The documented package may be unavailable when configuration is
-        generated ahead of installation. Explicitly named scopes must exist.
+        The documented package may be unavailable when configuration is generated
+        ahead of installation. An explicitly named scope must exist, either in the
+        source or at runtime when every entry in that scope uses dynamic lookup.
         """
+        check = probe.RendererCheck(scope, report=print)
         try:
             root = scope if scope == name else scope.partition(".")[0]
             package: gf.Object | gf.Alias = self.package(root)
@@ -347,13 +356,22 @@ class Exports:
         except (KeyError, *USER_CODE_ERRORS) as error:
             if scope == name:
                 return discovery.empty_categories()
-            raise BuildError(
-                f"Could not load configured reference package `{scope}`: {error}"
-            ) from error
+            uses_runtime_scope = (
+                isinstance(error, KeyError)
+                and bool(contents)
+                and all(discovery.reference_dynamic(item, default=dynamic) for item in contents)
+            )
+            runtime_scope = check.runtime_object(scope) if uses_runtime_scope else None
+            if runtime_scope is None:
+                raise BuildError(
+                    f"Could not load configured reference package `{scope}`: {error}"
+                ) from error
+            package = runtime_scope
 
-        check = probe.RendererCheck(scope, report=print)
         return discovery.categorise_references(
             package,
             [{"contents": contents}],
-            runtime_function=check.exported_function if self.config.dynamic else None,
+            runtime_function=check.exported_function,
+            runtime_lookup=check.runtime_object,
+            dynamic=dynamic,
         )
