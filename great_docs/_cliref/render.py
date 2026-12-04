@@ -45,6 +45,9 @@ def index_path(config: Config) -> str:
 # A code span: a run of backticks, its content, and a closing run of the same length
 _CODE_SPAN_RE = re.compile(r"(`+).+?(?<!`)\1(?!`)", flags=re.DOTALL)
 
+# Characters that Markdown reads as markup, as numeric character references
+_MARKDOWN_REFERENCES = str.maketrans({c: f"&#{ord(c)};" for c in "[]*_$"})
+
 
 def write_pages(
     config: Config, layout: Layout, cli: CliCommand, *, report: Callable[[str], None]
@@ -604,9 +607,12 @@ def _html_text(text: str) -> str:
     -------
     :
         The text with `&`, `<` and `>` as character references, so that a value such as
-        `<PATH>` shows instead of parsing as a tag.
+        `<PATH>` shows instead of parsing as a tag. Quarto reads the text between tags as
+        Markdown, so `[`, `]`, `*`, `_` and `$` are character references too: Quarto 2
+        reads the brackets of `[json|yaml]` as a span, and an unclosed emphasis or math as
+        an error.
     """
-    return html.escape(text, quote=False)
+    return html.escape(text, quote=False).translate(_MARKDOWN_REFERENCES)
 
 
 def _type_text(param: CliOption | CliArgument) -> str | None:
@@ -724,11 +730,11 @@ def backtick_prose(text: str, option_names: set[str]) -> str:
 
 def escape_markup(text: str) -> str:
     """
-    Escape the `_`, `*` and `$` of help text outside code, for Quarto 2 (experimental)
+    Escape the `_`, `*`, `$`, `[` and `]` of help text outside code, for Quarto 2 (experimental)
 
     Click help is plain text, but the pages write it as Markdown. Quarto 2 reports an
     unclosed emphasis, as in `docs/_site)`, or unclosed math, as in `$SHELL`, as an error,
-    while Pandoc reads them as text.
+    and reads brackets, as in `[default: 2]`, as a span, while Pandoc reads them as text.
 
     Parameters
     ----------
@@ -738,7 +744,7 @@ def escape_markup(text: str) -> str:
     Returns
     -------
     :
-        The text with a backslash before each `_`, `*` and `$` outside code spans for
+        The text with a backslash before each of these characters outside code spans for
         Quarto 2, or the unchanged text for Quarto 1.
     """
     if not text or not quarto.is_q2():
@@ -746,10 +752,10 @@ def escape_markup(text: str) -> str:
     parts: list[str] = []
     start = 0
     for span in _CODE_SPAN_RE.finditer(text):
-        parts.append(re.sub(r"([_*$])", r"\\\1", text[start : span.start()]))
+        parts.append(re.sub(r"([_*$\[\]])", r"\\\1", text[start : span.start()]))
         parts.append(span.group())
         start = span.end()
-    parts.append(re.sub(r"([_*$])", r"\\\1", text[start:]))
+    parts.append(re.sub(r"([_*$\[\]])", r"\\\1", text[start:]))
     return "".join(parts)
 
 
