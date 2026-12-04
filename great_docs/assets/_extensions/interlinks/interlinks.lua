@@ -183,7 +183,7 @@ local function alias_forms(name)
   return forms
 end
 
---- Find the entry a reference points at
+--- Find the entry a reference points at, as written
 ---
 --- Two local objects can claim the same short name. An unqualified reference
 --- to that name stays unresolved. Do not expand it through a source alias,
@@ -192,7 +192,7 @@ end
 --- @param ref table
 --- @param local_only boolean
 --- @return table|nil
-local function lookup(ref, local_only)
+local function lookup_written(ref, local_only)
   local ambiguous = get_index().ambiguous or {}
   if ambiguous[ref.name] and not ref.source then
     return nil
@@ -220,6 +220,50 @@ local function lookup(ref, local_only)
   end
 
   return nil
+end
+
+-- The documented object whose documentation the walk is in, from the anchor
+-- that starts it, or `nil` outside the API reference
+local scope = nil
+
+--- Find the entry a reference points at
+---
+--- A reference that does not resolve as written, inside an object's
+--- documentation, is tried as a name in that object's scope, innermost first:
+--- `top_k_by` in `pkg.Series.top_k` tries `pkg.Series.top_k.top_k_by`, then
+--- `pkg.Series.top_k_by`, then `pkg.top_k_by`. That is how a docstring's See
+--- Also names its siblings. Only local objects answer.
+--- @param ref table
+--- @param local_only boolean
+--- @return table|nil
+local function lookup(ref, local_only)
+  local entry = lookup_written(ref, local_only)
+  if entry or not scope or ref.source then
+    return entry
+  end
+
+  local path = scope
+  while path do
+    local scoped = { name = path .. "." .. ref.name, role = ref.role, domain = ref.domain }
+    entry = lookup_written(scoped, true)
+    if entry then
+      return entry
+    end
+    path = path:match("^(.+)%.[^.]+$")
+  end
+  return nil
+end
+
+--- Start an object's scope at the anchor that begins its documentation
+--- @param identifier string
+local function enter(identifier)
+  local entries = identifier ~= "" and get_index().names[identifier]
+  for _, entry in ipairs(entries or {}) do
+    if entry["local"] then
+      scope = identifier
+      return
+    end
+  end
 end
 
 --- Build the text shown for a resolved reference
@@ -326,7 +370,8 @@ local function code_span(code, linked)
     return nil
   end
 
-  local entry = linked and lookup({ name = name }, true)
+  -- Not through the scope: a parameter often shares a sibling method's name
+  local entry = linked and lookup_written({ name = name }, true)
   local short = short_name(name)
 
   if not entry then
@@ -355,10 +400,14 @@ end
 -- site's API.
 local autolink = true
 
+-- Set for each document, since Quarto 2 can run several in one Lua state
 local function Meta(meta)
-  if meta["gd-autolink"] == false then
-    autolink = false
-  end
+  autolink = meta["gd-autolink"] ~= false
+  scope = nil
+end
+
+local function Div(div)
+  enter(div.identifier)
 end
 
 local function Link(link)
@@ -376,6 +425,7 @@ end
 --- keeps the code font in both places.
 --- @param header table
 local function Header(header)
+  enter(header.identifier)
   header.content = header.content:walk({
     traverse = "topdown",
     Link = function(link)
@@ -392,6 +442,7 @@ return {
   { Meta = Meta },
   {
     traverse = "topdown",
+    Div = Div,
     Header = Header,
     Link = Link,
     Code = Code,
