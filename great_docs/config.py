@@ -1875,6 +1875,11 @@ class Config:
         return bool(self["logo.show_title"]) if self.logo else False
 
     @property
+    def show_release_badge(self) -> bool:
+        """Whether to show the latest release in the navbar badge or logo tooltip"""
+        return bool(self["show_release_badge"])
+
+    @property
     def hero(self) -> ConfigDict:
         """Resolved hero configuration"""
         return self["hero"]

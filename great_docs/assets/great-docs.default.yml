@@ -532,6 +532,9 @@ logo:
 #   og_image: assets/og-image.png
 favicon: null
 
+# Show the latest release in the navbar badge or logo tooltip.
+show_release_badge: true
+
 # Hero Section
 # ------------
 # Landing-page hero.

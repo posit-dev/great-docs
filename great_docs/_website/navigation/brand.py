@@ -113,14 +113,14 @@ def register(
 
 def register_release(quarto_config: dict[str, Any], config: Config, facts: Facts) -> None:
     """
-    Show the latest release beside the navbar title, or in the logo's tooltip
+    Show the latest release in the navbar when enabled
 
     Parameters
     ----------
     quarto_config
         Contents of `_quarto.yml`, updated in place.
     config
-        Project configuration, for the language of the release date.
+        Project configuration for showing the release and formatting its date.
     facts
         Repository facts containing the latest release, if available.
 
@@ -128,7 +128,8 @@ def register_release(quarto_config: dict[str, Any], config: Config, facts: Facts
     -------
     :
     """
-    release.add_to_navbar(quarto_config, facts.latest_release, config.lang)
+    if config.show_release_badge:
+        release.add_to_navbar(quarto_config, facts.latest_release, config.lang)
 
 
 def _add_navbar(

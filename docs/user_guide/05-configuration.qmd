@@ -505,16 +505,11 @@ also accept `CI_JOB_TOKEN`; project-count reads do not use job tokens. GitHub us
 
 ### Version Badge
 
-When your repository has published releases, Great Docs automatically displays a version
-badge next to your package name in the navbar. The badge shows the latest release version and
-updates automatically on each build.
+Great Docs shows the latest release in the navbar when your site has a GitHub or GitLab
+repository URL and that repository has a published release. It adds a badge beside the
+text title or a tooltip when the navbar shows only a logo. The version updates on each build.
 
-This feature requires:
-
-1. Set a GitHub or GitLab repository URL.
-2. Publish at least one release on that provider.
-
-No configuration is needed (the badge appears automatically when these conditions are met).
+Set `show_release_badge: false` to hide the release badge and logo tooltip.
 
 Upcoming or future-dated GitLab releases are omitted from the badge and changelog. GitLab
 release names and tags do not imply a GitHub-style pre-release flag.

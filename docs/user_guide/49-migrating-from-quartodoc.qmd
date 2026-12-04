@@ -319,6 +319,7 @@ first build:
 | --- | --- | --- |
 | A hero banner on the homepage | A logo | `hero: false` |
 | A Changelog page and navbar item | GitHub or GitLab releases | `changelog.enabled: false` |
+| A version badge beside the navbar title or a release tooltip on the logo | GitHub or GitLab releases | `show_release_badge: false` |
 | Contributing and code of conduct pages, linked from the homepage | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | Put `contributing.qmd` or `code-of-conduct.qmd` beside `great-docs.yml` |
 | A security policy page | `SECURITY.md` | `show_security: false` |
 | A Package Info page | `pyproject.toml` dependencies | `package_info_page: false` |
