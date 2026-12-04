@@ -454,19 +454,3 @@ class MembersRendererMixin(ObjectRenderer):
             reference. Groups of members on their own pages have no body.
         """
         return Blocks(renderers) if renderers else None
-
-    def render_attributes_section(self, el: gf.DocstringSectionAttributes) -> BlockContent:
-        """
-        Render an `Attributes` section
-
-        Parameters
-        ----------
-        el
-            The parsed section.
-
-        Returns
-        -------
-        :
-            The section's attributes as definition items.
-        """
-        return self.render_definition_items(el)

@@ -843,6 +843,22 @@ class ObjectRenderer(BaseRenderer):
             items.append((term, ":".join(desc)))
         return DefinitionList(items)
 
+    def render_attributes_section(self, el: gf.DocstringSectionAttributes) -> BlockContent:
+        """
+        Render an `Attributes` section
+
+        Parameters
+        ----------
+        el
+            The parsed section.
+
+        Returns
+        -------
+        :
+            The section's attributes as definition items.
+        """
+        return self.render_definition_items(el)
+
     def render_definition_items(self, el: DocstringSectionWithDefinitions) -> BlockContent:
         """
         Render a section's definitions with their names, annotations, defaults and descriptions

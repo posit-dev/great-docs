@@ -167,13 +167,6 @@ def test_default_renders():
 
 
 def test_module_attributes_section_renders():
-    """
-    A module can document an `Attributes` section
-
-    `ModuleRenderer` reaches `render_attributes_section` through the members
-    mixin it shares with `ClassRenderer`, not through `CallableRendererMixin`.
-    A module has no `Type Parameters` section.
-    """
     source = '''
         """
         A module.
