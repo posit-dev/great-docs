@@ -295,6 +295,8 @@ quarto:
       lang: en
   website: {}
   project:
+    # Exclude paths from rendering with quoted ! patterns, such as "!guide/downloads/".
+    render: []
     # Run one script or a list of scripts after Quarto renders. Paths are
     # relative to great-docs.yml. Scripts run from the build directory.
     # Read QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site.

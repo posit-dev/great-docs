@@ -85,6 +85,9 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
         if reference not in render:
             render.append(reference)
 
+    if render_excludes := config.render_excludes:
+        quarto_yml.add_render_excludes(quarto_config, render_excludes)
+
     pre_render: list[str] = []
     if config.freeze is not None or layout.freeze_dir.is_dir():
         pre_render.append("scripts/restore-freeze.py")

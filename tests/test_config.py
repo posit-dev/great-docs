@@ -1483,6 +1483,19 @@ class TestTypedEmptyDefaults:
         config = write_config(tmp_project, f"quarto:\n  project:\n    post-render: {value}\n")
         assert config.post_render == expected
 
+    def test_render_excludes_are_quarto_patterns(self, tmp_project: Path) -> None:
+        config = write_config(
+            tmp_project,
+            'quarto: {project: {render: ["!guide/examples/", "!/guide/*.ipynb"]}}',
+        )
+
+        assert config.render_excludes == ["guide/examples/", "/guide/*.ipynb"]
+
+    @pytest.mark.parametrize("value", ['"*.qmd"', '["*.qmd"]', '["!"]', '["!!guide/"]', "[true]"])
+    def test_render_requires_a_list_of_exclusions(self, tmp_project: Path, value: str) -> None:
+        with pytest.raises(ConfigError, match=r"quarto\.project\.render must be a list"):
+            write_config(tmp_project, f"quarto: {{project: {{render: {value}}}}}")
+
     def test_nav_icons_default_is_empty_dict(self, tmp_project: Path):
         assert Config(tmp_project)["nav_icons"] == {}
         # Property still resolves empty -> None for consumers

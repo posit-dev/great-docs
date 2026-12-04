@@ -308,7 +308,8 @@ class Config:
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
         supported = (
-            "Only `quarto.format.html`, `quarto.website` and "
+            "Only `quarto.format.html`, `quarto.website`, "
+            "`quarto.project.render` (exclusions only) and "
             "`quarto.project.post-render` are supported."
         )
         for key in cast("ConfigDict", value):
@@ -318,10 +319,22 @@ class Config:
         if not isinstance(project, dict):
             raise ConfigError(f"{config_path}: quarto.project: {project!r} must be a mapping.")
         for key in cast("ConfigDict", project):
-            if key != "post-render":
+            if key not in ("render", "post-render"):
                 raise ConfigError(
                     f"{config_path}: quarto.project.{key} is not supported. {supported}"
                 )
+        render = cast("ConfigDict", project)["render"]
+        if not isinstance(render, list) or not all(
+            isinstance(pattern, str)
+            and pattern.startswith("!")
+            and pattern[1:].strip()
+            and not pattern.startswith("!!")
+            for pattern in cast("list[object]", render)
+        ):
+            raise ConfigError(
+                f"{config_path}: quarto.project.render must be a list of quoted "
+                'exclusion patterns such as "!guide/downloads/".'
+            )
         scripts = cast("ConfigDict", project)["post-render"]
         paths = cast("list[object]", scripts) if isinstance(scripts, list) else [scripts]
         if not all(isinstance(path, str) and path.strip() for path in paths):
@@ -1875,6 +1888,12 @@ class Config:
                 if isinstance(s, str) and s not in scripts:
                     scripts.append(s)
         return scripts
+
+    @property
+    def render_excludes(self) -> list[str]:
+        """Get the paths and globs to exclude from rendering, relative to the built site"""
+        patterns = cast("list[str]", self["quarto.project.render"])
+        return [pattern[1:] for pattern in patterns]
 
     @property
     def post_render(self) -> list[str]:
