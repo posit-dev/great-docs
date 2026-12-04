@@ -1384,6 +1384,10 @@ reference path free.
 `reference.output` needs the mapping form of `reference`; put your sections under
 `reference.sections`. With `reference: false`, a CLI or MCP reference stays under `reference/`.
 
+Set shared metadata such as a social-card image in `_metadata.yml` under the reference
+directory beside `great-docs.yml`. With `output: api` and `docs/great-docs.yml`, use
+`docs/api/_metadata.yml`. Great Docs also accepts `_metadata.yaml`.
+
 Changing the directory of a published site changes its addresses. Great Docs does not redirect
 the old addresses, so links from other sites to your reference pages will break. Links that you
 wrote by hand in your own pages, such as `[MyClass](../reference/MyClass.qmd)`, also keep their

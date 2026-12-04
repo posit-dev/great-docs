@@ -12,8 +12,11 @@ introspection lead to the static-analysis retry.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+
+from yaml12 import read_yaml, write_yaml
 
 from .._apiref.spec import ReferenceSpec
 from .._cliref import click as cli_click
@@ -26,14 +29,27 @@ from .facts import source_links
 from .steps import USER_CODE_ERRORS, Outcome, Skipped, StepError, print_warning
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .._apiref.api_reference import APIReference
     from .._cliref.model import CliCommand
     from .._project.layout import Layout
+    from .._yaml import YamlScalar, YamlValue
     from ..config import Config
     from .log import BuildLog
     from .pipeline import Run
 
-__all__ = ["add_api_block", "api", "api_config", "cli", "go_cli", "interlinks", "mcp", "rust_cli"]
+__all__ = [
+    "add_api_block",
+    "api",
+    "api_config",
+    "cli",
+    "copy_directory_metadata",
+    "go_cli",
+    "interlinks",
+    "mcp",
+    "rust_cli",
+]
 
 
 def _prepare_imports(config: Config) -> None:
@@ -113,6 +129,41 @@ def add_api_block(run: Run, config: Config, *, refresh: bool) -> None:
     # Both stages need to resolve the same objects to choose the same labels.
     _prepare_imports(config)
     print("Added API reference configuration")
+
+
+def copy_directory_metadata(source: Path, destination: Path) -> None:
+    """
+    Stage authored metadata for generated reference pages
+
+    Prefer `_metadata.yml` when both spellings exist. Keep metadata already
+    written by the build so generated pages retain their build markers.
+
+    Parameters
+    ----------
+    source
+        The reference output directory beside the documentation configuration.
+    destination
+        The generated reference directory in the Quarto project.
+    """
+    target = destination / "_metadata.yml"
+    for name in ("_metadata.yml", "_metadata.yaml"):
+        authored = source / name
+        if authored.is_file():
+            break
+    else:
+        return
+
+    if not target.is_file():
+        _ = shutil.copy2(authored, target)
+        return
+
+    metadata = read_yaml(authored)
+    if metadata is None:
+        return
+    if not isinstance(metadata, dict):
+        raise ValueError(f"Reference directory metadata must be a YAML mapping in {authored}")
+    generated = cast("dict[YamlScalar, YamlValue]", read_yaml(target))
+    write_yaml({**metadata, **generated}, target)
 
 
 def api_config(run: Run) -> Outcome:

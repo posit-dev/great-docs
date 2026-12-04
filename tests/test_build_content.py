@@ -713,6 +713,41 @@ def test_publish_user_guide_copies_directory_metadata(explicit, subdir):
         assert (target / subdir / "_metadata.yaml").read_text() == "number-sections: true\n"
 
 
+@pytest.mark.parametrize("metadata_name", ["_metadata.yml", "_metadata.yaml"])
+@pytest.mark.parametrize("show_dates", [False, True])
+def test_prepare_applies_authored_reference_directory_metadata(
+    tmp_path: Path, metadata_name: str, show_dates: bool
+) -> None:
+    stage = "docs/opensource/reference"
+    authored = "image: /images/reference.png\nimage-alt: Python API reference\n"
+    _write_files(
+        tmp_path,
+        {
+            "pyproject.toml": '[project]\nname = "fixture"\n',
+            "docs/great-docs.yml": (
+                "reference:\n  output: opensource/reference\n"
+                f"show_dates: {str(show_dates).lower()}\n"
+            ),
+            f"{stage}/{metadata_name}": authored,
+            f"{stage}/stale.qmd": "# Old quartodoc output\n",
+        },
+    )
+    docs = GreatDocs(project_path=tmp_path)
+
+    prepare_build_directory(docs, make_run(docs))
+
+    reference = docs.layout.build_dir / "opensource/reference"
+    expected: dict[str, object] = {
+        "image": "/images/reference.png",
+        "image-alt": "Python API reference",
+    }
+    if show_dates:
+        expected["gd-auto-generated"] = True
+    assert read_yaml(reference / "_metadata.yml") == expected
+    assert not (reference / "stale.qmd").exists()
+    assert (tmp_path / stage / metadata_name).read_text(encoding="utf-8") == authored
+
+
 def test_user_guide_asset_copy_skips_the_staged_quarto_project():
     """
     Keep the staged Quarto project out of copied guide assets
