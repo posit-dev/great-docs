@@ -791,3 +791,25 @@ def test_write_index_removes_a_stale_compiled_index(tmp_path):
     write_index(Index(), path)
 
     assert not compiled.exists()
+
+
+@pytest.mark.parametrize(
+    ("aliases", "prefix"),
+    [("[s]", "demo"), ("s", "demo"), ("{s: demo.tools}", "demo.tools")],
+)
+def test_project_aliases_accept_a_module_mapping(tmp_path, aliases: str, prefix: str) -> None:
+    local = Inventory(
+        "demo",
+        "1",
+        (
+            InventoryEntry("demo.run", "py", "function", 1, "run.html", "-"),
+            InventoryEntry("demo.tools.run", "py", "function", 1, "tools/run.html", "-"),
+        ),
+    )
+    (tmp_path / "objects.inv").write_bytes(encode(local))
+    (tmp_path / "great-docs.yml").write_text(f"interlinks:\n  aliases: {aliases}\n")
+
+    index, _ = build_project_index(tmp_path, Config(tmp_path), "demo", AliasClaims())
+
+    assert index.prefixes == {"s": (prefix,)}
+    assert index.resolves("s.run")

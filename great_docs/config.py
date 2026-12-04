@@ -1691,9 +1691,22 @@ class Config:
         return self["jupyter"]
 
     @property
-    def interlinks_aliases(self) -> list[str]:
-        """The names prose uses for this project's own package."""
-        return YamlMapping(self["interlinks"]).strings("aliases")
+    def interlinks_aliases(self) -> list[str] | dict[str, str]:
+        """
+        Import aliases for the project's package or its modules
+
+        A single string or a list names the package. A mapping gives the
+        full module path for each alias.
+        """
+        interlinks = YamlMapping(self["interlinks"])
+        aliases = interlinks.get("aliases")
+        if isinstance(aliases, dict):
+            return {
+                alias: module
+                for alias, module in aliases.items()
+                if isinstance(alias, str) and isinstance(module, str)
+            }
+        return interlinks.strings("aliases")
 
     @property
     def interlinks_sources(self) -> ConfigDict:

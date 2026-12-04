@@ -323,7 +323,17 @@ interlinks:
 ```
 
 With it, `` `mp.add()` `` and `` [](`mp.add`) `` link to your own reference as `my_package.add`.
-If a source declares the same alias, your package keeps it and the build log says so. See
+Provide a mapping to give each alias a specific module path.
+
+```yaml
+interlinks:
+  aliases:
+    mp: my_package
+    tools: my_package.tools
+```
+
+Now `` `tools.Parser` `` links to the reference for `my_package.tools.Parser`. If a source declares
+the same alias, your project keeps it and the build log says so. See
 [Cross-Referencing](12-cross-referencing.qmd) for details.
 
 Inventories are downloaded during the build and cached, so repeated builds do no network work,

@@ -11,7 +11,6 @@ from great_docs._builtin.directives import DIRECTIVES
 from great_docs._checks.lint import (
     LintIssue,
     LintResult,
-    check_config_keys,
     _check_cross_references,
     _check_directive_consistency,
     _check_docstring_style,
@@ -20,6 +19,7 @@ from great_docs._checks.lint import (
     _lost_sections,
     _section_kinds,
     _version_distance,
+    check_config_keys,
     run_lint,
 )
 from great_docs._interlinks import Source
@@ -2470,3 +2470,30 @@ def test_parameter_directive_errors_do_not_abort_lint(
         assert any(
             issue.check == "missing-docstring" and issue.symbol == "g" for issue in result.issues
         )
+
+
+def test_lint_resolves_a_seealso_reference_to_a_subpackage_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "aliaslint"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        'def read():\n    """Read an item.\n\n    %seealso tools.Item\n'
+        '    %seealso tools.Absent\n    """\n'
+    )
+    (package / "tools.py").write_text('class Item:\n    """An item."""\n')
+    write_pyproject(tmp_path, "aliaslint")
+    (tmp_path / "great-docs.yml").write_text(
+        "dynamic: false\n"
+        "reference:\n"
+        "  sections:\n"
+        "    - contents: [read, tools.Item]\n"
+        "interlinks:\n"
+        "  aliases: {tools: aliaslint.tools}\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    result = run_lint(tmp_path, checks={"cross-refs"}, quiet=True)
+
+    [issue] = result.issues
+    assert "tools.Absent" in issue.message
