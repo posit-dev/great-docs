@@ -505,16 +505,11 @@ also accept `CI_JOB_TOKEN`; project-count reads do not use job tokens. GitHub us
 
 ### Version Badge
 
-When your repository has published releases, Great Docs automatically displays a version
-badge next to your package name in the navbar. The badge shows the latest release version and
-updates automatically on each build.
+Great Docs shows the latest release in the navbar when your site has a GitHub or GitLab
+repository URL and that repository has a published release. It adds a badge beside the
+text title or a tooltip when the navbar shows only a logo. The version updates on each build.
 
-This feature requires:
-
-1. Set a GitHub or GitLab repository URL.
-2. Publish at least one release on that provider.
-
-No configuration is needed (the badge appears automatically when these conditions are met).
+Set `show_release_badge: false` to hide the release badge and logo tooltip.
 
 Upcoming or future-dated GitLab releases are omitted from the badge and changelog. GitLab
 release names and tags do not imply a GitHub-style pre-release flag.
@@ -1284,7 +1279,8 @@ the named members regardless of their docstrings.
 
 Use `signature_name: short` on a callable entry to show only its final name in the signature.
 Set `dynamic: false` on an entry to read its definition using static analysis. Entries without
-their own `dynamic` value follow the site setting.
+their own `dynamic` value follow the section setting when present and the site setting otherwise.
+Use `dynamic: true` for names that a package exposes only when imported.
 
 ```{.yaml filename="docs/great-docs.yml"}
 reference:
@@ -1383,6 +1379,10 @@ reference path free.
 
 `reference.output` needs the mapping form of `reference`; put your sections under
 `reference.sections`. With `reference: false`, a CLI or MCP reference stays under `reference/`.
+
+Set shared metadata such as a social-card image in `_metadata.yml` under the reference
+directory beside `great-docs.yml`. With `output: api` and `docs/great-docs.yml`, use
+`docs/api/_metadata.yml`. Great Docs also accepts `_metadata.yaml`.
 
 Changing the directory of a published site changes its addresses. Great Docs does not redirect
 the old addresses, so links from other sites to your reference pages will break. Links that you

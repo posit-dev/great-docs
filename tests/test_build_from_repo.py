@@ -283,18 +283,20 @@ def test_build_replaces_its_own_earlier_output(tmp_path, stub_remote_build):
     assert (output / "index.html").read_text() == "second"
 
 
-def test_remote_build_skips_execution_in_its_checkout(tmp_path: Path, stub_remote_build) -> None:
+@pytest.mark.parametrize("flag", ["no_execute", "no_freeze"])
+def test_remote_build_forwards_execution_mode(tmp_path: Path, stub_remote_build, flag: str) -> None:
     from_repo.build(
         "https://github.com/x/y.git",
         output_dir=str(tmp_path / "site"),
-        no_execute=True,
         report=print,
+        **{flag: True},
     )
 
-    assert "--no-execute" in subprocess.run.call_args.args[0]
+    assert "--" + flag.replace("_", "-") in subprocess.run.call_args.args[0]
 
 
-def test_from_repo_cli_passes_flags():
+@pytest.mark.parametrize("flag", ["--no-execute", "--no-freeze"])
+def test_from_repo_cli_passes_flags(flag: str) -> None:
     """Forward CLI flags to the repository build"""
     runner = CliRunner()
     with patch.object(from_repo, "build") as mock_bfr:
@@ -309,7 +311,7 @@ def test_from_repo_cli_passes_flags():
                 "--output-dir",
                 "./my-site",
                 "--no-refresh",
-                "--no-execute",
+                flag,
                 "--latest-only",
             ],
         )
@@ -322,9 +324,17 @@ def test_from_repo_cli_passes_flags():
             latest_only=True,
             shallow=False,
             config_path=None,
-            no_execute=True,
+            no_execute=flag == "--no-execute",
+            no_freeze=flag == "--no-freeze",
             report=ANY,
         )
+
+
+def test_no_freeze_and_no_execute_are_incompatible() -> None:
+    result = CliRunner().invoke(cli, ["build", "--no-freeze", "--no-execute"])
+
+    assert result.exit_code == 2
+    assert "Invalid value for --no-freeze: cannot be used with --no-execute" in result.output
 
 
 def test_from_repo_cli_version_tags():
@@ -351,6 +361,7 @@ def test_from_repo_cli_version_tags():
             shallow=False,
             config_path=None,
             no_execute=False,
+            no_freeze=False,
             report=ANY,
         )
 
@@ -450,6 +461,7 @@ def test_build_shallow_cli_flag():
             shallow=True,
             config_path=None,
             no_execute=False,
+            no_freeze=False,
             report=ANY,
         )
 

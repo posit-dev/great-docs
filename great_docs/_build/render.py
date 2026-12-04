@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 __all__ = ["assemble_site", "show_settings", "site", "versions"]
 
 
-def show_settings(config: Config, log: BuildLog) -> Outcome:
+def show_settings(config: Config, log: BuildLog, *, no_freeze: bool = False) -> Outcome:
     """
     Show the freeze mode and the pre-render scripts that Quarto will use
 
@@ -42,14 +42,17 @@ def show_settings(config: Config, log: BuildLog) -> Outcome:
         The project's configuration.
     log
         The build log.
+    no_freeze
+        Whether the build executes pages without Quarto's freezer.
 
     Returns
     -------
     :
         `None`; the settings are detail lines under the previous build step.
     """
-    freeze_mode = config.freeze
-    if freeze_mode is not None:
+    if no_freeze:
+        log.detail("Freeze cache: bypassed")
+    elif (freeze_mode := config.freeze) is not None:
         log.detail(f"Freeze mode: {'auto' if freeze_mode == 'auto' else 'true'}")
     for script in config.pre_render or ():
         log.detail(f"Pre-render script: {script}")
@@ -66,6 +69,7 @@ def site(
     last_startup: float | None,
     *,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> tuple[quarto.RenderResult | parallel_render.RenderResult, dict[str, object] | None]:
     """
     Render a single-version site with Quarto and show its progress
@@ -93,6 +97,8 @@ def site(
         split; `None` when unknown.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -143,6 +149,7 @@ def site(
             on_page=on_page,
             overhead=last_startup,
             no_execute=no_execute,
+            no_freeze=no_freeze,
         )
         bar.finish()
         if parallel.fallback:
@@ -156,17 +163,22 @@ def site(
             result = parallel
 
     if result is None:
-        result = _render_in_one_process(layout, log, "Rendering pages", env, no_execute=no_execute)
+        result = _render_in_one_process(
+            layout, log, "Rendering pages", env, no_execute=no_execute, no_freeze=no_freeze
+        )
 
     if result.returncode != 0 and quarto.is_transient_error(result.stderr):
         log.warn("Quarto hit a transient filesystem error — retrying render...")
         render_stats = None
         result = _render_in_one_process(
-            layout, log, "Rendering pages (retry)", env, no_execute=no_execute
+            layout, log, "Rendering pages (retry)", env, no_execute=no_execute, no_freeze=no_freeze
         )
 
     if result.returncode != 0:
-        raise StepError(quarto.failure_message(result.returncode), detail=result.stderr)
+        detail = result.stderr
+        if isinstance(result, quarto.RenderResult):
+            detail = quarto.render_error_detail(detail, layout.build_dir, layout.source_dir, env)
+        raise StepError(quarto.failure_message(result.returncode), detail=detail)
     # Quarto omits progress for one-page sites and omits the summary when its logs are muted.
     if (
         isinstance(result, quarto.RenderResult)
@@ -179,7 +191,13 @@ def site(
 
 
 def _render_in_one_process(
-    layout: Layout, log: BuildLog, label: str, env: dict[str, str], *, no_execute: bool
+    layout: Layout,
+    log: BuildLog,
+    label: str,
+    env: dict[str, str],
+    *,
+    no_execute: bool,
+    no_freeze: bool,
 ) -> quarto.RenderResult:
     """
     Render the site with Quarto in one process and show page progress
@@ -198,6 +216,8 @@ def _render_in_one_process(
         The environment for Quarto.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -220,7 +240,12 @@ def _render_in_one_process(
             bar.finish()
 
     result = quarto.render(
-        layout.build_dir, env, on_page=on_page, on_warning=warnings.append, no_execute=no_execute
+        layout.build_dir,
+        env,
+        on_page=on_page,
+        on_warning=warnings.append,
+        no_execute=no_execute,
+        no_freeze=no_freeze,
     )
     bar.finish()  # The final page may already have finished the bar
     for warning in warnings:
@@ -327,6 +352,7 @@ def versions(
         structured_data=structured_data,
         documented_symbols=documented_symbols,
         no_execute=no_execute,
+        no_freeze=run.no_freeze,
     )
 
     for warning in result.get("warnings", []):

@@ -64,7 +64,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
             }
         },
         "website": {},
-        "project": {"render": [], "post-render": []},
+        "project": {"render": [], "post-render": [], "execute-dir": None},
     },
     "show_dates": False,
     "show_author": True,
@@ -78,7 +78,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "sections": [],
     "custom_pages": None,
     # Added after the snapshot: pages and files published at the site root.
-    "site_root": {"pages": None, "files": []},
+    "site_root": {"pages": None, "files": [], "build_files": []},
     "homepage": "index",
     "show_homepage_metadata": True,
     "user_guide": None,
@@ -90,6 +90,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "max_members_on_same_page": 5,
     "logo": {"light": None, "dark": None, "show_title": False},
     "favicon": None,
+    "show_release_badge": True,
     "hero": {
         "enabled": None,
         "logo": None,

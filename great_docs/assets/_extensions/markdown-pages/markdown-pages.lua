@@ -204,30 +204,6 @@ end
 
 local flatten = {}
 
---- Read raw HTML inlines as Markdown inlines, which the writer would drop.
----
---- Shortcodes such as `keys` return a whole element as one raw inline.
----@param inlines pandoc.Inlines
----@return pandoc.Inlines
-local function read_raw_inlines(inlines)
-    local out = pandoc.Inlines({})
-    for _, el in ipairs(inlines) do
-        local ok, doc = false, nil
-        if el.t == "RawInline" and el.format == "html" then
-            ok, doc = pcall(pandoc.read, el.text, "html")
-        end
-        if ok then
-            out:extend(pandoc.utils.blocks_to_inlines(doc.blocks):walk(flatten))
-        else
-            out:insert(el)
-        end
-    end
-    return out
-end
-
--- Collapse `<code>` runs first; reading their tags one by one loses the run
-flatten.Inlines = function(inlines) return read_raw_inlines(collapse_code(inlines)) end
-
 flatten.Span = function(span) return span.content end
 
 flatten.Div = function(div)
@@ -244,13 +220,6 @@ flatten.Div = function(div)
         return pandoc.Para({ pandoc.Emph({ pandoc.Str(PLACEHOLDER) }) })
     end
     return div.content
-end
-
-flatten.RawBlock = function(raw)
-    if raw.format ~= "html" then return {} end
-    local ok, doc = pcall(pandoc.read, raw.text, "html")
-    if not ok then return {} end
-    return doc.blocks:walk(flatten)
 end
 
 flatten.Table = plain_cells
@@ -279,6 +248,68 @@ end
 flatten.Header = function(header)
     header.attr = pandoc.Attr()
     return header
+end
+
+--- Link to the source of an iframe seen by the HTML reader.
+---
+--- Pandoc normalises the retained tag, including quoting attributes and
+--- escaping entities. Read the anchor to decode its target and label.
+local function iframe_link(raw)
+    if raw.format ~= "html" or not raw.text:match("^<iframe%s") then return nil end
+    local source = raw.text:match(' src="([^"]*)"')
+    if source == nil or source == "" then return nil end
+    local label = raw.text:match(' title="([^"]*)"')
+    if label == nil or not label:match("%S") then label = "Embedded content" end
+    local anchor = string.format('<a href="%s">%s</a>', source, label)
+    return pandoc.read(anchor, "html").blocks[1].content[1]
+end
+
+local flatten_html = {
+    RawInline = function(raw) return iframe_link(raw) or {} end,
+    RawBlock = function(raw)
+        local link = iframe_link(raw)
+        return link and pandoc.Para({ link }) or {}
+    end,
+}
+for element, handler in pairs(flatten) do
+    flatten_html[element] = handler
+end
+
+local function read_html(text)
+    -- With raw HTML enabled, the reader retains iframe tags without fetching
+    -- their sources. Flatten the retained tags directly to avoid rereading them.
+    local ok, doc = pcall(pandoc.read, text, "html+raw_html")
+    if not ok then return nil end
+    return doc.blocks:walk(flatten_html)
+end
+
+--- Read raw HTML inlines as Markdown inlines, which the writer would drop.
+---
+--- Shortcodes such as `keys` return a whole element as one raw inline.
+---@param inlines pandoc.Inlines
+---@return pandoc.Inlines
+local function read_raw_inlines(inlines)
+    local out = pandoc.Inlines({})
+    for _, el in ipairs(inlines) do
+        local blocks = nil
+        if el.t == "RawInline" and el.format == "html" then
+            blocks = read_html(el.text)
+        end
+        if blocks ~= nil then
+            out:extend(pandoc.utils.blocks_to_inlines(blocks))
+        else
+            out:insert(el)
+        end
+    end
+    return out
+end
+
+-- Collapse `<code>` runs first; reading their tags one by one loses the run
+flatten.Inlines = function(inlines) return read_raw_inlines(collapse_code(inlines)) end
+
+flatten.RawBlock = function(raw)
+    if raw.format ~= "html" then return {} end
+    return read_html(raw.text) or {}
 end
 
 local convert = {

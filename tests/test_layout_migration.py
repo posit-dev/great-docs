@@ -2275,6 +2275,58 @@ def test_root_pages_move_with_the_configuration(project: Path) -> None:
     assert site_root.find_pages(layout.load_config(), layout) == [project / "docs/about.qmd"]
 
 
+def test_listed_root_pages_stay_at_their_repository_paths(project: Path) -> None:
+    from great_docs._build import content
+    from great_docs._content import site_root
+    from great_docs.core import GreatDocs
+
+    configuration = """\
+module: sample
+site_root:
+  pages: [CHANGELOG.md, "PLUGIN_*.md"]
+quarto:
+  website:
+    navbar:
+      left: [{text: Changes, href: CHANGELOG.md}]
+"""
+    put(project, "great-docs.yml", configuration)
+    put(project, "README.md", "[Change log](CHANGELOG.md)\n")
+    changelog = "[Format](PLUGIN_EXTRACTOR_FORMAT.md)\n\n![Chart](assets/chart.png)\n"
+    put(project, "CHANGELOG.md", changelog)
+    put(project, "PLUGIN_EXTRACTOR_FORMAT.md", "# Format\n")
+    put(project, "assets/chart.png", b"chart")
+    before = snapshot(project)
+    command = ["migrate-layout", "--project-path", str(project)]
+
+    preview = CliRunner().invoke(cli, [*command, "--dry-run"])
+    assert preview.exit_code == 0, preview.output
+    assert "docs/CHANGELOG.md -> ../CHANGELOG.md" in preview.output
+    assert "docs/PLUGIN_EXTRACTOR_FORMAT.md -> ../PLUGIN_EXTRACTOR_FORMAT.md" in preview.output
+    assert "Confirm the published target for 'CHANGELOG.md'" not in preview.output
+    assert snapshot(project) == before
+
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+    assert result.exit_code == 0, result.output
+    assert (project / "README.md").read_text() == "[Change log](CHANGELOG.md)\n"
+    assert (project / "CHANGELOG.md").read_text() == changelog
+    assert (project / "docs/CHANGELOG.md").resolve() == project / "CHANGELOG.md"
+    assert (project / "docs/PLUGIN_EXTRACTOR_FORMAT.md").is_symlink()
+
+    docs = GreatDocs(str(project))
+    config = docs.layout.load_config()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    assert site_root.find_pages(config, docs.layout) == [
+        project / "docs/CHANGELOG.md",
+        project / "docs/PLUGIN_EXTRACTOR_FORMAT.md",
+    ]
+    _ = content.site_root_pages(run, config, docs.layout, page_authors=[])
+    published = (docs.layout.build_dir / "CHANGELOG.md").read_text()
+    assert "[Format](PLUGIN_EXTRACTOR_FORMAT.md)" in published
+    assert "![Chart](_shared/assets/chart.png)" in published
+    assert (docs.layout.build_dir / "_shared/assets/chart.png").read_bytes() == b"chart"
+
+
 def test_navigation_rebases_targets_from_the_new_configuration(project: Path) -> None:
     notebook = "docs/getting-started.ipynb"
     put(project, notebook, '{"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": []}')
@@ -2369,6 +2421,29 @@ def test_site_root_files_stay_and_are_linked_beside_the_configuration(project: P
     assert os.readlink(project / "docs/CITATION.cff") == "../CITATION.cff"
     layout = Layout.make(project)
     assert site_root.select_files(layout.load_config(), layout).copies == list(listed)
+
+
+def test_execution_inputs_keep_their_paths_when_the_configuration_moves(project: Path) -> None:
+    from great_docs import GreatDocs
+    from great_docs._build import content
+
+    put(project, "great-docs.yml", 'module: sample\nsite_root: {build_files: ["data/*.csv"]}\n')
+    put(project, "data/private.csv", "private\n")
+    put(project, "index.qmd", "[Data](data/private.csv)\n")
+    command = ["migrate-layout", "--project-path", str(project)]
+
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert (project / "data/private.csv").read_text() == "private\n"
+    link = project / "docs/data/private.csv"
+    assert link.is_symlink()
+    assert os.readlink(link) == "../../data/private.csv"
+    docs = GreatDocs(str(project))
+    docs.layout.build_dir.mkdir(parents=True)
+    run = make_run(docs, quarto_config={"project": {"type": "website"}})
+    content.site_root_files(run, docs._config, docs.layout)
+    assert (docs.layout.build_dir / "data/private.csv").read_text() == "private\n"
 
 
 def test_site_root_files_are_reported_where_symlinks_are_unavailable(

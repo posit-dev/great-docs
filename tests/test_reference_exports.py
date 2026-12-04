@@ -128,7 +128,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference, runtime_function: empty_categories(),
+            lambda *_args, **_kwargs: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -158,7 +158,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference, runtime_function: empty_categories(),
+            lambda *_args, **_kwargs: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None
@@ -187,7 +187,7 @@ class TestSectionsFromTheReferenceSetting:
         monkeypatch.setattr(Exports, "package", lambda self, name: MagicMock())
         monkeypatch.setattr(
             "great_docs._reference.exports.discovery.categorise_references",
-            lambda package, reference, runtime_function: empty_categories(),
+            lambda *_args, **_kwargs: empty_categories(),
         )
         result = make_exports(gd).sections("mypkg")
         assert result is not None

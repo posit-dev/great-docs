@@ -130,6 +130,9 @@ class PageMap:
     generated: tuple[site_root.GeneratedName, ...]
     """Paths reserved for generated files and configured content directories"""
 
+    build_files: Mapping[Path, Path]
+    """Execution inputs and their build paths, keyed by resolved source"""
+
     @classmethod
     def make(
         cls,
@@ -201,6 +204,10 @@ class PageMap:
                 continue
             roots.append(PageRoot((layout.source_dir / page["dir"]).resolve(), destination, False))
         source_dir = layout.source_dir.resolve()
+        build_files = {
+            (source_dir / path).resolve(): layout.build_dir / path
+            for path in site_root.build_files(config, layout)
+        }
         navbar_paths = {
             source: source.relative_to(source_dir)
             for source in navbar_sources
@@ -222,9 +229,10 @@ class PageMap:
             {
                 source: layout.build_dir / relative
                 for source, relative in navbar_paths.items()
-                if relative.as_posix() not in raw_paths
+                if relative.as_posix() not in raw_paths and source not in build_files
             },
             tuple(site_root.generated_names(config, layout)),
+            build_files,
         )
 
     def destination(self, source: Path) -> Path | None:

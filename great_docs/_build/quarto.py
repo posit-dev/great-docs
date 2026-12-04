@@ -12,6 +12,7 @@ reports its pages when it ends.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -21,14 +22,14 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from .._subprocess import TEXT_MODE_KWARGS
 from .steps import BuildError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
     from ..config import Config
 
@@ -43,12 +44,14 @@ __all__ = [
     "ensure_installed",
     "environment",
     "executable",
+    "inspect_project",
     "installed_version",
     "is_q2",
     "is_transient_error",
     "page_timings",
     "parse_progress",
     "render",
+    "render_error_detail",
 ]
 
 EXECUTABLE_ENV = "GREAT_DOCS_QUARTO"
@@ -57,6 +60,7 @@ EXECUTABLE_ENV = "GREAT_DOCS_QUARTO"
 # The bundled extensions set the stage at which their filters run, which
 # Quarto's extension schema accepts from this release
 MIN_VERSION = (1, 9, 18)
+NO_FREEZE_ARGS = ("-M", "freeze:false")
 
 # Quarto 2 has its own version numbers. No release is known to render a great-docs
 # site completely; 0.48.0 is the first to keep a page's named `sidebar`, write the card
@@ -67,7 +71,14 @@ Q2_MIN_VERSION = (0, 48, 0)
 
 # Quarto can fail while copying output in large projects when one process renames
 # a file as another removes it. A retry can succeed after the filesystem race ends.
-_TRANSIENT_ERRORS = ("No such file or directory", "renameSync", "os error 2")
+_MISSING_FILE = r"(?:No such file or directory(?: \(os error 2\))?|os error 2)"
+_FAILED_RENAME = re.compile(rf"{_MISSING_FILE}[:,][ \t]+rename(?:[ \t]|$)", re.I | re.M)
+_RENAME_FRAME = re.compile(r"^\s+at (?:[\w.]+\.)?renameSync\b", re.M)
+_MISSING_BUILD_INPUT = re.compile(
+    r"^ERROR\b.*? cannot open (.+): No such file or directory$"
+    r"|^ERROR: .* \(os error 2\): (?:lstat|stat|open|readfile) '(.+)'$"
+    r"|^could not find file (.+)\.$"
+)
 
 _PROGRESS = re.compile(r"\[\s*(\d+)/(\d+)\]\s+(.+)")
 _ANSI = re.compile(r"\033\[[0-9;]*m")
@@ -386,7 +397,7 @@ def page_timings(stamps: Sequence[tuple[str, float]], ended: float) -> list[dict
 
 def is_transient_error(stderr: str) -> bool:
     """
-    Recognise a render failure that a second attempt is likely to fix
+    Recognise a missing-file failure during an output rename
 
     Parameters
     ----------
@@ -398,7 +409,126 @@ def is_transient_error(stderr: str) -> bool:
     :
         Whether Quarto failed on a filesystem race while copying its output.
     """
-    return any(pattern in stderr for pattern in _TRANSIENT_ERRORS)
+    plain = _ANSI.sub("", stderr)
+    return bool(
+        _FAILED_RENAME.search(plain)
+        or (re.search(_MISSING_FILE, plain, re.I) and _RENAME_FRAME.search(plain))
+    )
+
+
+def inspect_project(
+    project: Path, env: Mapping[str, str] | None, *, timeout: float | None = None
+) -> dict[str, Any]:
+    """
+    Read Quarto's inspection data for a project
+
+    Parameters
+    ----------
+    project
+        The directory holding the project's `_quarto.yml`.
+    env
+        The environment for Quarto. `None` passes on this process's environment.
+    timeout
+        The time in seconds to wait for inspection, or `None` to wait indefinitely.
+
+    Returns
+    -------
+    :
+        The inspection data Quarto printed as JSON.
+
+    Raises
+    ------
+    RuntimeError
+        If Quarto reports an unsuccessful inspection.
+    """
+    result = subprocess.run(
+        [executable(), "inspect"],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        timeout=timeout,
+        **TEXT_MODE_KWARGS,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("quarto inspect failed: " + result.stderr.strip()[-2000:])
+    return cast("dict[str, Any]", json.loads(result.stdout))
+
+
+def render_error_detail(
+    stderr: str,
+    project: Path,
+    source_dir: Path,
+    env: Mapping[str, str] | None,
+    *,
+    page: str | None = None,
+) -> str:
+    """
+    Explain how to stage a missing Quarto input that exists beside the configuration
+
+    Keep Quarto's original error. Append a hint only when the reported path is
+    absent from the build and a matching authored file exists.
+
+    Parameters
+    ----------
+    stderr
+        Quarto's standard error from the failed render.
+    project
+        The root of the generated project Quarto rendered.
+    source_dir
+        The directory containing the Great Docs configuration.
+    env
+        The environment for Quarto when inspection is needed to locate an input.
+    page
+        An individual input's path within the generated project when Quarto
+        renders just that page and omits its usual progress lines.
+
+    Returns
+    -------
+    :
+        Quarto's error, with a staging hint when its missing path can be verified.
+    """
+    project = project.resolve()
+    page_dir = Path(page).parent if page is not None else None
+    for raw in stderr.splitlines():
+        line = _ANSI.sub("", raw).strip()
+        if progress := parse_progress(line):
+            page_dir = Path(progress.page).parent
+        match = _MISSING_BUILD_INPUT.fullmatch(line)
+        if match is None:
+            continue
+        path = Path(next(group for group in match.groups() if group is not None))
+        if not path.is_absolute():
+            if page_dir is None:
+                # Quarto omits progress when the project renders a single input.
+                try:
+                    inputs = inspect_project(project, env, timeout=10)["files"]["input"]
+                    directories = {Path(item).parent for item in inputs}
+                except (
+                    OSError,
+                    RuntimeError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    subprocess.TimeoutExpired,
+                ):
+                    return stderr
+                if len(directories) != 1:
+                    return stderr
+                page_dir = directories.pop()
+            path = project / page_dir / path
+        try:
+            missing = path.resolve()
+            if not missing.is_relative_to(project) or missing.exists():
+                continue
+            relative = missing.relative_to(project)
+            if (source_dir / relative).is_file():
+                return (
+                    f"{stderr}\n\nAdd `{relative.as_posix()}` to `site_root.files` "
+                    "in your Great Docs configuration to copy it into the build."
+                )
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return stderr
 
 
 def failure_message(returncode: int) -> str:
@@ -463,6 +593,7 @@ def render(
     on_page: Callable[[Progress], None] | None = None,
     on_warning: Callable[[str], None] | None = None,
     no_execute: bool = False,
+    no_freeze: bool = False,
 ) -> RenderResult:
     """
     Render a Quarto project once
@@ -489,6 +620,8 @@ def render(
         Called with each warning and its page when known, without colour codes.
     no_execute
         Whether to render documentation pages without executing their code cells.
+    no_freeze
+        Whether to execute pages without using Quarto's freezer.
 
     Returns
     -------
@@ -510,6 +643,8 @@ def render(
         command += ["-v", "--color", "never"]
     if no_execute:
         command.append("--no-execute")
+    if no_freeze:
+        command.extend(NO_FREEZE_ARGS)
     # Quarto 2 runs Lua filters in its own process, so a shortcode's helper inherits its
     # standard input, and the colour swatch helper reads one that isn't a terminal
     process = subprocess.Popen(

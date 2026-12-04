@@ -17,7 +17,7 @@ from . import code_includes, notebooks, site_root, walk
 from .naming import fix_numeric_prefix_links, published_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Collection, Iterable
 
     from .._project.layout import Layout
     from .pages import PageMap
@@ -143,6 +143,7 @@ def copy_asset_dirs(
     *,
     strip_prefix: bool,
     pages: Iterable[Path],
+    build_files: Collection[Path],
 ) -> list[str]:
     """
     Copy the asset directories at every depth below `source_dir` into the build
@@ -165,6 +166,8 @@ def copy_asset_dirs(
         asset directory, to match the published page paths.
     pages
         The source pages. Notebooks published individually are omitted from the asset copy.
+    build_files
+        Resolved sources reserved for execution and staged at their own paths.
 
     Returns
     -------
@@ -178,7 +181,13 @@ def copy_asset_dirs(
     )
 
     def ignore(directory: str, names: list[str]) -> set[str]:
-        return {name for name in names if Path(directory) / name in notebook_pages}
+        root = Path(directory)
+        return {
+            name
+            for name in names
+            if root / name in notebook_pages
+            or (build_files and (root / name).resolve() in build_files)
+        }
 
     for directory in directories:
         relative = directory.relative_to(source_dir)
@@ -318,6 +327,8 @@ def rebase_references(
         root_reference = url.path.startswith("/")
         path = Path(unquote(url.path.lstrip("/") if root_reference else url.path))
         target = ((layout.source_dir if root_reference else source.parent) / path).resolve()
+        if private := pages.build_files.get(target):
+            return _relative_url(private, destination, url.query, url.fragment)
         if root_reference and (
             ".." in path.parts
             or not target.is_relative_to(layout.source_dir)

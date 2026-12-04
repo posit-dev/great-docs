@@ -52,13 +52,15 @@ _PATH_ENTRY_KEYS = ("file", "light", "dark")
 """Keys of mapping entries, under `PATH_KEYS`, whose values can name files"""
 
 
-def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> None:
+def register(
+    quarto_config: dict[str, Any], config: Config, layout: Layout, *, no_freeze: bool = False
+) -> None:
     """
     Set the output directory, render inputs, scripts and freeze mode
 
-    The freeze restore script runs first when freeze mode is configured or a
-    freeze cache exists. The user's `pre_render` scripts follow it. The user's
-    `quarto.project.post-render` scripts run after Quarto renders the site.
+    When the build uses the freeze cache, its restore script runs before
+    `pre_render` scripts. The `quarto.project.post-render` scripts run after
+    Quarto renders the site.
 
     Parameters
     ----------
@@ -69,6 +71,8 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
         Project configuration.
     layout
         The project's directories.
+    no_freeze
+        Whether the build executes without a freeze cache.
 
     Returns
     -------
@@ -76,6 +80,8 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
     """
     project = cast("dict[str, Any]", quarto_config["project"])
     project["output-dir"] = "_site"
+    if execute_dir := config.execute_dir:
+        project["execute-dir"] = execute_dir
 
     if is_private_path(Path(config.reference_output)):
         # Quarto's render globs skip underscore directories.
@@ -90,7 +96,7 @@ def register(quarto_config: dict[str, Any], config: Config, layout: Layout) -> N
         quarto_yml.add_render_excludes(quarto_config, render_excludes)
 
     pre_render: list[str] = []
-    if config.freeze is not None or layout.freeze_dir.is_dir():
+    if not no_freeze and (config.freeze is not None or layout.freeze_dir.is_dir()):
         pre_render.append(f"{RENDER_SCRIPTS_DIR}/restore-freeze.py")
     for script in config.pre_render:
         entry = f"{RENDER_SCRIPTS_DIR}/{Path(script).name}"

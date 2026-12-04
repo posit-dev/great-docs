@@ -349,8 +349,8 @@ class Config:
             raise ConfigError(f"{config_path}: quarto: {value!r} must be a mapping.")
         supported = (
             "Only `quarto.format.html`, `quarto.website`, "
-            "`quarto.project.render` (exclusions only) and "
-            "`quarto.project.post-render` are supported."
+            "`quarto.project.render` (exclusions only), `quarto.project.post-render` and "
+            "`quarto.project.execute-dir` are supported."
         )
         for key in cast("ConfigDict", value):
             if key not in ("format", "website", "project"):
@@ -359,7 +359,7 @@ class Config:
         if not isinstance(project, dict):
             raise ConfigError(f"{config_path}: quarto.project: {project!r} must be a mapping.")
         for key in cast("ConfigDict", project):
-            if key not in ("render", "post-render"):
+            if key not in ("render", "post-render", "execute-dir"):
                 raise ConfigError(
                     f"{config_path}: quarto.project.{key} is not supported. {supported}"
                 )
@@ -381,6 +381,12 @@ class Config:
             raise ConfigError(
                 f"{config_path}: quarto.project.post-render must be a non-empty script path "
                 "or a list of non-empty script paths."
+            )
+        execute_dir = cast("ConfigDict", project)["execute-dir"]
+        if execute_dir not in (None, "file", "project"):
+            raise ConfigError(
+                f"{config_path}: quarto.project.execute-dir must be `file`, "
+                f"`project` or null. Got {execute_dir!r}."
             )
         formats = cast("ConfigDict", value)["format"]
         if not isinstance(formats, dict):
@@ -570,7 +576,7 @@ class Config:
         """
         Check that `site_root` names pages and files beside the configuration
 
-        An empty `files:` reads as an empty list.
+        Empty `files:` and `build_files:` read as empty lists.
 
         Parameters
         ----------
@@ -588,8 +594,7 @@ class Config:
         ------
         ConfigError
             If `site_root` is not a mapping, `pages` is not null, false or a list of file
-            names, or `files` is not a list of relative paths that stay beside or below the
-            configuration.
+            names, or a file setting contains paths outside the configuration directory.
         """
         if not isinstance(value, dict):
             raise ConfigError(f"{config_path}: site_root: {value!r} must be a mapping.")
@@ -606,23 +611,24 @@ class Config:
                     "of page names or globs beside the configuration, such as [overview.qmd]."
                 )
 
-        files = site_root.get("files")
-        if files is None:
-            files = site_root["files"] = []
-        if not isinstance(files, list) or not all(
-            isinstance(name, str) and name for name in cast("list[object]", files)
-        ):
-            raise ConfigError(
-                f"{config_path}: site_root.files: {files!r} must be a list of file names or "
-                "globs, such as [CNAME, api.json]."
-            )
-        for name in cast("list[str]", files):
-            path = PurePosixPath(name.replace("\\", "/"))
-            if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+        for key in ("files", "build_files"):
+            files = site_root.get(key)
+            if files is None:
+                files = site_root[key] = []
+            if not isinstance(files, list) or not all(
+                isinstance(name, str) and name for name in cast("list[object]", files)
+            ):
                 raise ConfigError(
-                    f"{config_path}: site_root.files: {name!r} must be a path relative to "
-                    "the configuration, without `..`."
+                    f"{config_path}: site_root.{key}: {files!r} must be a list of file names or "
+                    "globs, such as [CNAME, api.json]."
                 )
+            for name in cast("list[str]", files):
+                path = PurePosixPath(name.replace("\\", "/"))
+                if path.is_absolute() or ".." in path.parts or PureWindowsPath(name).drive:
+                    raise ConfigError(
+                        f"{config_path}: site_root.{key}: {name!r} must be a path relative to "
+                        "the configuration, without `..`."
+                    )
         return site_root
 
     @staticmethod
@@ -1344,6 +1350,13 @@ class Config:
         return self["site_root.files"]
 
     @property
+    def site_root_build_files(self) -> list[str]:
+        """
+        Files and globs beside the configuration that pages can read during execution
+        """
+        return self["site_root.build_files"]
+
+    @property
     def dark_mode_toggle(self) -> bool:
         """Check if dark mode toggle is enabled."""
         return self["dark_mode_toggle"]
@@ -1862,6 +1875,11 @@ class Config:
         return bool(self["logo.show_title"]) if self.logo else False
 
     @property
+    def show_release_badge(self) -> bool:
+        """Whether to show the latest release in the navbar badge or logo tooltip"""
+        return bool(self["show_release_badge"])
+
+    @property
     def hero(self) -> ConfigDict:
         """Resolved hero configuration"""
         return self["hero"]
@@ -2038,6 +2056,13 @@ class Config:
                 if isinstance(s, str) and s not in scripts:
                     scripts.append(s)
         return scripts
+
+    @property
+    def execute_dir(self) -> str | None:
+        """
+        Get the configured working directory mode for code execution
+        """
+        return cast("str | None", self["quarto.project.execute-dir"])
 
     @property
     def render_excludes(self) -> list[str]:

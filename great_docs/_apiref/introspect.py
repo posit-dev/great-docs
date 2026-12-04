@@ -205,7 +205,8 @@ def get_object(
 
     root_mod = module_path.split(".", 1)[0]
     if root_mod not in loader.modules_collection:
-        _ = loader.load(module_path)
+        # The runtime path may name an object absent from Griffe's model.
+        _ = loader.load(root_mod if dynamic else module_path)
 
     if dynamic:
         return dynamic_alias(_dynamic_path(path, loader), loader=loader)
@@ -234,10 +235,13 @@ def _dynamic_path(path: str, loader: gf.GriffeLoader) -> str:
     scope, separator, name = path.partition(":")
     if separator:
         try:
-            class_scope = loader.modules_collection[scope].is_class
-        except (KeyError, gf.AliasResolutionError, gf.CyclicAliasError):
+            module_scope = not loader.modules_collection[scope].is_class
+        except KeyError:
+            # Find the importable parent of a scope exposed only at runtime.
+            module_scope = False
+        except (gf.AliasResolutionError, gf.CyclicAliasError):
             return path
-        if not class_scope:
+        if module_scope:
             return path
         path = f"{scope}.{name}"
     parts = path.split(".")

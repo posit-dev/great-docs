@@ -90,7 +90,9 @@ def build_directory(
         len(hook_names) != len(set(hook_names))
         or "restore-freeze.py" in hook_names
         or any(
-            Path(path).name in {repo_links.SCRIPT, shared_sidebar.SCRIPT} for path in post_render
+            Path(path).name
+            in {repo_links.SCRIPT, shared_sidebar.SCRIPT, shared_sidebar.BROWSER_SCRIPT}
+            for path in post_render
         )
     ):
         raise ValueError("Render scripts must have distinct, non-reserved filenames")
@@ -110,7 +112,7 @@ def build_directory(
     page_dates.mark_generated(reference_dir, config)
 
     # Restore an existing freeze cache even when freezing is disabled for this build.
-    if config.freeze or layout.freeze_dir.is_dir():
+    if not run.no_freeze and (config.freeze or layout.freeze_dir.is_dir()):
         _ = shutil.copy2(_ASSETS / "restore-freeze.py", scripts_dir / "restore-freeze.py")
 
     for script_path in hook_paths:
@@ -182,6 +184,7 @@ def build_directory(
     with open(build_dir / "_gd_options.json", "w") as f:
         json.dump(gd_options, f)
 
+    reference.copy_directory_metadata(layout.source_dir / config.reference_output, reference_dir)
     reference.add_api_block(run, config, refresh=refresh)
     if run.api_spec is not None:
         run.contributions.append(reference_sections.contribution(config, run.api_spec))

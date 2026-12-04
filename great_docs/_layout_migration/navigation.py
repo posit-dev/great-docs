@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 from great_docs._yaml import YamlValue
 
 from .content import GENERATED_REFERENCE, ConfigMapping, ConfigPath
-from .model import MigrationError, Move, Note, absolute_path, check_symlinks, moved_path
+from .model import Link, MigrationError, Move, Note, absolute_path, check_symlinks, moved_path
 
 _NAVIGATION_PAGES = (".qmd", ".md", ".ipynb")
 
@@ -51,7 +51,11 @@ def _navigation_source(target: Path) -> Path | None:
 
 
 def rebase_navigation(
-    config: ConfigMapping, config_path: Path, destination: Path, moves: tuple[Move, ...]
+    config: ConfigMapping,
+    config_path: Path,
+    destination: Path,
+    moves: tuple[Move, ...],
+    links: list[Link],
 ) -> tuple[dict[ConfigPath, str], set[Path], list[Note]]:
     """
     Rebase local navigation links whose targets can be found in the migrated source tree
@@ -62,6 +66,7 @@ def rebase_navigation(
     replacements: dict[ConfigPath, str] = {}
     inputs: set[Path] = set()
     notes: list[Note] = []
+    linked = {link.target: link.path for link in links}
     for option, value in _navigation_links(config):
         name = ".".join(map(str, option))
         try:
@@ -91,7 +96,7 @@ def rebase_navigation(
                 ):
                     continue
                 raise MigrationError(unresolved)
-            moved = moved_path(source, moves)
+            moved = linked.get(source) or moved_path(source, moves)
             if not moved.is_relative_to(destination):
                 raise MigrationError(unresolved)
         except (ValueError, OSError, MigrationError) as error:

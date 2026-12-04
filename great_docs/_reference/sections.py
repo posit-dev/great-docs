@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from .discovery import Categories
 
 
-def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
+def _configured_entry(item: dict[str, Any], *, dynamic: bool | None) -> str | dict[str, Any]:
     """
     Translate an authored entry to the reference options it supplies
     """
@@ -50,6 +50,8 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
         if key in item and not isinstance(item[key], bool):
             raise ValueError(f"Per-entry `{key}` must be true or false.")
     entry.update({key: item[key] for key in options if key in item})
+    if dynamic is not None and entry.get("dynamic") is None:
+        entry["dynamic"] = dynamic
     return entry if len(entry) > 1 else name
 
 
@@ -65,7 +67,7 @@ def configured_objects(contents: Sequence[object]) -> Iterator[object]:
             yield entry
 
 
-def _configured_page(page: dict[str, Any]) -> dict[str, Any]:
+def _configured_page(page: dict[str, Any], *, dynamic: bool | None) -> dict[str, Any]:
     """Apply the normal object options to the entries on an authored page"""
     contents = page.get("contents")
     if not isinstance(contents, list):
@@ -73,10 +75,15 @@ def _configured_page(page: dict[str, Any]) -> dict[str, Any]:
     objects: list[object] = []
     for entry in cast("list[object]", contents):
         value: object = entry
-        if isinstance(entry, dict):
+        if isinstance(entry, str):
+            value = _configured_entry({"name": entry}, dynamic=dynamic)
+        elif isinstance(entry, dict):
             item = cast("dict[str, Any]", entry)
             if item.get("name") and item.get("kind", "object") == "object":
-                value = _configured_entry({key: val for key, val in item.items() if key != "kind"})
+                value = _configured_entry(
+                    {key: val for key, val in item.items() if key != "kind"},
+                    dynamic=dynamic,
+                )
         objects.append(value)
     return {**page, "contents": objects}
 
@@ -117,23 +124,27 @@ def from_reference_config(
         title = section_config.get("title")
         subtitle = section_config.get("subtitle")
         desc = section_config.get("desc", "")
+        dynamic = cast("bool | None", section_config.get("dynamic"))
         contents_config: list[object] = section_config.get("contents") or []
 
         section_contents: list[Any] = []
 
         for item in contents_config:
             if isinstance(item, str):
-                section_contents.extend(module_members.get(item, [item]))
+                section_contents.extend(
+                    _configured_entry({"name": name}, dynamic=dynamic)
+                    for name in module_members.get(item, [item])
+                )
             elif isinstance(item, dict):
                 item = cast("dict[str, Any]", item)
                 if item.get("kind") == "page":
-                    section_contents.append(_configured_page(item))
+                    section_contents.append(_configured_page(item, dynamic=dynamic))
                     continue
                 name = item.get("name", "")
                 if not name:
                     continue
 
-                section_contents.append(_configured_entry(item))
+                section_contents.append(_configured_entry(item, dynamic=dynamic))
 
         has_description = isinstance(desc, str) and bool(desc.strip())
         if section_contents or (not contents_config and (title or subtitle) and has_description):

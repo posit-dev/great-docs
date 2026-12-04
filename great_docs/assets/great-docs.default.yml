@@ -308,6 +308,9 @@ quarto:
     # relative to great-docs.yml. Scripts run from the build directory.
     # Read QUARTO_PROJECT_OUTPUT_DIR to locate the rendered site.
     post-render: []
+    # Run code from each page's directory (file) or the site root (project).
+    # Leave this unset to use Quarto's default.
+    execute-dir: null
 
 # Page Metadata
 # -------------
@@ -397,9 +400,15 @@ custom_pages: null
 # : [] - (default) no files
 # : type(list) - files published unchanged at the same path, e.g. [CNAME, api.json].
 #   A name that matches no file is still published if a pre_render script writes it.
+#
+# build_files:
+# : [] - (default) no files
+# : type(list) - files or globs copied into the build for page execution, e.g. ["data/*.csv"].
+#   These files are omitted from the published site.
 site_root:
   pages: null
   files: []
+  build_files: []
 
 # Homepage
 # --------
@@ -522,6 +531,9 @@ logo:
 #   apple_touch: assets/apple-touch-icon.png
 #   og_image: assets/og-image.png
 favicon: null
+
+# Show the latest release in the navbar badge or logo tooltip.
+show_release_badge: true
 
 # Hero Section
 # ------------

@@ -6,10 +6,14 @@ reference sidebar with a thousand links costs a thousand links per page.
 Before rendering, each long sidebar is copied to a `gd-full-<id>` sidebar
 that only a one-page template shows, and the original keeps just the links
 the navbar needs. The pages keep naming the original sidebar, so Quarto
-renders a short one. After rendering, `share-sidebars.py` copies the
-template's sidebar into each page, marks the page's link as current, opens
-the sections around it, and restores the search crumbs Quarto takes from
-the sidebar. The result matches what Quarto renders on its own.
+renders a short one; pages found only by their link in it name it through
+their directory's metadata, and pages there that show no sidebar, such as
+class members the sidebar doesn't list, turn it off. After rendering, `share-sidebars.py` writes the
+template's sidebar once, into a script that each page loads from inside its
+sidebar, and restores the search crumbs Quarto takes from the sidebar. As a
+page loads, the script puts in the full sidebar, marks the page's link as
+current and opens the sections around it, so the page matches what Quarto
+renders on its own without carrying its own copy of the sidebar.
 
 A sidebar is left alone when sharing could change a page, for instance when
 its pages show breadcrumbs or previous and next links, which Quarto also
@@ -29,8 +33,9 @@ from typing import Any
 
 from yaml12 import format_yaml, parse_yaml
 
+from ..._build import freeze
 from ..._build.ownership import RENDER_SCRIPTS_DIR
-from ..._yaml import YamlValue, split_front_matter
+from ..._yaml import YamlValue, set_front_matter_option, split_front_matter
 from ..page_metadata import rendered_pages
 
 SIDEBAR_IDS = ("reference", "cli-reference", "mcp-reference")
@@ -38,6 +43,9 @@ SIDEBAR_IDS = ("reference", "cli-reference", "mcp-reference")
 
 SCRIPT = "share-sidebars.py"
 """The post-render script that restores shared sidebars on rendered pages"""
+
+BROWSER_SCRIPT = "shared-sidebar.js"
+"""The script, copied once per shared sidebar, that fills the sidebar in the browser"""
 
 MANIFEST = "_gd_sidebars.json"
 """What the post-render script needs, written to the build directory"""
@@ -55,7 +63,9 @@ PREVIEW_ENV = "GREAT_DOCS_PREVIEW"
 _INPUT_SUFFIXES = (".qmd", ".md", ".markdown", ".rmd", ".Rmd", ".rmarkdown", ".ipynb")
 
 
-def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
+def prepare(
+    build_dir: Path, quarto_config: dict[str, Any], *, no_freeze: bool = False
+) -> list[str]:
     """
     Arrange for each long reference sidebar to be rendered once
 
@@ -73,6 +83,8 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
     quarto_config
         The project's Quarto configuration, changed in place when a sidebar
         is shared.
+    no_freeze
+        Whether the build bypasses the freeze cache.
 
     Returns
     -------
@@ -102,6 +114,11 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
         for directory in plan.tag_dirs:
             _tag_directory(build_dir / directory, plan.id)
         _write_template(build_dir / plan.template, plan)
+    _hide_sidebar(
+        build_dir,
+        dict.fromkeys(page for plan in plans for page in plan.hidden),
+        no_freeze=no_freeze,
+    )
 
     project_config = quarto_config.setdefault("project", {})
     entry = f"{RENDER_SCRIPTS_DIR}/{SCRIPT}"
@@ -114,7 +131,8 @@ def prepare(build_dir: Path, quarto_config: dict[str, Any]) -> list[str]:
 
     scripts_dir = build_dir / RENDER_SCRIPTS_DIR
     scripts_dir.mkdir(exist_ok=True)
-    _ = shutil.copy2(Path(__file__).parents[2] / "assets" / SCRIPT, scripts_dir / SCRIPT)
+    for name in (SCRIPT, BROWSER_SCRIPT):
+        _ = shutil.copy2(Path(__file__).parents[2] / "assets" / name, scripts_dir / name)
 
     _ = (build_dir / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return [plan.id for plan in plans]
@@ -135,6 +153,9 @@ class _Plan:
 
     tag_dirs: list[str] = field(default_factory=list[str])
     """Directories whose metadata names the sidebar for its implicit pages"""
+
+    hidden: list[str] = field(default_factory=list[str])
+    """Pages below `tag_dirs` that show no sidebar, so must turn it off themselves"""
 
     @property
     def id(self) -> str:
@@ -305,18 +326,26 @@ class _Project:
         Drop plans whose directory metadata would move another page
 
         A directory's metadata names the sidebar for every page below it
-        that names none, so it may only cover pages that already show it.
+        that names none, so it may only cover pages that already show it,
+        or show no sidebar and can turn it off in their front matter (such
+        as API pages for class members, which the sidebar doesn't list).
         """
         plans = list(plans)
         while plans:
             tags = {d: plan.id for plan in plans for d in plan.tag_dirs}
             bad = None
             for plan in plans:
+                plan.hidden = []
                 for directory in plan.tag_dirs:
                     for page in self._below(directory):
-                        if self.shown_sidebar(page, tags) != self.shown_sidebar(page):
-                            bad = plan
-                            break
+                        shown = self.shown_sidebar(page)
+                        if self.shown_sidebar(page, tags) == shown:
+                            continue
+                        if shown is None and self._can_hide(page):
+                            plan.hidden.append(page)
+                            continue
+                        bad = plan
+                        break
                     # The options of notebooks aren't read here
                     if bad is None and any(self._notebooks(directory)):
                         bad = plan
@@ -328,6 +357,17 @@ class _Project:
                 return plans
             plans.remove(bad)
         return plans
+
+    def _can_hide(self, page: str) -> bool:
+        """Check that a page's front matter can turn its sidebar off"""
+        path = self.build_dir / page
+        if page.endswith(".ipynb") or path.is_symlink() or not path.is_file():
+            return False
+        try:
+            _ = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        return True
 
     def _below(self, directory: str) -> Iterator[str]:
         prefix = directory.rstrip("/") + "/"
@@ -536,6 +576,19 @@ def _tag_directory(directory: Path, sidebar_id: str) -> None:
         meta = parse_yaml(path.read_text(encoding="utf-8")) or {}
     meta = {**meta, "sidebar": sidebar_id}
     _ = path.write_text(format_yaml(meta) + "\n", encoding="utf-8")
+
+
+def _hide_sidebar(build_dir: Path, pages: Iterable[str], *, no_freeze: bool) -> None:
+    """Turn the sidebar off in pages' front matter"""
+    edits: dict[str, tuple[str, str]] = {}
+    for page in pages:
+        path = build_dir / page
+        before = path.read_text(encoding="utf-8")
+        after = set_front_matter_option(before, "sidebar", False)
+        _ = path.write_text(after, encoding="utf-8")
+        edits[page] = (before, after)
+    if not no_freeze:
+        freeze.record_edits(build_dir, edits)
 
 
 def _write_template(path: Path, plan: _Plan) -> None:

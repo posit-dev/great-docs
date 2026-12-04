@@ -66,6 +66,7 @@ Each row names a key in `_quarto.yml` and the `great-docs.yml` key that replaces
 | `website.bread-crumbs` | `breadcrumbs` |
 | `project.resources` | `site_root.files`, or `llms_txt.index` and `llms_txt.full` for the llms files (see [Pages and Files](#pages-and-files)) |
 | `project.pre-render` | `pre_render` |
+| `project.execute-dir` | `quarto.project.execute-dir`. Use `project` to run code from the site root or `file` to run it from each page's directory. |
 | `execute.freeze` | `freeze`, which is `auto` by default |
 
 The interlinks rows carry over almost unchanged. Sciris's aliases move onto their sources, and its
@@ -211,6 +212,11 @@ Both publish unchanged at the site root. `api.json` does not exist until the `pr
 writes it into the build directory, and a listed name that matches no file still publishes once a
 script writes it.
 
+Use `site_root.build_files` for data that code reads during the build. For example, set
+`build_files: ["data/*.csv"]` under `site_root` to copy CSV files from the `data/` directory
+beside `great-docs.yml`. The build keeps their relative paths and omits the files from the
+published site.
+
 Some names stay with Great Docs. `objects.inv` is written by Great Docs, so drop it, and drop
 quartodoc's `objects.json`. A project that writes its own `llms.txt` and `llms-full.txt` sets
 `llms_txt.index` and `llms_txt.full` instead of listing them, and the files must exist before
@@ -313,6 +319,7 @@ first build:
 | --- | --- | --- |
 | A hero banner on the homepage | A logo | `hero: false` |
 | A Changelog page and navbar item | GitHub or GitLab releases | `changelog.enabled: false` |
+| A version badge beside the navbar title or a release tooltip on the logo | GitHub or GitLab releases | `show_release_badge: false` |
 | Contributing and code of conduct pages, linked from the homepage | `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` | Put `contributing.qmd` or `code-of-conduct.qmd` beside `great-docs.yml` |
 | A security policy page | `SECURITY.md` | `show_security: false` |
 | A Package Info page | `pyproject.toml` dependencies | `package_info_page: false` |
@@ -330,6 +337,9 @@ update the links to it. See [Community Files](18-community-files.qmd) and
 Run `great-docs build`, then `great-docs preview`. The build log warns about problems a
 migration tends to leave behind, such as a generated page that no navbar item or sidebar reaches,
 or a file in `site_root.files` that the site does not contain.
+
+Replace `quarto render -M freeze:false` with `great-docs build --no-freeze` to execute
+page code for a CI check while preserving the existing `_freeze/` cache for later builds.
 
 ## Next Steps
 

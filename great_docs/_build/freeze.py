@@ -30,7 +30,7 @@ from .ownership import RENDER_SCRIPTS_DIR, recognised_build_dirs, validate_tree_
 from .steps import count_listed, run_steps
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from .._project.layout import Layout
     from .._website.seo.structured_data import StructuredData
@@ -38,7 +38,15 @@ if TYPE_CHECKING:
     from .log import BuildLog
     from .steps import Step
 
-__all__ = ["find_page", "merge", "prepare", "render_page", "save", "write_page_metadata"]
+__all__ = [
+    "find_page",
+    "merge",
+    "prepare",
+    "record_edits",
+    "render_page",
+    "save",
+    "write_page_metadata",
+]
 
 # Keep these names in sync with the restore script copied into Quarto projects.
 _VERSIONS_DIR = "_versions"
@@ -137,6 +145,7 @@ def write_page_metadata(
     structured_data: StructuredData | None,
     *,
     authored_dir: Path | None = None,
+    no_freeze: bool = False,
 ) -> None:
     """
     Write page metadata and record the source hashes used to reuse frozen results
@@ -158,6 +167,8 @@ def write_page_metadata(
         The JSON-LD to add to eligible pages.
     authored_dir
         Documentation sources, when available, including their native Quarto cache.
+    no_freeze
+        Whether to write page metadata without checking or recording frozen results.
     """
     inputs: dict[str, _PageInput] = {}
     project_root = project_dir.resolve()
@@ -201,13 +212,53 @@ def write_page_metadata(
             inputs[stem.as_posix()]["resources"] = resources
 
     _ = page_metadata.write_to_pages(
-        project_dir, quarto_config, config, default, structured_data, record=record
+        project_dir,
+        quarto_config,
+        config,
+        default,
+        structured_data,
+        record=None if no_freeze else record,
     )
     if inputs:
         options_path = project_dir / _OPTIONS
         options = _restore_options(project_dir)
         options["freeze_inputs"] = inputs
         _ = options_path.write_text(json.dumps(options), encoding="utf-8")
+
+
+def record_edits(project_dir: Path, edits: Mapping[str, tuple[str, str]]) -> None:
+    """
+    Record changes to pages' front matter made after their page metadata
+
+    Quarto renders the changed sources, so each page's frozen results must carry its new
+    hash, while the cache keeps the identity the page had before the change.
+
+    Parameters
+    ----------
+    project_dir
+        The Quarto project to render.
+    edits
+        The source of each changed page before and after the change, which keeps its body,
+        by input relative to the project.
+    """
+    if not edits:
+        return
+    options = _restore_options(project_dir)
+    inputs: dict[str, _PageInput] = options.setdefault("freeze_inputs", {})
+    for page, (before, after) in edits.items():
+        body = split_front_matter(before)[1]
+        stem = Path(page).with_suffix("").as_posix()
+        if stem not in inputs:
+            inputs[stem] = {
+                "prepared": _quarto_hash(before),
+                "rendered": "",
+                "authored": None,
+                "prepared_yaml": before.removesuffix(body),
+                "rendered_yaml": "",
+            }
+        inputs[stem]["rendered"] = _quarto_hash(after)
+        inputs[stem]["rendered_yaml"] = after.removesuffix(body)
+    _ = (project_dir / _OPTIONS).write_text(json.dumps(options), encoding="utf-8")
 
 
 def _restore_options(project_dir: Path) -> dict[str, Any]:
