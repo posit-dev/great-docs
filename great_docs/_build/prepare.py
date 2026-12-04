@@ -184,6 +184,7 @@ def build_directory(
     with open(build_dir / "_gd_options.json", "w") as f:
         json.dump(gd_options, f)
 
+    reference.copy_directory_metadata(layout.source_dir / config.reference_output, reference_dir)
     reference.add_api_block(run, config, refresh=refresh)
     if run.api_spec is not None:
         run.contributions.append(reference_sections.contribution(config, run.api_spec))
