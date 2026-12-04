@@ -11,6 +11,7 @@ from __future__ import annotations
 import subprocess
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .._apiref._settings import SourceLinks
@@ -19,10 +20,9 @@ from .._website.navigation.release import Release
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from pathlib import Path
 
-    from .._project.repository import Repository
     from .._project.remote import Remote
+    from .._project.repository import Repository
     from ..config import Config
 
 __all__ = ["Facts", "exact_tag", "source_links", "source_ref"]
@@ -90,8 +90,7 @@ def source_links(
         `source.branch` overrides the ref; `source.path` overrides the source
         directory used in links.
     package_root
-        The repository root used for relative source paths and as the working
-        directory for `git`.
+        The package directory used to find the enclosing Git checkout.
     repository
         The project's repository, or `None` when it has none.
     warn
@@ -100,9 +99,9 @@ def source_links(
     Returns
     -------
     :
-        The source-link settings. No links are produced and `git` does not run
-        when source links are disabled or there is no repository. Otherwise,
-        `git` runs only when no `source.branch` is configured.
+        The source-link settings. Detect the Git checkout root when `source.path`
+        is unset. Use the package root if the checkout root is unavailable. When
+        source links are disabled or there is no repository, skip Git discovery.
     """
     if not (config.source_enabled and repository):
         return SourceLinks()
@@ -111,7 +110,29 @@ def source_links(
         ref=source_ref(config, package_root, warn=warn),
         package_root=package_root,
         path=config.source_path,
+        repository_root=None if config.source_path else _checkout_root(package_root),
     )
+
+
+def _checkout_root(package_root: Path) -> Path | None:
+    """
+    Find the Git checkout that contains the package
+
+    Return `None` when Git cannot identify a working tree, including when building
+    an unpacked source distribution.
+    """
+    try:
+        result = _git(package_root, "rev-parse", "--show-toplevel")
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    root = Path(result.stdout.rstrip("\r\n"))
+    if (
+        result.returncode == 0
+        and root.is_absolute()
+        and package_root.resolve().is_relative_to(root)
+    ):
+        return root
+    return None
 
 
 def source_ref(config: Config, package_root: Path, *, warn: Callable[[str], None]) -> str:
