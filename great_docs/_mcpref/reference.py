@@ -13,6 +13,7 @@ protocol returns is stable regardless of the installed library version.
 from __future__ import annotations
 
 import asyncio
+import html
 import importlib
 import inspect
 import os
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
 # How long (seconds) to wait for the server subprocess to answer each request
 # before giving up on protocol introspection.
 _PROTOCOL_TIMEOUT = 30.0
+
+# Characters that Markdown reads as markup, as numeric character references
+_MARKDOWN_REFERENCES = str.maketrans({c: f"&#{ord(c)};" for c in "[]*_$"})
 
 
 def discover_mcp_server(
@@ -890,10 +894,11 @@ def _generate_tool_page(
             # don't work inside raw <code> elements)
             header = f'<code><span class="doc-parameter-name">{param_name}</span>'
             header += '<span class="doc-parameter-annotation-sep">:</span> '
-            header += f'<span class="doc-parameter-annotation">{param_type}</span>'
+            header += f'<span class="doc-parameter-annotation">{_html_text(param_type)}</span>'
             if default is not None:
+                default_html = _html_text(_json_value(default))
                 header += ' <span class="doc-parameter-default-sep op">=</span> '
-                header += f'<span class="doc-parameter-default">{_json_value(default)}</span>'
+                header += f'<span class="doc-parameter-default">{default_html}</span>'
             header += "</code>"
             lines.append(header)
             lines.append("")
@@ -1127,6 +1132,17 @@ def _schema_type_display(param_info: dict) -> str:
         return f"{ptype} (enum)"
     else:
         return ptype
+
+
+def _html_text(text: str) -> str:
+    """
+    Escape text for the content of an HTML element
+
+    Quarto reads the text between tags as Markdown, so `[`, `]`, `*`, `_` and `$` become
+    character references as well as `&`, `<` and `>`: Quarto 2 reads the brackets of
+    `array[string]` as a span.
+    """
+    return html.escape(text, quote=False).translate(_MARKDOWN_REFERENCES)
 
 
 def _json_value(value: Any) -> str:
