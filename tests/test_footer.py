@@ -38,8 +38,9 @@ class TestCredits:
         center = _register(metadata, authors=authors)["website"]["page-footer"]["center"]
 
         assert center == (
-            "Developed by <strong>Ann&nbsp;Lee</strong>, <strong>Bob</strong>, "
-            '<strong>Cy</strong>, and <a href="https://di.example"><strong>Di</strong></a>.'
+            "Developed by `<strong>Ann&nbsp;Lee</strong>`{=html}, `<strong>Bob</strong>`{=html}, "
+            "`<strong>Cy</strong>`{=html}, and "
+            '`<a href="https://di.example"><strong>Di</strong></a>`{=html}.'
         )
 
     def test_joins_two_names_without_a_comma(self):
@@ -47,7 +48,9 @@ class TestCredits:
 
         center = _register(metadata)["website"]["page-footer"]["center"]
 
-        assert center == "Developed by <strong>Ann</strong> and <strong>Bob</strong>."
+        assert center == (
+            "Developed by `<strong>Ann</strong>`{=html} and `<strong>Bob</strong>`{=html}."
+        )
 
     def test_names_the_funder_after_the_developers(self):
         funding = {"name": "ACME Foundation", "homepage": "https://acme.org"}
@@ -57,14 +60,14 @@ class TestCredits:
         ]
 
         assert center == (
-            "Developed by <strong>Ann</strong>. Supported by "
-            '<a href="https://acme.org"><strong>ACME&nbsp;Foundation</strong></a>.'
+            "Developed by `<strong>Ann</strong>`{=html}. Supported by "
+            '`<a href="https://acme.org"><strong>ACME&nbsp;Foundation</strong></a>`{=html}.'
         )
 
     def test_credits_the_funder_alone_without_developers(self):
         center = _register(funding={"name": "ACME"})["website"]["page-footer"]["center"]
 
-        assert center == "Supported by <strong>ACME</strong>."
+        assert center == "Supported by `<strong>ACME</strong>`{=html}."
 
     def test_leaves_the_footer_out_without_developers_or_funder(self):
         assert "page-footer" not in _register()["website"]
@@ -79,8 +82,8 @@ class TestAttribution:
             footer.register(quarto_config, config, {"authors": ["Ann"]})
 
         assert quarto_config["website"]["page-footer"]["center"] == (
-            "Developed by <strong>Ann</strong>.<br>"
-            "Site created with <strong>Great&nbsp;Docs</strong>."
+            "Developed by `<strong>Ann</strong>`{=html}. `<br>`{=html}"
+            "Site created with `<strong>Great&nbsp;Docs</strong>`{=html}."
         )
 
     def test_links_the_commit_of_a_great_docs_checkout(self):
@@ -88,8 +91,8 @@ class TestAttribution:
             center = _register(attribution=True)["website"]["page-footer"]["center"]
 
         assert center == (
-            "Site created with <strong>Great&nbsp;Docs</strong> (<a href="
-            '"https://github.com/posit-dev/great-docs/commit/abc1234">abc1234</a>).'
+            "Site created with `<strong>Great&nbsp;Docs</strong>`{=html} (`<a href="
+            '"https://github.com/posit-dev/great-docs/commit/abc1234">abc1234</a>`{=html}).'
         )
 
     @pytest.mark.parametrize(
@@ -108,7 +111,7 @@ class TestAttribution:
         with _git(*results):
             center = _register(attribution=True)["website"]["page-footer"]["center"]
 
-        assert center == "Site created with <strong>Great&nbsp;Docs</strong>."
+        assert center == "Site created with `<strong>Great&nbsp;Docs</strong>`{=html}."
 
 
 class TestPositBadge:
