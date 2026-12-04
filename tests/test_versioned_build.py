@@ -905,6 +905,65 @@ class TestSectionVersionScoping:
 
         assert sorted(pages) == ["guides/intro.html", "user-guide/recipes/basic.html"]
 
+    def test_preprocess_scopes_notebooks_by_section(self, tmp_path: Path) -> None:
+        layout = Layout.make(tmp_path)
+        source = layout.build_dir
+        notebook = '{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n'
+        _make_source_tree(
+            source,
+            {
+                "guide/start.ipynb": notebook,
+                "examples/start.ipynb": notebook,
+            },
+        )
+        versions = parse_versions_config(["2.0", "1.0"])
+        sections = [{"dir": "guide", "versions": ["2.0"]}]
+        historical = tmp_path / "build-1.0"
+        version_config = {
+            "website": {
+                "navbar": {"left": [{"text": "Guide", "href": "guide/start.ipynb"}]},
+                "sidebar": [
+                    {
+                        "contents": [
+                            "guide/start.ipynb",
+                            {"text": "Guide", "href": "guide/start.ipynb"},
+                            "examples/start.ipynb",
+                            "https://example.org/example.ipynb",
+                        ]
+                    }
+                ],
+            }
+        }
+
+        preprocess_version(
+            source,
+            historical,
+            versions[1],
+            versions,
+            section_configs=sections,
+            layout=layout,
+            quarto_config=version_config,
+        )
+        _prune_missing_sidebar_pages(version_config, historical)
+        preprocess_version(
+            source,
+            source,
+            versions[0],
+            versions,
+            section_configs=sections,
+            layout=layout,
+            quarto_config={},
+        )
+
+        assert not (historical / "guide/start.ipynb").exists()
+        assert (historical / "examples/start.ipynb").is_file()
+        assert (source / "guide/start.ipynb").read_text(encoding="utf-8") == notebook
+        assert version_config["website"]["navbar"]["left"] == []
+        assert version_config["website"]["sidebar"][0]["contents"] == [
+            "examples/start.ipynb",
+            "https://example.org/example.ipynb",
+        ]
+
     def test_preprocess_removes_navbar_links_into_excluded_sections(self, tmp_path: Path):
         # Navbar links to excluded sections lead to missing pages. Menu links
         # must also be removed, along with menus emptied by those removals.
@@ -3583,15 +3642,15 @@ class TestAdjustQuartoConfigEdge:
 
 
 class TestRunVersionedBuild:
-    def test_full_build_with_mocked_render(self, tmp_path: Path):
-        from unittest.mock import MagicMock, patch
+    @pytest.mark.parametrize("suffix", [".qmd", ".ipynb"])
+    def test_full_build_with_mocked_render(self, tmp_path: Path, suffix: str) -> None:
+        from unittest.mock import patch
 
-        # Set up source tree
         layout = _make_project(
             tmp_path,
             {
-                "index.qmd": "---\ntitle: Home\n---\nHi",
-                "guide.qmd": "---\ntitle: Guide\n---\nContent",
+                f"index{suffix}": "---\ntitle: Home\n---\nHi" if suffix == ".qmd" else "{}",
+                "download.ipynb": "{}",
             },
         )
         source, project_root = layout.build_dir, layout.package_root
@@ -3623,7 +3682,8 @@ class TestRunVersionedBuild:
         assert "0.3" in result["versions_built"]
         assert "0.2" in result["versions_built"]
         assert (source / "_site" / "index.html").exists()
-        assert (source / "_site" / "_version_map.json").exists()
+        manifest = json.loads((source / "_site" / "_version_map.json").read_text(encoding="utf-8"))
+        assert manifest["pages"] == {"index.html": ["0.3", "0.2"]}
 
     def test_latest_only_builds_single_version(self, tmp_path: Path):
         from unittest.mock import patch
@@ -4615,8 +4675,7 @@ class TestRunVersionedBuildEmptyRender:
         for err in result["errors"]:
             assert "no HTML pages" in err
 
-    def test_pre_render_check_no_qmd_files(self, tmp_path: Path):
-        """When preprocessing removes all .qmd files, abort before render."""
+    def test_pre_render_check_no_pages(self, tmp_path: Path) -> None:
         from unittest.mock import patch
 
         # Only _quarto.yml, no .qmd files
@@ -4642,7 +4701,7 @@ class TestRunVersionedBuildEmptyRender:
             )
 
         assert result["success"] is False
-        assert "No .qmd files" in result["errors"][0]
+        assert "No page sources" in result["errors"][0]
 
         # Render should NOT have been called
         assert render_called == []
