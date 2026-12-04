@@ -159,7 +159,7 @@ def site(
         result = _render_in_one_process(layout, log, "Rendering pages (retry)", env)
 
     if result.returncode != 0:
-        raise StepError("Quarto render failed", detail=result.stderr)
+        raise StepError(quarto.failure_message(result.returncode), detail=result.stderr)
     # Quarto omits progress for one-page sites and omits the summary when its logs are muted.
     if (
         isinstance(result, quarto.RenderResult)
