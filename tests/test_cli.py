@@ -431,6 +431,24 @@ def test_creation_selects_docs_or_custom_config(
     assert not (tmp_path / "great-docs.yml").exists()
 
 
+@pytest.mark.parametrize("command", ["config", "init"])
+def test_config_regeneration_keeps_sibling_package_root(tmp_path: Path, command: str) -> None:
+    package = tmp_path / "python" / "example"
+    package.mkdir(parents=True)
+    (package / "pyproject.toml").write_text('[project]\nname = "example"\n')
+    source = tmp_path / "docs"
+    source.mkdir()
+    config = source / "great-docs.yml"
+    config.write_text("package_root: ../python/example\n")
+
+    result = CliRunner().invoke(cli, [command, "--project-path", str(tmp_path), "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert "package_root: ../python/example" in config.read_text()
+    assert not (package / "great-docs.yml").exists()
+    assert "/_quarto/" in (source / ".gitignore").read_text().splitlines()
+
+
 @pytest.mark.parametrize(
     ("selection", "ignore_entry"),
     [("great-docs.yml", "/great-docs/"), ("docs/great-docs.yml", "/docs/_quarto/")],

@@ -38,6 +38,20 @@ To generate a starter configuration file with all options documented:
 great-docs config
 ```
 
+### Documentation in a monorepo
+
+Set `package_root` when the documentation and package live in separate directories.
+For example, if your repository contains `docs/great-docs.yml` and
+`python/my_package/pyproject.toml`, add:
+
+```{.yaml filename="docs/great-docs.yml"}
+package_root: ../python/my_package
+```
+
+Run `great-docs build --config docs/great-docs.yml` from the repository root.
+Great Docs reads the package metadata and API from the selected package directory.
+Documentation paths remain relative to `docs/`, and the site is built into `docs/_site/`.
+
 ## Display Name
 
 By default, Great Docs uses your package name exactly as-is for the site title and navbar. For

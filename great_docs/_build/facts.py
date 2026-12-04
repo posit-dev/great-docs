@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .._project.repository import Repository
     from ..config import Config
 
-__all__ = ["Facts", "exact_tag", "source_links", "source_ref"]
+__all__ = ["Facts", "checkout_root", "exact_tag", "source_links", "source_ref"]
 
 
 @dataclass(frozen=True)
@@ -110,11 +110,11 @@ def source_links(
         ref=source_ref(config, package_root, warn=warn),
         package_root=package_root,
         path=config.source_path,
-        repository_root=None if config.source_path else _checkout_root(package_root),
+        repository_root=None if config.source_path else checkout_root(package_root),
     )
 
 
-def _checkout_root(package_root: Path) -> Path | None:
+def checkout_root(package_root: Path) -> Path | None:
     """
     Find the Git checkout that contains the package
 

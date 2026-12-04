@@ -7,6 +7,7 @@ operations refuse to touch a directory that Great Docs did not generate.
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import replace
 from pathlib import Path
@@ -299,12 +300,12 @@ def remove(layout: Layout, *, report: Callable[[str], None]) -> None:
     config_path = layout.config_path
     if config_path.exists():
         config_path.unlink()
-        report(f"Removed {config_path.relative_to(layout.package_root)}")
+        report(f"Removed {os.path.relpath(config_path, layout.package_root)}")
 
     for build_dir in builds:
         if build_dir.exists():
             shutil.rmtree(build_dir)
-            report(f"Removed {build_dir.relative_to(layout.package_root)}/ directory")
+            report(f"Removed {os.path.relpath(build_dir, layout.package_root)}/ directory")
     if layout.source_dir != layout.package_root:
         if layout.site_dir.exists():
             shutil.rmtree(layout.site_dir)

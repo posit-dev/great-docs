@@ -78,7 +78,7 @@ def build_directory(
         If distinct scripts share a filename or a script uses a reserved filename.
     """
     build_dir = layout.build_dir
-    print(f"Preparing build directory: {build_dir.relative_to(layout.package_root)}/")
+    print(f"Preparing build directory: {os.path.relpath(build_dir, layout.package_root)}/")
 
     outputs.validate(config, layout)
 
