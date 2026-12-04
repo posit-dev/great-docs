@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .._translations import translate
+from .._website.head import raw_inline
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -891,7 +892,8 @@ def _generate_tool_page(
             default = param_info.get("default")
 
             # Build the parameter header line using HTML spans (pandoc spans
-            # don't work inside raw <code> elements)
+            # don't work inside raw <code> elements), as a raw inline, since
+            # Quarto 2 warns on each HTML tag in Markdown
             header = f'<code><span class="doc-parameter-name">{param_name}</span>'
             header += '<span class="doc-parameter-annotation-sep">:</span> '
             header += f'<span class="doc-parameter-annotation">{_html_text(param_type)}</span>'
@@ -900,7 +902,7 @@ def _generate_tool_page(
                 header += ' <span class="doc-parameter-default-sep op">=</span> '
                 header += f'<span class="doc-parameter-default">{default_html}</span>'
             header += "</code>"
-            lines.append(header)
+            lines.append(raw_inline(header))
             lines.append("")
 
             # Description as definition-list body
@@ -1021,10 +1023,12 @@ def _generate_resource_template_page(
         lines.append("::: {.doc-definition-items}")
         for var in variables:
             lines.append(
-                f'<code><span class="doc-parameter-name">{var}</span>'
-                f'<span class="doc-parameter-annotation-sep">:</span> '
-                f'<span class="doc-parameter-annotation">string</span>'
-                f"</code>"
+                raw_inline(
+                    f'<code><span class="doc-parameter-name">{var}</span>'
+                    f'<span class="doc-parameter-annotation-sep">:</span> '
+                    f'<span class="doc-parameter-annotation">string</span>'
+                    f"</code>"
+                )
             )
             lines.append("")
             lines.append(":   Variable substituted into the URI pattern.")
@@ -1082,7 +1086,7 @@ def _generate_prompt_page(
             header += '<span class="doc-parameter-annotation-sep">:</span> '
             header += '<span class="doc-parameter-annotation">string</span>'
             header += "</code>"
-            lines.append(header)
+            lines.append(raw_inline(header))
             lines.append("")
 
             desc_parts = []
