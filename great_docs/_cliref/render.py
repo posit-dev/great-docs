@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from .._build import quarto
 from .._contribution import Contribution, NavbarLink, Sidebar, SidebarItem
 from .._translations import translate
+from .._website.head import raw_inline
 from .._website.navigation import navbar
 from .model import CliArgument, CliCommand, CliOption
 
@@ -496,14 +497,14 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         for arg in arguments:
             display = _html_text(arg.get("name_display", arg.get("name", "")).upper())
             type_str = _type_text(arg)
+            term = f'<code><span class="doc-parameter-name">{display}</span>'
             if type_str:
-                lines.append(
-                    f'<code><span class="doc-parameter-name">{display}</span>'
+                term += (
                     f'<span class="doc-parameter-annotation-sep">:</span>'
-                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span></code>'
+                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
                 )
-            else:
-                lines.append(f'<code><span class="doc-parameter-name">{display}</span></code>')
+            # A raw inline, since Quarto 2 warns on each HTML tag in Markdown
+            lines.append(raw_inline(f"{term}</code>"))
             arg_help = "Required." if arg.get("required", True) else "Optional."
             if arg_text := arg.get("help", "").strip():
                 arg_help += " " + backtick_prose(arg_text, option_names)
@@ -539,7 +540,7 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
                     f' <span class="doc-parameter-default">{_html_text(str(default_val))}</span>'
                 )
 
-            lines.append(f"<code>{''.join(code_parts)}</code>")
+            lines.append(raw_inline(f"<code>{''.join(code_parts)}</code>"))
 
             help_str = opt.get("help", "")
             envvar = opt.get("envvar")
@@ -574,7 +575,8 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
             else:
                 parent_safe = cmd["name"].replace("-", "_")
                 href = f"{parent_safe}/{safe_name}.qmd"
-            lines.append(f"<code>[{subcmd_name}]{{.doc-parameter-name}}</code>")
+            name_html = f'<span class="doc-parameter-name">{_html_text(subcmd_name)}</span>'
+            lines.append(raw_inline(f"<code>{name_html}</code>"))
             link_text = f"[{short_help}]({href})" if short_help else f"[{subcmd_name}]({href})"
             lines.append(f":   {link_text}")
             lines.append("")
