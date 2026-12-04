@@ -401,7 +401,7 @@ def _escape_prose_block(text: str) -> str:
     kept = [False] * len(text)
     for match in _PROSE_KEEP_RE.finditer(text):
         kept[match.start() : match.end()] = [True] * (match.end() - match.start())
-    free = [i for i, char in enumerate(text) if not kept[i]]
+    free = [i for i in range(len(text)) if not kept[i]]
     escape: set[int] = set()
 
     # Brackets that are not a link, image, span, footnote or citation
@@ -425,7 +425,7 @@ def _escape_prose_block(text: str) -> str:
     escape.update(i for i in free if text[i] in "{}$`")
 
     # Double quotes, all of them when any cannot open or close a quotation
-    quotes = [i for i in free if text[i] == '"']
+    quotes: list[int] = [i for i in free if text[i] == '"']
     is_open = unpaired = False
     for i in quotes:
         before = text[i - 1] if i else " "
