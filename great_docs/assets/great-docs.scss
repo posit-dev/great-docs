@@ -5260,6 +5260,14 @@ html:not(.theme-loaded) *::after {
     overflow-x: clip;
 }
 
+/* Quarto gives a README's raw HTML images no `img-fluid` class, so a wide banner would
+   run under the sidebar; GitHub keeps every image within its column. `:where` leaves
+   the rule no more weight than its element selectors, so `.gd-hero-logo` keeps its own
+   width, and images in tables are left to the table's layout. */
+:where(.gd-homepage main.content) img:not(table img) {
+    max-width: 100%;
+}
+
 /* Below the hero, the first heading of a README homepage would otherwise sit
    below a gap */
 .gd-homepage section.level1:first-of-type > h1:first-child,
