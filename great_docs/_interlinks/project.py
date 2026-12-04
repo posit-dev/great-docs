@@ -33,8 +33,8 @@ def build_project_index(
     Read the project's `objects.inv` when available, merge it with the
     sources declared in `config.interlinks_sources`, and write the result to
     `project_path/_inv/index.lua` for the interlinks filter. An alias in
-    `config.interlinks_aliases` names this project, even when a source declares
-    it too.
+    `config.interlinks_aliases` names this project's package or a specific
+    module, even when a source declares it too.
 
     Parameters
     ----------

@@ -84,8 +84,17 @@ wherever that name does. This works for code autolinks and for explicit referenc
 `` [](`mp.Pipeline`) ``. A name your package does not document, such as a module-level instance,
 stays unlinked.
 
-An alias names one package. If a source in `interlinks.sources` also declares it, your own
-package keeps it and the build log notes the clash.
+To use an alias for a subpackage, specify the full module path. With this configuration,
+`` `tools.Parser` `` links to `my_package.tools.Parser` in your reference.
+
+```yaml
+interlinks:
+  aliases:
+    tools: my_package.tools
+```
+
+If a source in `interlinks.sources` also declares the alias, your own project keeps it and the
+build log notes the clash.
 
 ## When a Short Name Is Ambiguous
 
