@@ -13,7 +13,7 @@ import griffe as gf
 
 from great_docs._subprocess import TEXT_MODE_KWARGS
 from great_docs.pandoc.components import Attr
-from great_docs.pandoc.inlines import InterLink, Span
+from great_docs.pandoc.inlines import Code, InterLink, Span
 
 if TYPE_CHECKING:
     from typing import Any
@@ -108,7 +108,8 @@ def markdown_escape(s: str) -> str:
 
     This function is deliberately not robust to all possibilities. It
     will improve as needed. Quarto 2 reports an unclosed emphasis as an
-    error, so for it every `_` and `*` is escaped (experimental).
+    error and reads the `[T]` of `Alias[T]` as a span, so for it every `_`,
+    `*`, `$`, bracket and brace is escaped (experimental).
 
     Parameters
     ----------
@@ -118,39 +119,51 @@ def markdown_escape(s: str) -> str:
     Returns
     -------
     :
-        The text with a backslash before a leading `_` or `*`, or before every
-        `_` and `*` for Quarto 2.
+        The text with a backslash before a leading `_` or `*`, or with the
+        Markdown syntax escaped by `escape_code_text` for Quarto 2.
     """
     if _is_q2():
-        return escape_emphasis(s)
+        return escape_code_text(s)
     if s and s[0] in MARKDOWN_START_CHARS:
         s = rf"\{s}"
     return s
 
 
-def escape_emphasis(s: str) -> str:
-    """
-    Escape every `_` and `*` of plain text, for Quarto 2 (experimental)
-
-    Quarto 2 reports an unclosed emphasis as an error. Pandoc reads a lone `*`, as in the
-    unpacked type `*Ts`, as text, so for Quarto 1 the text is returned unchanged.
-    """
-    if not _is_q2():
-        return s
-    return re.sub(r"([_*])", r"\\\1", s)
-
-
 def escape_code_text(s: str) -> str:
     """
-    Escape every `_`, `*` and `$` of code written as Markdown text, for Quarto 2 (experimental)
+    Escape the Markdown syntax in code written as Markdown text, for Quarto 2 (experimental)
 
-    Applies to code such as a parameter's default, `_DEFAULT_DEPTH` or `"$HOME"`, which a page
-    shows as text inside spans. Quarto 2 reports an unclosed emphasis or math as an error,
-    while Pandoc reads them as text, so for Quarto 1 the code is returned unchanged.
+    Applies to code such as a parameter's default, `_DEFAULT_DEPTH` or `"$HOME"`, or its
+    annotation, `list[str]`, which a page shows as text inside spans. Quarto 2 reports an
+    unclosed emphasis or math as an error, and reads `[str]` inside a span as another span,
+    while Pandoc reads them as text. Escape every `_`, `*`, `$`, bracket and brace for
+    Quarto 2, and return the code unchanged for Quarto 1.
     """
     if not _is_q2():
         return s
-    return re.sub(r"([_*$])", r"\\\1", s)
+    return re.sub(r"([_*$\[\]{}])", r"\\\1", s)
+
+
+def code_html(content: str) -> str:
+    """
+    Wrap Markdown text, such as a parameter's spans, in a `<code>` element
+
+    Quarto 2 warns about each HTML tag in Markdown text (experimental), so for it the tags
+    are written as raw HTML inlines, which Pandoc reads as the same raw HTML.
+
+    Parameters
+    ----------
+    content
+        The Markdown text inside the element.
+
+    Returns
+    -------
+    :
+        The text between `<code>` and `</code>` tags.
+    """
+    if not _is_q2():
+        return Code(content).html
+    return f"`<code>`{{=html}}{content}`</code>`{{=html}}"
 
 
 _CODE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -212,6 +225,185 @@ def fence_indented_code(s: str) -> str:
         output.append(line)
         i += 1
     return "\n".join(output)
+
+
+def docstring_markdown(s: str) -> str:
+    """
+    Prepare docstring Markdown for the page, for Quarto 2 (experimental)
+
+    Fence indented code, then escape what Quarto 2 rejects or reads differently from
+    Pandoc, as `escape_prose` does. For Quarto 1 the text is returned unchanged.
+    """
+    return escape_prose(fence_indented_code(s))
+
+
+# Text that `escape_prose` copies unchanged: backslash escapes, shortcodes, code spans,
+# math, HTML tags and comments, autolinks, link destinations, attribute blocks after a
+# span, link or code span, and attribute blocks that end a line, as on a heading
+_PROSE_KEEP_RE = re.compile(
+    r"\\[!-/:-@\[-`{-~]"
+    r"|\{\{<[\s\S]*?>\}\}"
+    r"|(?<!`)(?P<ticks>`+)(?!`)[\s\S]*?(?<!`)(?P=ticks)(?!`)"
+    r"|\$\$[\s\S]+?\$\$"
+    r"|\$(?=[^\s$])[^$\n]*?(?<=[^\s$\\])\$(?!\d)"
+    r"|<!--[\s\S]*?-->"
+    r"|<(?:https?|ftp|mailto):[^\s<>]+>"
+    r"|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>"
+    r"|(?<=\])\([^\s()]*(?:\([^\s()]*\)[^\s()]*)*(?:\s+\"[^\"]*\")?\)"
+    r"|(?<=[\]\)`])\{[^{}\n]*\}"
+    r"|\{[#.][\w-][^{}\n]*\}(?=[ \t]*(?:\n|$))"
+)
+# A line that starts a block of its own: a list item, a definition, a heading or a div fence
+_BLOCK_START_RE = re.compile(r"^[ \t]*(?:(?:[-*+:]|\d+[.)])(?:[ \t]|$)|#{1,6}[ \t]|:::)")
+_DIV_FENCE_RE = re.compile(r"^[ \t]*:::")
+_PUNCTUATION = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
+# Punctuation that Quarto 2 lets an apostrophe follow, as in `b.'s` and `` `x`'s ``
+_APOSTROPHE_AFTER = frozenset('!"-.?`')
+
+
+def escape_prose(s: str) -> str:
+    """
+    Escape the docstring Markdown that Quarto 2 rejects or reads differently (experimental)
+
+    Quarto 2 reports an error for an unclosed emphasis such as `*args`, an unpaired double
+    quote, a single quote it reads as opening a quotation, as in `(b)'s`, a lone `$` or a
+    brace outside attribute syntax, and reads a bracketed `[x]` with
+    no link as a span, dropping its brackets. Pandoc reads all of these as text. Escape them,
+    and an unmatched backtick, in each paragraph, list item and heading outside fenced code,
+    code spans, math, HTML tags, shortcodes and attribute blocks. For Quarto 1 the text is
+    returned unchanged.
+    """
+    if not _is_q2():
+        return s
+    output: list[str] = []
+    block: list[str] = []
+    fence: str | None = None
+
+    def flush() -> None:
+        if block:
+            output.append(_escape_prose_block("\n".join(block)))
+            block.clear()
+
+    for line in s.split("\n"):
+        if fence is not None:
+            if line.strip().startswith(fence) and not line.strip().lstrip(fence[0]):
+                fence = None
+            output.append(line)
+            continue
+        opening = _CODE_FENCE_RE.match(line)
+        if opening is not None or _DIV_FENCE_RE.match(line) or not line.strip():
+            flush()
+            fence = opening.group(1) if opening is not None else None
+            output.append(line)
+            continue
+        if _BLOCK_START_RE.match(line):
+            flush()
+        block.append(line)
+    flush()
+    return "\n".join(output)
+
+
+def _escape_prose_block(text: str) -> str:
+    """Escape the Markdown that Quarto 2 rejects in one paragraph, list item or heading"""
+    kept = [False] * len(text)
+    for match in _PROSE_KEEP_RE.finditer(text):
+        kept[match.start() : match.end()] = [True] * (match.end() - match.start())
+    free = [i for i, char in enumerate(text) if not kept[i]]
+    escape: set[int] = set()
+
+    # Brackets that are not a link, image, span, footnote or citation
+    stack: list[int] = []
+    for i in free:
+        if text[i] == "[":
+            stack.append(i)
+        elif text[i] == "]":
+            if not stack:
+                escape.add(i)
+                continue
+            start = stack.pop()
+            after = text[i + 1 : i + 2]
+            before = text[start - 1 : start] if start else ""
+            first = text[start + 1 : start + 2]
+            if not (after in ("(", "{", "[") or before == "!" or first in ("^", "@")):
+                escape.update((start, i))
+    escape.update(stack)
+
+    # Braces and dollar signs outside attribute blocks and math, and unmatched backticks
+    escape.update(i for i in free if text[i] in "{}$`")
+
+    # Double quotes, all of them when any cannot open or close a quotation
+    quotes = [i for i in free if text[i] == '"']
+    is_open = unpaired = False
+    for i in quotes:
+        before = text[i - 1] if i else " "
+        after = text[i + 1] if i + 1 < len(text) else " "
+        if not is_open and not after.isspace() and (before.isspace() or before in _PUNCTUATION):
+            is_open = True
+        elif is_open and not before.isspace():
+            is_open = False
+        else:
+            unpaired = True
+            break
+    if unpaired or is_open:
+        escape.update(quotes)
+
+    # Single quotes after other punctuation, as in `(b)'s`, all of them when any cannot
+    # open or close a quotation. One after a letter is an apostrophe that may close one.
+    quotes = []
+    is_open = unpaired = False
+    for i in free:
+        if text[i] != "'":
+            continue
+        before = text[i - 1] if i else " "
+        after = text[i + 1] if i + 1 < len(text) else " "
+        if before.isalnum() or before in _APOSTROPHE_AFTER:
+            if is_open and (after.isspace() or after in _PUNCTUATION):
+                is_open = False
+            continue
+        quotes.append(i)
+        if not is_open and not after.isspace():
+            is_open = True
+        elif is_open and not before.isspace():
+            is_open = False
+        else:
+            unpaired = True
+    if unpaired or is_open:
+        escape.update(quotes)
+
+    # Emphasis delimiters that open but are never closed
+    escape.update(_unclosed_emphasis(text, free))
+
+    return "".join(f"\\{char}" if i in escape else char for i, char in enumerate(text))
+
+
+def _unclosed_emphasis(text: str, free: list[int]) -> set[int]:
+    """Return the positions of `*` and `_` runs that can open emphasis but are never closed"""
+    runs: list[tuple[int, int]] = []
+    for i in free:
+        if text[i] in "*_" and runs and runs[-1][1] == i and text[runs[-1][0]] == text[i]:
+            runs[-1] = (runs[-1][0], i + 1)
+        elif text[i] in "*_":
+            runs.append((i, i + 1))
+
+    openers: list[tuple[int, int]] = []
+    for start, end in runs:
+        char = text[start]
+        before = text[start - 1] if start else " "
+        after = text[end] if end < len(text) else " "
+        left = not after.isspace() and (
+            after not in _PUNCTUATION or before.isspace() or before in _PUNCTUATION
+        )
+        right = not before.isspace() and (
+            before not in _PUNCTUATION or after.isspace() or after in _PUNCTUATION
+        )
+        if char == "_":
+            left, right = left and not before.isalnum(), right and not after.isalnum()
+        same = [k for k, (opener, _) in enumerate(openers) if text[opener] == char]
+        if right and same:
+            del openers[same[-1] :]
+        elif left:
+            openers.append((start, end))
+    return {i for start, end in openers for i in range(start, end)}
 
 
 def _is_q2() -> bool:
