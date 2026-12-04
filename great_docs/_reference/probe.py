@@ -243,6 +243,17 @@ class RendererCheck:
             return False
         return True
 
+    def runtime_object(self, path: str) -> gf.Object | gf.Alias | None:
+        """
+        Load a configured path with dynamic introspection if available
+        """
+        try:
+            obj = get_object(path, dynamic=True, loader=self._loader)
+            _ = obj.kind
+        except (KeyError, *USER_CODE_ERRORS):
+            return None
+        return obj
+
     def exported_function(self, name: str) -> gf.Object | gf.Alias | None:
         """
         Read a function the package exposes under a submodule's name

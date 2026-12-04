@@ -18,7 +18,8 @@ from great_docs._apiref.introspect import get_object
 from great_docs._apiref.resolve import _join_path
 from great_docs._build import reference
 from great_docs._build.log import BuildLog
-from great_docs._build.steps import Skipped
+from great_docs._build.steps import BuildError, Skipped
+from great_docs._interlinks.sphinx_inventory import decode
 from great_docs._reference.discovery import categorise_references
 from great_docs._reference.exports import Exports
 from tests.support import StubRemote, make_run, prepare_build_directory, write_config
@@ -265,6 +266,112 @@ def test_dynamic_reference_build_uses_runtime_submodule_docs(
     assert "whole API reference" not in stream.getvalue()
     page = docs.layout.build_dir / "reference" / f"{name}.qmd"
     assert "Runtime censor documentation" in page.read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def runtime_exports(package_root: Path) -> Path:
+    package = package_root / "lookup_pkg"
+    (package / "__init__.py").write_text('from . import api\nglobals().update({"alias": api})\n')
+    (package / "api.py").write_text(
+        "from .bounds import censor\n"
+        "exports = dict(public_censor=censor)\n"
+        "globals().update(exports)\n"
+    )
+    metadata = package_root / "lookup_pkg-1.0.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: lookup-pkg\nVersion: 1.0.0\n")
+    return package_root
+
+
+@pytest.mark.parametrize(
+    ("scope", "name", "enabled_at", "public_name"),
+    [
+        ("lookup_pkg.api", "public_censor", "site", "lookup_pkg.api.public_censor"),
+        ("lookup_pkg.api", "public_censor", "section", "lookup_pkg.api.public_censor"),
+        ("lookup_pkg.api", "public_censor", "entry", "lookup_pkg.api.public_censor"),
+        ("lookup_pkg.api", "public_censor", "grouped entry", "lookup_pkg.api.public_censor"),
+        ("lookup_pkg.api", "lookup_pkg.api.public_censor", "entry", "lookup_pkg.api.public_censor"),
+        ("lookup_pkg", "alias.public_censor", "site", "lookup_pkg.alias.public_censor"),
+        ("lookup_pkg.alias", "public_censor", "section", "lookup_pkg.alias.public_censor"),
+        (None, "lookup_pkg.alias.public_censor", "site", "lookup_pkg.alias.public_censor"),
+    ],
+)
+def test_runtime_only_reference_keeps_its_public_name(
+    runtime_exports: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    scope: str | None,
+    name: str,
+    enabled_at: str,
+    public_name: str,
+) -> None:
+    section: dict[str, object] = {"title": "API", "package": scope, "contents": [name]}
+    if enabled_at == "section":
+        section["dynamic"] = True
+    elif enabled_at in ("entry", "grouped entry"):
+        entry: dict[str, object] = {"name": name, "dynamic": True}
+        if name.startswith("lookup_pkg."):
+            entry["package"] = None
+        if enabled_at == "grouped entry":
+            section["contents"] = [{"kind": "page", "path": "group", "contents": [entry]}]
+        else:
+            section["contents"] = [entry]
+    write_config(
+        runtime_exports,
+        {"module": "lookup_pkg", "dynamic": enabled_at == "site", "reference": [section]},
+    )
+    docs = GreatDocs(project_path=str(runtime_exports))
+    docs._remote = StubRemote()
+    monkeypatch.chdir(runtime_exports)
+
+    run = make_run(docs)
+    try:
+        prepare_build_directory(docs, run)
+        monkeypatch.chdir(docs.layout.build_dir)
+        outcome, ref = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+        assert outcome == "API reference generated"
+        assert ref is not None
+        page = "group" if enabled_at == "grouped entry" else name
+        assert (
+            "Runtime censor documentation"
+            in (docs.layout.build_dir / "reference" / f"{page}.qmd").read_text()
+        )
+        inventory = decode((docs.layout.build_dir / "objects.inv").read_bytes())
+        [obj] = [entry for entry in inventory.entries if entry.name == public_name]
+        assert obj.uri.split("#")[0] == f"reference/{page}.html"
+    finally:
+        run.close()
+
+
+@pytest.mark.parametrize(
+    ("site_dynamic", "section_dynamic", "entry_dynamic", "name"),
+    [
+        (False, False, False, "public_censor"),
+        (True, False, None, "public_censor"),
+        (True, True, False, "public_censor"),
+        (True, True, True, "missing_censor"),
+    ],
+)
+def test_reference_validation_reports_missing_names_in_the_configured_mode(
+    runtime_exports: Path,
+    site_dynamic: bool,
+    section_dynamic: bool,
+    entry_dynamic: bool | None,
+    name: str,
+) -> None:
+    entry = {"name": name, "dynamic": entry_dynamic} if entry_dynamic is not None else name
+    write_config(
+        runtime_exports,
+        {
+            "module": "lookup_pkg",
+            "dynamic": site_dynamic,
+            "reference": [
+                {"package": "lookup_pkg.api", "dynamic": section_dynamic, "contents": [entry]}
+            ],
+        },
+    )
+    exports = Exports.make(GreatDocs(project_path=str(runtime_exports)).layout)
+    with pytest.raises(BuildError, match=f"Configured reference item.*`{name}`"):
+        exports.sections("lookup_pkg")
 
 
 def test_reference_with_an_unimportable_submodule_keeps_other_entries_dynamic(

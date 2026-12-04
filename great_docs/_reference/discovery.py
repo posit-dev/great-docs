@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import ast
 import importlib.metadata
+from collections import defaultdict
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
 import griffe as gf
 
 from .._apiref._exports import declared_exports
 from .._apiref._type_checks import ClassKind, attribute_kind, class_kind, function_kind
-from .._apiref.introspect import get_object, shadowing_reexport
+from .._apiref.introspect import get_object, shadowing_reexport, validate_dynamic
 from .._build.steps import BuildError
 
 if TYPE_CHECKING:
@@ -877,11 +878,22 @@ def _found_statically(path: str) -> bool:
     return True
 
 
+def reference_dynamic(entry: object, *, default: bool) -> bool:
+    """
+    Read the configured lookup mode, inheriting the default for unset values
+    """
+    mode = cast("dict[str, object]", entry).get("dynamic") if isinstance(entry, dict) else None
+    validate_dynamic(mode, allow_none=True)
+    return mode if isinstance(mode, bool) else default
+
+
 def categorise_references(
     package: gf.Object | gf.Alias,
     reference: Iterable[object],
     *,
     runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None = None,
+    runtime_lookup: Callable[[str], gf.Object | gf.Alias | None] | None = None,
+    dynamic: bool = False,
 ) -> Categories:
     """
     Sort the names a `reference:` setting lists into the groups of the API reference
@@ -900,43 +912,51 @@ def categorise_references(
         The sections of the `reference:` setting. Items other than mappings are ignored.
     runtime_function
         Recover a function at a name that static analysis assigns to a submodule.
+    runtime_lookup
+        Load a configured name absent from the source, or return `None` if it is unavailable.
+    dynamic
+        The lookup mode for entries without their own setting.
 
     Returns
     -------
     :
-        The sorted names. A listed name the package does not define goes under `other` when
-        the package is not installed.
+        The sorted names. Runtime-only names stay under `other` as individual entries.
+        When the package is not installed, missing names also stay under `other`.
 
     Raises
     ------
     BuildError
         When the package is installed and does not define a listed name.
     """
-    listed: set[str] = set()
+    prefix = f"{package.path}."
+    listed: defaultdict[str, set[tuple[str, bool]]] = defaultdict(set)
     for section in reference:
         if not isinstance(section, dict):
             continue
         contents = cast("dict[str, object]", section).get("contents")
         for item in cast("list[object] | None", contents) or ():
-            if isinstance(item, str):
-                listed.add(item)
-            elif isinstance(item, dict):
-                item_name = cast("dict[str, object]", item).get("name", "")
-                if isinstance(item_name, str) and item_name:
-                    listed.add(item_name)
+            entry = cast("dict[str, object]", item) if isinstance(item, dict) else {"name": item}
+            if not isinstance(item_name := entry.get("name"), str) or not item_name:
+                continue
+            path = item_name.replace(":", ".").removeprefix(prefix)
+            listed[path.partition(".")[0]].add((path, reference_dynamic(entry, default=dynamic)))
 
     categories = empty_categories()
     missing: list[str] = []
-    prefix = f"{package.path}."
     members = package.all_members if package.kind is gf.Kind.CLASS else package.members
-    for name in sorted(
-        {name.replace(":", ".").removeprefix(prefix).split(".", 1)[0] for name in listed}
-    ):
+    for name, entries in sorted(listed.items()):
         if name not in members:
-            missing.append(name)
+            if runtime_lookup is not None and all(
+                enabled and runtime_lookup(f"{package.path}:{path}") is not None
+                for path, enabled in sorted(entries)
+            ):
+                categories["other"].append(name)
+            else:
+                missing.append(name)
             continue
         try:
-            obj = _export_binding(members[name], runtime_function)
+            lookup = runtime_function if any(enabled for _, enabled in entries) else None
+            obj = _export_binding(members[name], lookup)
             kind = obj.kind
         except _ALIAS_ERRORS:
             categories["other"].append(name)
