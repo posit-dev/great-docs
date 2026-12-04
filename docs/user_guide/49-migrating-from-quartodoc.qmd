@@ -211,6 +211,11 @@ Both publish unchanged at the site root. `api.json` does not exist until the `pr
 writes it into the build directory, and a listed name that matches no file still publishes once a
 script writes it.
 
+Use `site_root.build_files` for data that code reads during the build. For example, set
+`build_files: ["data/*.csv"]` under `site_root` to copy CSV files from the `data/` directory
+beside `great-docs.yml`. The build keeps their relative paths and omits the files from the
+published site.
+
 Some names stay with Great Docs. `objects.inv` is written by Great Docs, so drop it, and drop
 quartodoc's `objects.json`. A project that writes its own `llms.txt` and `llms-full.txt` sets
 `llms_txt.index` and `llms_txt.full` instead of listing them, and the files must exist before

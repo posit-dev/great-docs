@@ -35,12 +35,14 @@ __all__ = [
     "NOT_FOUND_PAGE",
     "Files",
     "GeneratedName",
+    "build_files",
     "community_page_enabled",
     "find_generated",
     "find_pages",
     "generated_names",
     "generator_off_switch",
     "reference_name",
+    "render_inputs",
     "remove_generated_page",
     "select_files",
     "strip_navbar_options",
@@ -338,7 +340,7 @@ def find_pages(config: Config, layout: Layout) -> list[Path]:
     With `site_root.pages: null`, every `.qmd`, `.md` and `.ipynb` page publishes.
     At the package root, `.md` files are treated as repository documents. A list publishes the pages that match its names or globs, and
     `false` publishes none. Homepage sources, names starting with `_` or `.`, files that
-    `site_root.files` lists, and files another setting reads, such as `skill.file`, are
+    either file setting lists, and files another setting reads, such as `skill.file`, are
     never pages.
 
     Parameters
@@ -421,6 +423,7 @@ def _candidates(config: Config, layout: Layout) -> list[Path]:
         if isinstance(name, str) and name
     }
     files = config.site_root_files
+    private = set(build_files(config, layout))
     return [
         path
         for path in sorted(source_dir.iterdir())
@@ -429,6 +432,7 @@ def _candidates(config: Config, layout: Layout) -> list[Path]:
         and not path.name.startswith(("_", "."))
         and path.name not in homepage_source.NAMES
         and path.resolve() not in consumed
+        and path.name not in private
         and not any(fnmatch.fnmatch(path.name, pattern) for pattern in files)
     ]
 
@@ -458,9 +462,53 @@ class Files:
     @property
     def render_excludes(self) -> list[str]:
         """List the copied files Quarto publishes without rendering"""
+        return render_inputs(self.copy_sources)
+
+
+def render_inputs(paths: Iterable[str]) -> list[str]:
+    """
+    Select paths with extensions Quarto renders as pages
+    """
+    return [path for path in paths if Path(path).suffix.lower() in _RENDERED_SUFFIXES]
+
+
+def build_files(config: Config, layout: Layout) -> list[str]:
+    """
+    Find execution inputs at their paths relative to the configuration
+    """
+    if not config.site_root_build_files:
+        return []
+    generated_dirs = layout.generated_dirs()
+    return list(
+        dict.fromkeys(
+            PurePosixPath(path).as_posix()
+            for entry in config.site_root_build_files
+            for path in _matching_files(layout, entry, generated_dirs, setting="build_files")
+        )
+    )
+
+
+def _matching_files(
+    layout: Layout, entry: str, generated_dirs: Iterable[Path], *, setting: str
+) -> list[str]:
+    """
+    Find files matched by a path or glob beside the configuration
+    """
+    root = layout.source_dir
+    entry = entry.replace("\\", "/")
+    if _GLOB.search(entry):
         return [
-            path for path in self.copy_sources if Path(path).suffix.lower() in _RENDERED_SUFFIXES
+            path.relative_to(root).as_posix()
+            for path in sorted(root.glob(entry))
+            if path.is_file() and not any(path.resolve().is_relative_to(d) for d in generated_dirs)
         ]
+    path = root / entry
+    if path.is_dir():
+        raise ValueError(
+            f"site_root.{setting}: {entry} is a directory; list its files or a glob such as "
+            f"{entry}/**"
+        )
+    return [entry] if path.is_file() else []
 
 
 def select_files(config: Config, layout: Layout) -> Files:
@@ -520,20 +568,7 @@ def _select_files(
     generated_dirs = layout.generated_dirs()
     for entry in config.site_root_files:
         entry = entry.replace("\\", "/")
-        if _GLOB.search(entry):
-            matches = [
-                path.relative_to(layout.source_dir).as_posix()
-                for path in sorted(layout.source_dir.glob(entry))
-                if path.is_file()
-                and not any(path.resolve().is_relative_to(d) for d in generated_dirs)
-            ]
-        elif (layout.source_dir / entry).is_dir():
-            raise ValueError(
-                f"site_root.files: {entry} is a directory; list its files or a glob such as "
-                f"{entry}/**"
-            )
-        else:
-            matches = [entry] if (layout.source_dir / entry).is_file() else []
+        matches = _matching_files(layout, entry, generated_dirs, setting="files")
         destinations: list[str] = []
         for source in matches:
             path = _support_file_path(source, layout, section_directories)
@@ -610,8 +645,7 @@ def validate(config: Config, layout: Layout) -> None:
     ------
     ValueError
         If two pages publish at the same address, a page would replace a generated page
-        other than a project page, or a `site_root.files` entry or one of its matches is
-        a path Great Docs writes or a page's published address.
+        other than a project page, or a file setting would conflict with another output.
     """
     names = generated_names(config, layout)
     config_name = layout.config_path.name
@@ -648,6 +682,44 @@ def validate(config: Config, layout: Layout) -> None:
             raise ValueError(
                 f"Cannot publish {path} from site_root.files: {published[path].name} beside "
                 f"{config_name} publishes there"
+            )
+
+    private = build_files(config, layout)
+    if not private:
+        return
+
+    from . import sections as section_pages
+    from . import user_guide
+
+    sections = section_pages.read(config, layout, report=lambda _: None)
+    section_outputs = _section_page_outputs(sections, layout)
+    page_sources = {source.resolve() for section in sections for source in section.files}
+    if render_inputs(private) and (
+        guide := user_guide.discover(config, layout, report=lambda _: None)
+    ):
+        page_sources.update(page["path"].resolve() for page in guide["files"])
+    public_sources = {(layout.source_dir / source).resolve() for source in files.copies}
+    public_resources = {PurePosixPath(path).as_posix() for path in files.resources}
+    custom_pages = [(layout.source_dir / page["dir"]).resolve() for page in config.custom_pages]
+    for path in private:
+        source = (layout.source_dir / path).resolve()
+        generated = find_generated(path, names, source=source)
+        if generated is not None:
+            raise ValueError(
+                f"Cannot stage {path} from site_root.build_files: Great Docs {generated.writer}"
+            )
+        if path in public_resources or source in public_sources:
+            raise ValueError(
+                f"Cannot stage {path} from site_root.build_files: site_root.files publishes it"
+            )
+        if (
+            path in published
+            or path in section_outputs
+            or source in page_sources
+            or any(source.is_relative_to(directory) for directory in custom_pages)
+        ):
+            raise ValueError(
+                f"Cannot stage {path} from site_root.build_files: a page publishes there"
             )
 
 

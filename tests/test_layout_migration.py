@@ -2423,6 +2423,29 @@ def test_site_root_files_stay_and_are_linked_beside_the_configuration(project: P
     assert site_root.select_files(layout.load_config(), layout).copies == list(listed)
 
 
+def test_execution_inputs_keep_their_paths_when_the_configuration_moves(project: Path) -> None:
+    from great_docs import GreatDocs
+    from great_docs._build import content
+
+    put(project, "great-docs.yml", 'module: sample\nsite_root: {build_files: ["data/*.csv"]}\n')
+    put(project, "data/private.csv", "private\n")
+    put(project, "index.qmd", "[Data](data/private.csv)\n")
+    command = ["migrate-layout", "--project-path", str(project)]
+
+    result = CliRunner().invoke(cli, [*command, "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert (project / "data/private.csv").read_text() == "private\n"
+    link = project / "docs/data/private.csv"
+    assert link.is_symlink()
+    assert os.readlink(link) == "../../data/private.csv"
+    docs = GreatDocs(str(project))
+    docs.layout.build_dir.mkdir(parents=True)
+    run = make_run(docs, quarto_config={"project": {"type": "website"}})
+    content.site_root_files(run, docs._config, docs.layout)
+    assert (docs.layout.build_dir / "data/private.csv").read_text() == "private\n"
+
+
 def test_site_root_files_are_reported_where_symlinks_are_unavailable(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -873,7 +873,10 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         build_config = layout.load_config()
         linked_site_root_paths = [
             absolute_path(root / path)
-            for path in site_root.select_files(build_config, layout).copies
+            for path in (
+                *site_root.select_files(build_config, layout).copies,
+                *site_root.build_files(build_config, layout),
+            )
         ]
         site_root_pages = [
             absolute_path(source) for source in site_root.find_pages(build_config, layout)
@@ -883,7 +886,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     except (OSError, ValueError) as error:
         blockers.append(
             Note(
-                f"Cannot inspect the pages and files published at the site root: {error}",
+                f"Cannot inspect the pages and files used at the site root: {error}",
                 category="Inputs That Could Not Be Inspected",
                 path=config_path,
             )
@@ -894,7 +897,7 @@ def analyse(layout: Layout, destination: Path) -> Migration:
         if source.is_relative_to(destination):
             blockers.append(
                 Note(
-                    f"A file published at the site root is inside the destination: "
+                    f"A site-root file is inside the destination: "
                     f"{source}. Its address would change once the configuration moves there.",
                     category="Documentation Sources to Resolve",
                     path=source,

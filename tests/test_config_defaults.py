@@ -78,7 +78,7 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "sections": [],
     "custom_pages": None,
     # Added after the snapshot: pages and files published at the site root.
-    "site_root": {"pages": None, "files": []},
+    "site_root": {"pages": None, "files": [], "build_files": []},
     "homepage": "index",
     "show_homepage_metadata": True,
     "user_guide": None,
