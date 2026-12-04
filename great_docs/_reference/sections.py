@@ -32,7 +32,7 @@ def _configured_entry(item: dict[str, Any]) -> str | dict[str, Any]:
             "to give each member a page, or use `members` to select which members to document."
         )
     name = item["name"]
-    options = ("members_on_same_page", "include_empty", "dynamic", "signature_name")
+    options = ("members_on_same_page", "include_empty", "dynamic", "signature_name", "package")
     if unsupported := item.keys() - {"name", "members", "include_inherited", *options}:
         keys = ", ".join(sorted(map(str, unsupported)))
         raise ValueError(f"Unsupported options for reference entry `{name}`: {keys}.")
@@ -110,6 +110,11 @@ def from_reference_config(
                         {"subtitle": subtitle}
                         if subtitle is not None
                         else {"title": title or "Untitled"}
+                    ),
+                    **(
+                        {"package": section_config["package"]}
+                        if "package" in section_config
+                        else {}
                     ),
                     "desc": desc,
                     "contents": section_contents,
@@ -279,10 +284,7 @@ def from_explicit_config(
                 mod_prefix = qualified.split(".")[0]
                 module_members.setdefault(mod_prefix, []).append(qualified)
 
-    sections = from_reference_config(reference_config, module_members=module_members)
-    if sections:
-        print(f"Generated {len(sections)} section(s) from reference config")
-    return sections
+    return from_reference_config(reference_config, module_members=module_members)
 
 
 def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:

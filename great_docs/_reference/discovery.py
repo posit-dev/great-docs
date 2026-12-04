@@ -878,7 +878,7 @@ def _found_statically(path: str) -> bool:
 
 
 def categorise_references(
-    package: gf.Module,
+    package: gf.Object | gf.Alias,
     reference: Iterable[object],
     *,
     runtime_function: Callable[[str], gf.Object | gf.Alias | None] | None = None,
@@ -928,12 +928,15 @@ def categorise_references(
     categories = empty_categories()
     missing: list[str] = []
     prefix = f"{package.path}."
-    for name in sorted({name.removeprefix(prefix).split(".", 1)[0] for name in listed}):
-        if name not in package.members:
+    members = package.all_members if package.kind is gf.Kind.CLASS else package.members
+    for name in sorted(
+        {name.replace(":", ".").removeprefix(prefix).split(".", 1)[0] for name in listed}
+    ):
+        if name not in members:
             missing.append(name)
             continue
         try:
-            obj = _export_binding(package.members[name], runtime_function)
+            obj = _export_binding(members[name], runtime_function)
             kind = obj.kind
         except _ALIAS_ERRORS:
             categories["other"].append(name)
@@ -951,7 +954,7 @@ def categorise_references(
             _add_flat(name, obj, categories)
 
     if missing:
-        package_version = _installed_version(package.path)
+        package_version = _installed_version(package.path.partition(".")[0])
         if package_version is None:
             # Without an installed distribution the names may be about to exist, as when a
             # package documents itself during development.

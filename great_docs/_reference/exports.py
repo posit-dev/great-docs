@@ -5,6 +5,7 @@ Discover package exports and build API reference sections
 from __future__ import annotations
 
 import sys
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
@@ -17,6 +18,8 @@ from . import discovery, probe
 from . import sections as reference_sections
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .._project.layout import Layout
     from .discovery import Categories
 
@@ -249,22 +252,12 @@ class Exports:
         if reference_config:
             print("Using explicit reference configuration from great-docs.yml")
             try:
-                package = self.package(name)
-            except USER_CODE_ERRORS:
-                categories = discovery.empty_categories()
-            else:
-                try:
-                    check = probe.RendererCheck(package.path, report=print)
-                    categories = discovery.categorise_references(
-                        package,
-                        reference_config,
-                        runtime_function=check.exported_function if self.config.dynamic else None,
-                    )
-                except BuildError as error:
-                    print(f"ERROR: {error}", file=sys.stderr)
-                    raise
-            configured = reference_sections.from_explicit_config(reference_config, categories)
+                configured = self._configured_sections(name, reference_config)
+            except BuildError as error:
+                print(f"ERROR: {error}", file=sys.stderr)
+                raise
             if configured:
+                print(f"Generated {len(configured)} section(s) from reference config")
                 return configured
 
         exports = [
@@ -274,3 +267,92 @@ class Exports:
             return None
         print(f"Found {len(exports)} exported names to document")
         return reference_sections.from_categories(self.config, self.categorise(name, exports))
+
+    def _configured_sections(
+        self, name: str, reference_config: Sequence[object]
+    ) -> list[dict[str, Any]]:
+        """
+        Validate entries in their configured scopes and expand listed modules
+
+        Group entries from each section by their lookup scope. Keep explicit
+        entry scopes on named entries and use the section scope to expand its
+        bare module names.
+        """
+        site_scope = self.config.reference_package(name)
+        sections: list[dict[str, Any]] = []
+        for raw in reference_config:
+            if not isinstance(raw, dict):
+                continue
+            section = cast("dict[str, Any]", raw).copy()
+            scope = cast("str | None", section.get("package", site_scope))
+            if scope != name:
+                section["package"] = scope
+
+            by_scope: defaultdict[str | None, list[object]] = defaultdict(list)
+            for item in cast("list[object]", section.get("contents") or []):
+                entry_scope = scope
+                if isinstance(item, dict):
+                    item = cast("dict[str, str | None]", item)
+                    entry_scope = item.get("package", scope)
+                by_scope[entry_scope].append(item)
+
+            categories = discovery.empty_categories()
+            for entry_scope, contents in by_scope.items():
+                found = self._reference_categories(name, entry_scope, contents)
+                if entry_scope == scope:
+                    categories = found
+            sections.extend(reference_sections.from_explicit_config([section], categories) or ())
+        return sections
+
+    def _reference_categories(
+        self, name: str, scope: str | None, contents: list[object]
+    ) -> Categories:
+        """
+        Check the listed objects against their package, module or class
+
+        Entries with no scope carry their own package prefix. A fully qualified
+        path already names the page's subject, so only scoped module names
+        contribute names for expansion.
+        """
+        if scope is not None:
+            return self._categorise_in_scope(name, scope, contents)
+
+        by_parent: defaultdict[str, list[object]] = defaultdict(list)
+        for item in contents:
+            entry = cast("dict[str, object]", item).get("name") if isinstance(item, dict) else item
+            if not isinstance(entry, str) or not entry:
+                continue
+            parent, separator, member = entry.replace(":", ".").rpartition(".")
+            if separator:
+                by_parent[parent].append(member)
+            else:
+                _ = self._categorise_in_scope(name, entry, [])
+        for parent, members in by_parent.items():
+            _ = self._categorise_in_scope(name, parent, members)
+        return discovery.empty_categories()
+
+    def _categorise_in_scope(self, name: str, scope: str, contents: list[object]) -> Categories:
+        """
+        Check names relative to a particular scope
+
+        The documented package may be unavailable when configuration is
+        generated ahead of installation. Explicitly named scopes must exist.
+        """
+        try:
+            root = scope if scope == name else scope.partition(".")[0]
+            package: gf.Object | gf.Alias = self.package(root)
+            if root != scope:
+                package = package.modules_collection[scope]
+        except (KeyError, *USER_CODE_ERRORS) as error:
+            if scope == name:
+                return discovery.empty_categories()
+            raise BuildError(
+                f"Could not load configured reference package `{scope}`: {error}"
+            ) from error
+
+        check = probe.RendererCheck(scope, report=print)
+        return discovery.categorise_references(
+            package,
+            [{"contents": contents}],
+            runtime_function=check.exported_function if self.config.dynamic else None,
+        )

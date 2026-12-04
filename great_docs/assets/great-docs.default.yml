@@ -457,6 +457,7 @@ csl: null
 #                              # relative path such as `api` or `pkg/python`.
 #   show_bases: false          # Show each class's direct base classes
 #   include_empty: false       # Include members without docstrings
+#   package: example.core      # Default scope for the names in the sections
 #   sections:                  # The sections, written as in the list form above
 #     - title: "Core Classes"
 #       contents:

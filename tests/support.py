@@ -145,6 +145,8 @@ def mock_config(**values: object) -> NonCallableMagicMock:
         )
     if "reference_output" not in values:
         config.reference_output = "reference"
+    if "reference_package" not in values:
+        config.reference_package.side_effect = lambda default: default
     return config
 
 

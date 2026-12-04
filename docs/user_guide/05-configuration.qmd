@@ -1191,6 +1191,32 @@ reference:
 
 If no `reference` config is provided, Great Docs auto-generates sections from discovered exports.
 
+### Package Scopes
+
+By default, Great Docs looks up each name relative to the documented package. Set
+`reference.package`, a section's `package`, or a named entry's `package` to look up names
+in a different package, module or class. Install other distributions in the build
+environment before documenting their objects.
+
+An entry inherits its section's scope, and a section inherits the reference's scope.
+Use `package: null` at any of these levels to write fully qualified names. Great Docs uses
+each object's written name for its page URL.
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  package: example.tools
+  sections:
+    - title: Tools
+      contents:
+        - read_file
+        - name: open_dataset
+          package: another_package.io
+    - title: Fit Methods
+      package: example.models.Estimator
+      contents:
+        - fit
+```
+
 ### Entry Options
 
 Set `reference.include_empty` to `true` to document members without docstrings. It defaults

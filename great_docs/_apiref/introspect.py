@@ -215,23 +215,31 @@ def get_object(
 
 def _dynamic_path(path: str, loader: gf.GriffeLoader) -> str:
     """
-    Split a dotted path at the longest module that the loader has loaded
+    Find the module to import before resolving a reference name
 
     Parameters
     ----------
-    path :
-        A dotted path, or a `module:object` path, which is returned unchanged.
-    loader :
+    path
+        A dotted path or an explicit `module:object` path. A class scope can also
+        precede the separator, as in `package.models.Class:method`.
+    loader
         The loader whose modules mark where the module part ends.
 
     Returns
     -------
     :
-        The path in `module:object` form, the module path alone when the whole path
-        names a module, or the path unchanged when no loaded module begins it.
+        The path in `module:object` form, a module path, or the original path
+        when the loader has no matching module.
     """
-    if ":" in path:
-        return path
+    scope, separator, name = path.partition(":")
+    if separator:
+        try:
+            class_scope = loader.modules_collection[scope].is_class
+        except (KeyError, gf.AliasResolutionError, gf.CyclicAliasError):
+            return path
+        if not class_scope:
+            return path
+        path = f"{scope}.{name}"
     parts = path.split(".")
     for length in range(len(parts), 0, -1):
         module_path = ".".join(parts[:length])
