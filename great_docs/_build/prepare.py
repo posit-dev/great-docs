@@ -90,7 +90,9 @@ def build_directory(
         len(hook_names) != len(set(hook_names))
         or "restore-freeze.py" in hook_names
         or any(
-            Path(path).name in {repo_links.SCRIPT, shared_sidebar.SCRIPT} for path in post_render
+            Path(path).name
+            in {repo_links.SCRIPT, shared_sidebar.SCRIPT, shared_sidebar.BROWSER_SCRIPT}
+            for path in post_render
         )
     ):
         raise ValueError("Render scripts must have distinct, non-reserved filenames")
