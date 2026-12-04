@@ -717,6 +717,10 @@ def site_root_pages(
             else:
                 print_warning(f"{message}; set `{switch}` in {config_name} to stop generating it")
         destination = layout.build_dir / source.name
+        original = source.resolve()
+        # A linked repository page still refers to its neighbours at the package root.
+        if original == layout.package_root / source.name:
+            source = original
         front_matter = publish.page(
             source,
             destination,

@@ -864,21 +864,22 @@ def analyse(layout: Layout, destination: Path) -> Migration:
     extensions = root / "_extensions"
     if extensions.is_dir():
         selected.append((extensions, ("extensions",)))
-    # Pages and `site_root.files` matches beside the configuration publish at the site
-    # root. The build's own selection decides which those are. Pages move with the
-    # configuration to keep their addresses. Listed files are often repository files
-    # such as `CITATION.cff` that other tools read where they are, so they stay and
-    # get a symlink beside the moved configuration instead (see `_site_root_links`).
-    # A `site_root.files` entry stays as written: it is an address relative to the
-    # configuration, not a path to rebase.
-    site_root_files: list[Path] = []
+    # Listed pages and files can be repository inputs, such as CHANGELOG.md or
+    # CITATION.cff. Keep those paths and link them beside the moved configuration.
+    # Pages discovered by default travel with the rest of the documentation.
+    site_root_pages: list[Path] = []
+    linked_site_root_paths: list[Path] = []
     try:
         build_config = layout.load_config()
-        site_root_files = [
+        linked_site_root_paths = [
             absolute_path(root / path)
             for path in site_root.select_files(build_config, layout).copies
         ]
-        site_root_sources = [*site_root.find_pages(build_config, layout), *site_root_files]
+        site_root_pages = [
+            absolute_path(source) for source in site_root.find_pages(build_config, layout)
+        ]
+        if isinstance(build_config.site_root_pages, list):
+            linked_site_root_paths.extend(site_root_pages)
     except (OSError, ValueError) as error:
         blockers.append(
             Note(
@@ -887,25 +888,24 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                 path=config_path,
             )
         )
-        site_root_sources = []
-    for source in map(absolute_path, site_root_sources):
+    for source in dict.fromkeys([*site_root_pages, *linked_site_root_paths]):
         if any(source.is_relative_to(other) for other, _ in selected):
             continue
         if source.is_relative_to(destination):
             blockers.append(
                 Note(
-                    f"A file that site_root.files publishes is inside the destination: "
+                    f"A file published at the site root is inside the destination: "
                     f"{source}. Its address would change once the configuration moves there.",
                     category="Documentation Sources to Resolve",
                     path=source,
                 )
             )
             continue
-        if source not in site_root_files:
+        if source not in linked_site_root_paths:
             selected.append((source, ("site_root",)))
-    site_root_files = [
+    linked_site_root_paths = [
         source
-        for source in site_root_files
+        for source in linked_site_root_paths
         if not source.is_relative_to(destination)
         and not any(source.is_relative_to(other) for other, _ in selected)
     ]
@@ -1193,7 +1193,8 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                 )
             )
 
-    for source in [move.source for move in moves] + list(in_place_sources):
+    retained_pages = [source for source in site_root_pages if source in linked_site_root_paths]
+    for source in [*(move.source for move in moves), *in_place_sources, *retained_pages]:
         # Quarto reads extension files relative to their own directory, which moves whole,
         # so they are not documentation whose references the move would break.
         if not retained(source) or source == extensions:
@@ -1223,16 +1224,20 @@ def analyse(layout: Layout, destination: Path) -> Migration:
             protected,
             content_directories,
             config_referenced,
-            # A listed site root file stays where it is, so its directory stays too.
-            never_fold_in | set(site_root_files),
+            never_fold_in | set(linked_site_root_paths),
             retained,
             generated,
             blockers,
         )
     )
 
+    links.extend(
+        _site_root_links(
+            root, destination, linked_site_root_paths, tuple(moves), retained, follow_up
+        )
+    )
     navigation, navigation_sources, navigation_notes = rebase_navigation(
-        amended, config_path, destination, tuple(moves)
+        amended, config_path, destination, tuple(moves), links
     )
     for source in sorted(navigation_sources):
         retain(source)
@@ -1648,9 +1653,6 @@ def analyse(layout: Layout, destination: Path) -> Migration:
                         category="Configuration Paths and URLs to Resolve",
                     )
                 )
-    links.extend(
-        _site_root_links(root, destination, site_root_files, tuple(moves), retained, follow_up)
-    )
     targets = [move.destination for move in moves]
     targets.extend(edit.path for edit in edits if edit.before is None)
     targets.extend(link.path for link in links)
@@ -1691,19 +1693,16 @@ def analyse(layout: Layout, destination: Path) -> Migration:
 def _site_root_links(
     root: Path,
     destination: Path,
-    files: list[Path],
+    paths: list[Path],
     moves: tuple[Move, ...],
     retained: Callable[[Path], bool],
     follow_up: list[Note],
 ) -> list[Link]:
     """
-    Link the files that `site_root.files` publishes from beside the moved configuration
+    Link root pages and files beside the moved configuration
 
-    A listed file is often one that other tools read where it is, such as `CITATION.cff`
-    or `LICENSE`, so it neither moves nor is copied, which would leave two copies to keep
-    in step. A relative symlink at the same path beside the moved configuration keeps the
-    entry naming a file there, and the build publishes the file it points to. A file
-    inside a directory the migration moves travels with that directory instead.
+    A relative symlink keeps the publication path and the original repository path
+    backed by the same file. A file within a moving directory travels with that directory.
 
     Parameters
     ----------
@@ -1711,7 +1710,7 @@ def _site_root_links(
         The package root, which holds the configuration before the migration.
     destination
         The directory the configuration moves into.
-    files
+    paths
         The listed files that stay beside the package root, as absolute paths.
     moves
         The migration's moves.
@@ -1726,7 +1725,7 @@ def _site_root_links(
         One symlink for each listed file that stays where it is. Where symlinks cannot
         be created, none: each file is then reported instead.
     """
-    staying = [path for path in files if moved_path(path, moves) == path and retained(path)]
+    staying = [path for path in paths if moved_path(path, moves) == path and retained(path)]
     if not staying:
         return []
     if not _symlinks_supported():
