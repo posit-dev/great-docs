@@ -713,9 +713,9 @@ _Q2_NAV = """
 """
 
 
-def test_for_page_reads_quarto_2_links_and_sections():
-    script = _load_script()
-    nav = script._for_page(_Q2_NAV, "reference/gd-sidebar-reference.html", "reference/sub/b.html")
+@_needs_node
+def test_browser_script_reads_quarto_2_links_and_sections(tmp_path: Path):
+    nav = _for_page(tmp_path, "reference/sub/b.html", _Q2_NAV)
 
     assert 'href="../index.html" class="sidebar-item-text sidebar-link">' in nav
     assert 'href="b.html" class="sidebar-item-text sidebar-link active">' in nav
@@ -726,9 +726,9 @@ def test_for_page_reads_quarto_2_links_and_sections():
     assert 'aria-expanded="false"' not in nav
 
 
-def test_for_page_marks_a_quarto_2_link_in_the_templates_directory():
-    script = _load_script()
-    nav = script._for_page(_Q2_NAV, "reference/gd-sidebar-reference.html", "reference/index.html")
+@_needs_node
+def test_browser_script_marks_a_quarto_2_link_in_the_templates_directory(tmp_path: Path):
+    nav = _for_page(tmp_path, "reference/index.html", _Q2_NAV)
 
     assert 'href="index.html" class="sidebar-item-text sidebar-link active">' in nav
     assert nav.count(" active") == 1
