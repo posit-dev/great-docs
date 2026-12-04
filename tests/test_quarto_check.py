@@ -188,6 +188,9 @@ def test_render_reports_quarto_2_pages_and_warnings_when_it_ends(
         'echo "Warning [Q-2-9]: naked HTML in a.qmd" >&2\n'
         'echo "Warning [Q-2-9]: naked HTML in b.qmd" >&2\n'
         'echo "Warning: no code here" >&2\n'
+        'echo "   (W) interlinks: no match for fill_null" >&2\n'
+        'echo "   (W) interlinks: no match for round" >&2\n'
+        "echo \"   (W) [termshow] 'file' attribute is required\" >&2\n"
         f'echo "2026-01-01T00:00:00Z  INFO q2::commands::render: Output: {out}/a.html" >&2\n'
         f'echo "2026-01-01T00:00:00Z  INFO q2::commands::render: Output: {out}/b.html" >&2\n'
         f'echo "Rendered 2 of 2 files to {out} — 3 warnings" >&2\n',
@@ -205,6 +208,8 @@ def test_render_reports_quarto_2_pages_and_warnings_when_it_ends(
     assert events == [
         "WARN [Q-2-9] naked HTML in a.qmd (and 1 more like it)",
         "WARN no code here",
+        "WARN interlinks: no match for fill_null (and 1 more like it)",
+        "WARN [termshow] 'file' attribute is required",
         quarto.Progress(1, 2, os.path.join("_site", "a.html")),
         quarto.Progress(2, 2, os.path.join("_site", "b.html")),
     ]
