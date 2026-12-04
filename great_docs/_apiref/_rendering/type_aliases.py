@@ -14,9 +14,9 @@ import griffe as gf
 
 from great_docs.pandoc.blocks import Blocks, Div
 from great_docs.pandoc.components import Attr
-from great_docs.pandoc.inlines import Code, Inlines0, Span
+from great_docs.pandoc.inlines import Inlines0, Span
 
-from .._format import HAS_RUFF, format_value, markdown_escape, render_formatted_expr
+from .._format import HAS_RUFF, code_html, format_value, markdown_escape, render_formatted_expr
 from ._type_parameters import render_type_parameters
 from .objects import ObjectRenderer
 
@@ -97,7 +97,7 @@ class TypeAliasRenderer(ObjectRenderer):
             )
 
         return Div(
-            Code(str(Inlines0(items))).html,
+            code_html(str(Inlines0(items))),
             Attr(classes=["doc-signature", f"doc-{self.kind_slug}"]),
         )
 
