@@ -2412,8 +2412,11 @@ def run_versioned_build(
                 if page_timings:
                     timings_by_version[tag] = page_timings
         else:
+            detail = quarto.render_error_detail(
+                stderr, Path(build_dir), layout.source_dir, quarto_env
+            )
             errors_render.append(
-                f"Version {tag}: Quarto render failed (exit {returncode})\n{stderr}"
+                f"Version {tag}: Quarto render failed (exit {returncode})\n{detail}"
             )
 
     errors.extend(errors_render)

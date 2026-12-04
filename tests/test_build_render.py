@@ -16,7 +16,11 @@ from great_docs._build.steps import StepError
 from great_docs._project.layout import Layout
 from tests.support import mock_config, write_config
 
-TRANSIENT = quarto.RenderResult(1, "ENOENT: No such file or directory, rename", [])
+TRANSIENT = quarto.RenderResult(
+    1,
+    "ERROR: NotFound: No such file or directory (os error 2): rename 'copy.tmp' -> 'index.html'",
+    [],
+)
 FAILED = quarto.RenderResult(1, "Error: bad YAML", [])
 RENDERED = quarto.RenderResult(0, "", [{"page": "index.qmd", "seconds": 1.0}])
 EMPTY = quarto.RenderResult(0, "", [])
@@ -75,6 +79,98 @@ def test_site_stops_after_a_lasting_failure(
         _ = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
 
     assert quarto_render.call_count == renders
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "[1/2] index.qmd\n\x1b[31mERROR (/quarto/main.lua:3828) cannot open filters/local file.lua: "
+        "No such file or directory\n\x1b[39m",
+        "ERROR (/quarto/main.lua:3828) cannot open {build}/filters/local file.lua: "
+        "No such file or directory",
+        "ERROR: NotFound: No such file or directory (os error 2): "
+        "lstat '{build}/filters/local file.lua'",
+        "ERROR: Include directive failed.\n  in file {build}/index.qmd, \n"
+        "  could not find file {build}/filters/local file.lua.",
+    ],
+)
+def test_site_explains_where_to_configure_a_missing_build_input(
+    tmp_path: Path, quarto_render: MagicMock, stderr: str
+) -> None:
+    _ = write_config(tmp_path)
+    layout = Layout.make(tmp_path)
+    source = layout.source_dir / "filters" / "local file.lua"
+    source.parent.mkdir()
+    source.touch()
+    log = MagicMock(spec=BuildLog)
+    stderr = stderr.format(build=layout.build_dir)
+    quarto_render.side_effect = [quarto.RenderResult(1, stderr, []), RENDERED]
+
+    with pytest.raises(StepError, match="Quarto render failed") as failure:
+        _ = render.site(mock_config(), layout, {}, log, 1, {}, None)
+
+    assert failure.value.detail.startswith(stderr)
+    assert "Add `filters/local file.lua` to `site_root.files`" in failure.value.detail
+    quarto_render.assert_called_once()
+    log.warn.assert_not_called()
+
+
+@pytest.mark.parametrize("has_nested_source", [False, True])
+def test_site_checks_the_correct_source_for_a_single_nested_page(
+    tmp_path: Path, quarto_render: MagicMock, has_nested_source: bool
+) -> None:
+    _ = write_config(tmp_path)
+    layout = Layout.make(tmp_path)
+    relative = Path("filters/local.lua")
+    for directory in (Path(), Path("examples")) if has_nested_source else (Path(),):
+        source = layout.source_dir / directory / relative
+        source.parent.mkdir(parents=True)
+        source.touch()
+    stderr = (
+        "ERROR (/quarto/main.lua:3828) cannot open filters/local.lua: No such file or directory"
+    )
+    quarto_render.return_value = quarto.RenderResult(1, stderr, [])
+    log = MagicMock(spec=BuildLog)
+    inputs = {"files": {"input": [str(layout.build_dir / "examples" / "index.qmd")]}}
+    inspect = MagicMock(return_value=inputs)
+
+    with (
+        patch.object(quarto, "inspect_project", inspect, create=True),
+        pytest.raises(StepError, match="Quarto render failed") as failure,
+    ):
+        _ = render.site(mock_config(), layout, {}, log, 1, {}, None)
+
+    if has_nested_source:
+        assert "Add `examples/filters/local.lua` to `site_root.files`" in failure.value.detail
+    else:
+        assert failure.value.detail == stderr
+    inspect.assert_called_once()
+
+
+@pytest.mark.parametrize("where", ["outside", "staged", "absent"])
+def test_site_reports_a_missing_file_without_an_unverified_staging_hint(
+    tmp_path: Path, quarto_render: MagicMock, where: str
+) -> None:
+    _ = write_config(tmp_path)
+    layout = Layout.make(tmp_path)
+    path = layout.build_dir / "renameSync.lua"
+    if where == "outside":
+        (layout.source_dir / path.name).touch()
+        path = layout.build_dir.parent / "outside" / path.name
+    elif where == "staged":
+        (layout.source_dir / path.name).touch()
+        path.parent.mkdir()
+        path.touch()
+    stderr = f"ERROR (/quarto/main.lua:3828) cannot open {path}: No such file or directory"
+    quarto_render.side_effect = [quarto.RenderResult(1, stderr, []), RENDERED]
+    log = MagicMock(spec=BuildLog)
+
+    with pytest.raises(StepError, match="Quarto render failed") as failure:
+        _ = render.site(mock_config(), layout, {}, log, 1, {}, None)
+
+    assert failure.value.detail == stderr
+    quarto_render.assert_called_once()
+    log.warn.assert_not_called()
 
 
 def test_site_warns_when_quarto_renders_no_pages(tmp_path: Path, quarto_render: MagicMock):

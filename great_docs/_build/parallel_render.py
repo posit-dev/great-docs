@@ -411,16 +411,7 @@ class _Project:
 
 
 def _inspect(build_dir: Path, env: Mapping[str, str]) -> _Project:
-    result = subprocess.run(
-        ["quarto", "inspect"],
-        cwd=build_dir,
-        env=dict(env),
-        capture_output=True,
-        **TEXT_MODE_KWARGS,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("quarto inspect failed: " + result.stderr.strip()[-2000:])
-    data = json.loads(result.stdout)
+    data = quarto.inspect_project(build_dir, env)
     root = Path(os.path.realpath(build_dir))
     inputs: list[str] = []
     for item in data["files"]["input"]:
@@ -707,7 +698,7 @@ class _Runner:
             self.queue.put(target)
         self.dirs = [worker_dir(build_dir, slot) for slot in range(workers)]
         self.done: dict[int, list[tuple[Target, _Outcome]]] = {s: [] for s in range(workers)}
-        self.failure: tuple[Target, _Outcome] | None = None
+        self.failure: tuple[Path, Target, _Outcome] | None = None
         self.error: BaseException | None = None
         self.stop = threading.Event()
         self.warm = threading.Event()
@@ -768,7 +759,7 @@ class _Runner:
                 if outcome.returncode != 0:
                     with self._lock:
                         if self.failure is None:
-                            self.failure = (target, outcome)
+                            self.failure = (directory, target, outcome)
                     self.stop.set()
                     self.kill()
                     return
@@ -1254,10 +1245,19 @@ def render(
         if runner.error is not None:
             return RenderResult(fallback=f"a worker failed ({runner.error!r})")
         if runner.failure is not None:
-            target, outcome = runner.failure
+            directory, target, outcome = runner.failure
+            detail = outcome.stderr
+            if source_dir := env.get("GREAT_DOCS_SOURCE_DIR"):
+                detail = quarto.render_error_detail(
+                    detail,
+                    directory,
+                    Path(source_dir),
+                    env,
+                    page=target.path if target.single else None,
+                )
             return RenderResult(
                 returncode=outcome.returncode or 1,
-                stderr=f"Rendering {target.path} failed:\n{outcome.stderr}",
+                stderr=f"Rendering {target.path} failed:\n{detail}",
                 warnings=outcome.warnings,
             )
 

@@ -162,7 +162,10 @@ def site(
         )
 
     if result.returncode != 0:
-        raise StepError("Quarto render failed", detail=result.stderr)
+        detail = result.stderr
+        if isinstance(result, quarto.RenderResult):
+            detail = quarto.render_error_detail(detail, layout.build_dir, layout.source_dir, env)
+        raise StepError("Quarto render failed", detail=detail)
     # Quarto omits progress for one-page sites and omits the summary when its logs are muted.
     if (
         isinstance(result, quarto.RenderResult)
