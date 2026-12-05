@@ -4931,12 +4931,11 @@ def test_copy_page_script_present_on_blended_homepage():
 @pytest.mark.dedicated
 @requires_bs4
 def test_copy_page_widget_does_not_overlap_long_titles():
-    """On pages with long object names, the widget should not cause layout issues.
+    """
+    Show long object names in page titles beside the copy-page widget
 
-    The widget uses float:right with white-space:nowrap, so the title text
-    should still be visible and the title element should exist alongside
-    the widget script. This test verifies that even the longest-named pages
-    have both a title and the widget script present.
+    The widget floats right and does not wrap, so a page titled with a long object
+    name must still carry both its title and the widget script.
     """
     pkg = "gdtest_long_names"
     if not _has_rendered_site(pkg):
@@ -4944,25 +4943,26 @@ def test_copy_page_widget_does_not_overlap_long_titles():
 
     ref = _ref_dir(pkg)
 
-    # Find the pages with the longest names (>60 chars in the filename stem)
-    long_pages = [f for f in ref.glob("*.html") if len(f.stem) > 60]
-    assert len(long_pages) > 0, "Expected pages with very long names"
+    # Select pages by title length, not file name length. A member page's file
+    # name carries its package and class, but its title shows only the member.
+    long_titles = {}
+    for page in sorted(ref.glob("*.html")):
+        title_el = _load_html(page).select_one("h1.title")
+        if title_el is not None and len(title_el.get_text(strip=True)) > 30:
+            long_titles[page] = title_el
 
-    for page in long_pages:
-        soup = _load_html(page)
+    # The plain-text class names are the longest object names in the fixture.
+    longest_names = {
+        "documentstorewithvectorsearchcapabilities",
+        "EMBEDDINGPROVIDERWITHBATCHPROCESSINGSUPPORT",
+        "Chunkerstrategywithoverlapdetection",
+    }
+    missing = longest_names - {page.stem for page in long_titles}
+    assert not missing, f"Expected long titles on the class pages {sorted(missing)}"
+
+    for page, title_el in long_titles.items():
         content = page.read_text(encoding="utf-8")
-
-        # Widget script should be present
         assert "copy-page.js" in content, f"{page.name}: copy-page.js script missing"
-
-        # Title should exist and contain the object name
-        title_el = soup.select_one("h1.title")
-        assert title_el is not None, f"{page.name}: no title element found"
-
-        title_text = title_el.get_text(strip=True)
-        assert len(title_text) > 30, (
-            f"{page.name}: title text too short ({title_text!r}), expected long name"
-        )
 
         # The title's object name is styled as code by `span.doc-object-name`
         # in great-docs.scss, not by an inline style attribute.
