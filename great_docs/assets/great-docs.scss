@@ -510,9 +510,11 @@ section:has(> h2.doc-notes, > h3.doc-notes) {
 // Rules between the members of a group: solid after the summary table,
 // dotted between members. Drawn as a block before the member's heading so
 // that the margins collapse as they would around an `<hr>`. The responsive
-// tables script may wrap the summary table in `.gd-table-responsive`.
+// tables script may wrap the summary table in `.gd-table-responsive`. The
+// first member's link target sits between the table and its section, so the
+// solid rule finds the first section rather than the table's next sibling.
 #{$member-groups} {
-   > :is(table, .gd-table-responsive) + section::before,
+   > :is(table, .gd-table-responsive) ~ section:first-of-type::before,
    > section + section::before {
       content: "";
       display: block;

@@ -1256,11 +1256,13 @@ def test_member_separator_rules_present(pkg_name: str, page_name: str):
         "section:is(.doc-attributes, .doc-classes, .doc-type-aliases, .doc-methods,"
         " .doc-functions):not(.doc-pages)"
     )
-    solid_rules = soup.select(f"{groups} > :is(table, .gd-table-responsive) + section")
+    solid_rules = soup.select(
+        f"{groups} > :is(table, .gd-table-responsive) ~ section:first-of-type"
+    )
     dotted_rules = soup.select(f"{groups} > section + section")
 
     css = re.sub(r"\s+", "", _deployed_css(pkg_name))
-    assert ">:is(table,.gd-table-responsive)+section::before" in css
+    assert ">:is(table,.gd-table-responsive)~section:first-of-type::before" in css
     assert ">section+section::before" in css
 
     assert len(solid_rules) == 1, (
