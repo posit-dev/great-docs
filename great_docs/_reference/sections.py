@@ -336,7 +336,8 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     Make the API reference sidebar
 
     The sidebar has no title. It lists the reference index first, then groups links to
-    generated object pages by API reference section.
+    generated object pages by API reference section. A function or method entry shows
+    `()` after its name when the configuration turns that on for the sidebar.
 
     Parameters
     ----------
@@ -351,6 +352,8 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
     :
         The sidebar, with `reference` as its `id`.
     """
+    import griffe as gf
+
     from .._apiref import APIReference, SpecObject
     from .._apiref.spec import SpecPage
     from .._translations import translate
@@ -360,21 +363,24 @@ def sidebar(config: Config, spec: ReferenceSpec) -> Sidebar:
         {"text": translate("api_index", config.lang), "href": f"{directory}/index.qmd"}
     ]
     with closing(APIReference(config, spec)) as reference:
-        sections = reference.sections
-
-    for section in sections:
-        heading = section.title or section.subtitle or ""
-        links: list[dict[str, str]] = []
-        for entry in section.contents:
-            if isinstance(entry, SpecObject):
-                label, path = entry.name, entry.page_path
-            elif isinstance(entry, SpecPage):
-                label, path = entry.summary.name, entry.path
-            else:
-                continue
-            links.append({"text": label, "href": _page_href(directory, path)})
-        if links:
-            contents.append({"section": heading, "contents": links})
+        for section in reference.sections:
+            heading = section.title or section.subtitle or ""
+            links: list[dict[str, str]] = []
+            for entry in section.contents:
+                if isinstance(entry, SpecObject):
+                    label, path = entry.name, entry.page_path
+                    if (
+                        config.add_function_parentheses_sidebar
+                        and reference.entry_kind(section, entry) is gf.Kind.FUNCTION
+                    ):
+                        label += "()"
+                elif isinstance(entry, SpecPage):
+                    label, path = entry.summary.name, entry.path
+                else:
+                    continue
+                links.append({"text": label, "href": _page_href(directory, path)})
+            if links:
+                contents.append({"section": heading, "contents": links})
 
     return Sidebar("reference", None, tuple(contents))
 

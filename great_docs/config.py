@@ -803,6 +803,15 @@ class Config:
                 "Use `changelog: {enabled: true}`, `changelog: true` or `changelog: false`."
             )
 
+        # Each place a function name appears has its own switch, so a single
+        # boolean could not say which one it means.
+        raw = config.get("add_function_parentheses")
+        if not isinstance(raw, dict):
+            raise ConfigError(
+                f"{self.config_path}: add_function_parentheses: {raw!r} must be a mapping. "
+                "Use, for example, `add_function_parentheses: {headings: false}`."
+            )
+
         # A boolean `package_info_page` sets `enabled`, as for `changelog`. A
         # null reaches here only through `_NULL_DISABLES` and disables the page.
         raw = config.get("package_info_page")
@@ -1523,6 +1532,26 @@ class Config:
         return self["callable_signatures.wrap"]
 
     @property
+    def add_function_parentheses_headings(self) -> bool:
+        """Whether page titles and member headings show `()` after a function's name"""
+        return bool(self["add_function_parentheses.headings"])
+
+    @property
+    def add_function_parentheses_summary_rows(self) -> bool:
+        """Whether summary table and API index rows show `()` after a function's name"""
+        return bool(self["add_function_parentheses.summary_rows"])
+
+    @property
+    def add_function_parentheses_sidebar(self) -> bool:
+        """Whether sidebar entries show `()` after a function's name"""
+        return bool(self["add_function_parentheses.sidebar"])
+
+    @property
+    def add_function_parentheses_links(self) -> bool:
+        """Whether links to functions and methods show a trailing `()`"""
+        return bool(self["add_function_parentheses.links"])
+
+    @property
     def dynamic(self) -> bool:
         """Get the dynamic introspection mode for API reference generation."""
         return self["dynamic"]
@@ -1880,11 +1909,6 @@ class Config:
     def interlinks_sources(self) -> ConfigDict:
         """Get the external documentation projects to link to."""
         return cast("ConfigDict", self["interlinks.sources"])
-
-    @property
-    def interlinks_add_function_parentheses(self) -> bool:
-        """Whether function and method links display a trailing `()`."""
-        return bool(self["interlinks.add_function_parentheses"])
 
     @property
     def logo(self) -> ConfigDict | None:
