@@ -84,10 +84,9 @@ Finds keys in `great-docs.yml` that are spelled the old way or no longer read.
 | `config-key` | Warning | `site.show_dates`, `site.show_author` or `site.show_security` is set; it still works, but the key is top-level |
 | `config-key` | Warning | `github_style` is set; it still works, but the key is `repo_style` |
 | `config-key` | Warning | `inline_methods` is set; it still works, but the key is `members_on_same_page` or `max_members_on_same_page` |
-| `config-key` | Warning | A top-level `language` is set; it is ignored, so use `quarto.format.html.lang` |
+| `config-key` | Warning | A top-level `language` is set; it still works, but the key is `quarto.format.html.lang` |
 
-`great-docs lint --fix` rewrites every one of these except the top-level `language` (see
-[Fixing Issues](#fixing-issues)).
+`great-docs lint --fix` rewrites every one of these (see [Fixing Issues](#fixing-issues)).
 
 ### Missing Docstrings
 
@@ -323,8 +322,7 @@ key is already set, it wins when the configuration loads, so `--fix` removes the
 
 `--fix` leaves a finding reported when it cannot rewrite it safely, for example:
 
-- a top-level `language` string, which the build ignores, because moving it to
-  `quarto.format.html.lang` would change the site's language
+- a top-level `language` string while `site` is still set, because `site` has to move first
 - an `inline_methods` value that is neither `true`, `false` nor a whole number of zero or more
 - `site` when `quarto` is null or written on one line, which cannot take `format.html` without
   rewriting it

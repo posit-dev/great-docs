@@ -835,14 +835,79 @@ def _merge(editor: _Editor, source: ConfigPath, target: ConfigPath) -> list[str]
     return dropped
 
 
+def _fix_language(editor: _Editor, config: dict[str, Any]) -> list[Change]:
+    """
+    Move a top-level `language` tag to `quarto.format.html.lang`
+
+    A `quarto.format.html.lang` already set wins, so `language` is removed. Without a
+    `quarto` key, `language` becomes `quarto` with `format` and `html` inserted above it,
+    leaving the comments above it in place. A `language` mapping is Quarto's string
+    overrides, not a tag, and is left alone.
+
+    Parameters
+    ----------
+    editor
+        The configuration.
+    config
+        The configuration as read.
+
+    Returns
+    -------
+    :
+
+    Raises
+    ------
+    _Unsafe
+        If `site` is still set, since its language would win over this one, or the
+        `quarto` or `quarto.format.html` that would hold `lang` is not a block mapping.
+    """
+    if not isinstance(config.get("language"), str):
+        return []
+    if "site" in config:
+        raise _Unsafe("`site` has not moved to `quarto.format.html`")
+    document = editor.document
+    if document.find(("quarto", "format", "html", "lang")) is not None:
+        editor.drop(("language",))
+        return [("language", "Removed `language`, which `quarto.format.html.lang` overrides.")]
+    language = document.entry(("language",))
+    editor.rename(("language",), "lang")
+    if document.find(("quarto",)) is None:
+        column = language.column
+        header = [
+            editor.line(column, "quarto:"),
+            editor.line(column + 2, "format:"),
+            editor.line(column + 4, "html:"),
+        ]
+        body = _shift(editor.lines[language.key_line : language.end + 1], 6)
+        editor.lines[language.key_line : language.end + 1] = header + body
+    elif document.find(("quarto", "format")) is None:
+        lines, column = editor.cut(("lang",))
+        block = [
+            editor.line(column, "format:"),
+            editor.line(column + 2, "html:"),
+            *_shift(lines, 4),
+        ]
+        editor.append(("quarto",), block, column)
+    else:
+        lines, column = editor.cut(("lang",))
+        editor.append(("quarto", "format", "html"), lines, column)
+    return [("language", "Moved `language` to `quarto.format.html.lang`.")]
+
+
 _FIXES: tuple[Callable[[_Editor, dict[str, Any]], list[Change]], ...] = (
     _fix_github_style,
     _fix_inline_methods,
     _fix_site_language,
     _fix_site_top_level_keys,
     _fix_site,
+    _fix_language,
 )
-"""The rewrites, in order: `site` moves after its own keys have their current spellings"""
+"""
+The rewrites, in order
+
+`site` moves after its own keys have their current spellings, and `language` moves last,
+into the `quarto.format.html` that `site` may have become.
+"""
 
 
 def _read(text: str) -> dict[str, Any]:
