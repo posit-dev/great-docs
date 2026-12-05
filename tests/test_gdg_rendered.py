@@ -5022,11 +5022,11 @@ def test_md_big_class_method_pages():
     assert "## Parameters" in class_content
     assert "## Examples" in class_content
 
-    # Member pages take the class's public path and are titled by the member's name
+    # Member pages take the class's public path and are titled by the class and member
     method_md = ref / f"{pkg}.DataProcessor.transform.md"
     assert method_md.exists(), f"{method_md.name} missing"
     method_content = method_md.read_text(encoding="utf-8")
-    assert method_content.startswith("# transform()\n")
+    assert method_content.startswith("# DataProcessor.transform()\n")
     # Q renderer uses title-case "Usage" heading
     assert "USAGE" in method_content or "Usage" in method_content
     assert "``` python\n" in method_content, "Expected `python` as the signature fence language"

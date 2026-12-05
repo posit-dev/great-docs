@@ -576,7 +576,11 @@ class Resolver:
         return Text(kind=el.kind, contents=el.contents)
 
     def _resolve_object(
-        self, el: SpecObject, static_node: gf.Object | gf.Alias | None = None
+        self,
+        el: SpecObject,
+        static_node: gf.Object | gf.Alias | None = None,
+        *,
+        qualified_name: str | None = None,
     ) -> Doc | None:
         """
         Resolve a `SpecObject` to a concrete `Doc`, or skip it
@@ -588,6 +592,9 @@ class Resolver:
         static_node
             The node to document the object and its members from with static analysis,
             or `None` to look the object up by its path.
+        qualified_name
+            The object's name after its parents' displayed names, or `None` for an
+            authored entry, whose own name is the one displayed.
 
         Returns
         -------
@@ -597,7 +604,7 @@ class Resolver:
         # A member `SpecObject` carries its parent's path as `package`; adopt it
         # so the member's full path is computed relative to the parent.
         with self._scoped(package=el.package):
-            return self._resolve_documented_object(el, static_node)
+            return self._resolve_documented_object(el, static_node, qualified_name=qualified_name)
 
     def entry_object(self, section: SpecSection, el: SpecObject) -> gf.Object | gf.Alias:
         """
@@ -680,7 +687,11 @@ class Resolver:
         return path, el, dynamic and not self.settings.force_static
 
     def _resolve_documented_object(
-        self, el: SpecObject, static_node: gf.Object | gf.Alias | None = None
+        self,
+        el: SpecObject,
+        static_node: gf.Object | gf.Alias | None = None,
+        *,
+        qualified_name: str | None = None,
     ) -> Doc | None:
         """
         Locate the subject object in griffe and rebuild it with its resolved members
@@ -692,6 +703,9 @@ class Resolver:
         static_node
             The node to document the object and its members from with static analysis,
             or `None` to look the object up by its path.
+        qualified_name
+            The object's name after its parents' displayed names, or `None` for an
+            authored entry, whose own name is the one displayed.
 
         Returns
         -------
@@ -729,6 +743,7 @@ class Resolver:
             el,
             obj,
             path=path,
+            qualified_name=el.name if qualified_name is None else qualified_name,
             dynamic=dynamic and not from_static_nodes,
             from_static_nodes=from_static_nodes,
         )
@@ -748,6 +763,7 @@ class Resolver:
         obj: gf.Object | gf.Alias,
         *,
         path: str,
+        qualified_name: str,
         dynamic: bool,
         from_static_nodes: bool,
     ) -> tuple[list[object], list[DocAttribute]]:
@@ -764,6 +780,9 @@ class Resolver:
             The prepared parent object.
         path
             The parent's lookup path.
+        qualified_name
+            The parent's name after its own parents' displayed names, which the
+            members' names extend.
         dynamic
             Whether to load each member by importing it.
         from_static_nodes
@@ -793,7 +812,11 @@ class Resolver:
                 .with_defaults(el.member_options)
                 .with_defaults(member_defaults)
             )
-            member_doc = self._resolve_object(member_spec, member.static_node)
+            member_doc = self._resolve_object(
+                member_spec,
+                member.static_node,
+                qualified_name=f"{qualified_name}.{member.name}",
+            )
             if member_doc is None:
                 continue
             # A doc resolved from griffe always carries its object.
@@ -820,7 +843,12 @@ class Resolver:
         if same_page:
             return list(children), fields
         return [
-            MemberPage(path=f"{obj.path}.{child.name}", contents=[child]) for child in children
+            MemberPage(
+                path=f"{obj.path}.{child.name}",
+                contents=[child],
+                qualified_name=f"{qualified_name}.{child.name}",
+            )
+            for child in children
         ], fields
 
     def _fetch_members(
