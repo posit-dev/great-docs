@@ -67,14 +67,6 @@ check-format: ## Check code formatting without making changes
 	@$(PYTHON) -m ruff format --check
 	@$(PYTHON) -m ruff check
 
-.PHONY: type-check
-type-check: ## Run type checking with mypy
-	@$(PYTHON) -m mypy great_docs --python-version 3.8
-	@$(PYTHON) -m mypy great_docs --python-version 3.9
-	@$(PYTHON) -m mypy great_docs --python-version 3.10
-	@$(PYTHON) -m mypy great_docs --python-version 3.11
-	@$(PYTHON) -m mypy great_docs --python-version 3.12
-
 .PHONY: type-check-strict
 type-check-strict: ## Run strict type checking with pyright
 	@$(PYTHON) -m pyright --pythonpath $(PYTHON)
