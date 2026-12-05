@@ -954,9 +954,9 @@ PACKAGE_DESCRIPTIONS: dict[str, str] = {
         "(title 'Embedded Frontmatter Title') plus a Quarto code cell with "
         "`#| code-fold: true`. The landing page must NOT show the raw text "
         "'title: Embedded Frontmatter Title' (frontmatter is stripped, not "
-        "embedded mid-document), and the code cell must stay folded (cell "
-        "options survive the heading bump). One function (hello) on the "
-        "Reference page."
+        "embedded mid-document), the headings keep their authored levels, and "
+        "the code cell must stay folded (cell options survive). One function "
+        "(hello) on the Reference page."
     ),
     "gdtest_full_extras": (
         "Includes every supporting page type. The sidebar/nav should show "
