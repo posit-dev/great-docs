@@ -265,7 +265,10 @@ def _apa(citation: Mapping[str, Any], authors: list[dict[str, Any]], year: int) 
     title = citation.get("title", "")
     version = citation.get("version", "")
     url = citation.get("url", "")
-    return text + f"{names} ({year}). *{title}* (Version {version}) [Computer software]. {url}\n\n"
+    # Escaped brackets, since Quarto 2 reads bare `[Computer software]` as a span
+    return (
+        text + f"{names} ({year}). *{title}* (Version {version}) \\[Computer software\\]. {url}\n\n"
+    )
 
 
 def _ris(citation: Mapping[str, Any], authors: list[dict[str, Any]], year: int) -> str:

@@ -319,3 +319,31 @@ def test_code_spans_are_checked_only_in_the_prose_the_site_renders():
         ("user_guide/caching.qmd", "ambiguous-autolink"),
         ("NOTES.md", "ambiguous-xref"),
     ]
+
+
+def test_a_docstring_reference_to_a_sibling_is_not_reported():
+    """The build resolves `flush` in the scope of `demo.StoreCache.write`"""
+    from great_docs._interlinks import Index, IndexEntry
+
+    method = IndexEntry(uri="reference/x.html", domain="py", role="method", is_local=True)
+    index = Index(
+        names={"demo.StoreCache.flush": (method,), "demo.NetCache.flush": (method,)},
+        dropped=_FLUSH,
+    )
+    result = LintResult()
+
+    _check_ambiguous_references(
+        _FLUSH,
+        {
+            "demo.StoreCache.write": "Call `flush()`, see [](`flush`).",
+            "user_guide/caching.qmd": "See [](`flush`).",
+        },
+        result,
+        index=index,
+    )
+
+    # The code span is still ambiguous, and a page has no scope
+    assert [(issue.symbol, issue.check) for issue in result.issues] == [
+        ("demo.StoreCache.write", "ambiguous-autolink"),
+        ("user_guide/caching.qmd", "ambiguous-xref"),
+    ]

@@ -26,6 +26,7 @@ import yaml
 
 from great_docs._build import freeze, passes
 from great_docs._build.log import BuildLog
+from great_docs._build.quarto import executable as quarto_executable
 from great_docs._website.navigation import shared_sidebar
 
 if TYPE_CHECKING:
@@ -686,15 +687,68 @@ def test_share_skips_pages_this_render_left_alone(tmp_path: Path, monkeypatch: p
     assert (site / "reference" / "gd-sidebar-reference.js").is_file()
 
 
+# Quarto 2 (experimental) writes links from the page and other section markup
+_Q2_NAV = """
+<ul class="list-unstyled mt-1">
+  <li class="sidebar-item">
+    <div class="sidebar-item-container">
+      <a href="index.html" class="sidebar-item-text sidebar-link"><span class="menu-text">Index</span></a>
+    </div>
+  </li>
+  <li class="sidebar-item sidebar-item-section">
+    <div class="sidebar-item-container">
+      <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start collapsed" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-0" aria-controls="quarto-sidebar-section-0" aria-expanded="false"><span class="menu-text" id="quarto-sidebar-section-0-label">Deep</span></button>
+    </div>
+    <ul id="quarto-sidebar-section-0" aria-labelledby="quarto-sidebar-section-0-label" class="collapse list-unstyled sidebar-section depth1">
+      <li class="sidebar-item">
+        <div class="sidebar-item-container">
+          <a href="sub/b.html" class="sidebar-item-text sidebar-link"><span class="menu-text">B</span></a>
+          <a href="sub/c.html#top" class="sidebar-item-text sidebar-link"><span class="menu-text">C</span></a>
+          <a href="https://example.com/a.html" class="sidebar-item-text sidebar-link">Elsewhere</a>
+        </div>
+      </li>
+    </ul>
+  </li>
+</ul>
+"""
+
+
+@_needs_node
+def test_browser_script_reads_quarto_2_links_and_sections(tmp_path: Path):
+    nav = _for_page(tmp_path, "reference/sub/b.html", _Q2_NAV)
+
+    assert 'href="../index.html" class="sidebar-item-text sidebar-link">' in nav
+    assert 'href="b.html" class="sidebar-item-text sidebar-link active">' in nav
+    assert 'href="c.html#top" class="sidebar-item-text sidebar-link">' in nav
+    assert 'href="https://example.com/a.html"' in nav
+    assert 'class="collapse list-unstyled sidebar-section depth1 show">' in nav
+    assert "collapsed" not in nav
+    assert 'aria-expanded="false"' not in nav
+
+
+@_needs_node
+def test_browser_script_marks_a_quarto_2_link_in_the_templates_directory(tmp_path: Path):
+    nav = _for_page(tmp_path, "reference/index.html", _Q2_NAV)
+
+    assert 'href="index.html" class="sidebar-item-text sidebar-link active">' in nav
+    assert nav.count(" active") == 1
+    assert 'href="sub/b.html" class="sidebar-item-text sidebar-link">' in nav
+    assert 'sidebar-section depth1">' in nav
+
+
 # ── Rendering with Quarto ────────────────────────────────────────────────────
 
-_needs_quarto = pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto not installed")
+_needs_quarto = pytest.mark.skipif(
+    shutil.which(quarto_executable()) is None, reason="Quarto not installed"
+)
 
 _SIDEBAR_NAV = re.compile(r'<nav id="quarto-sidebar".*?</nav>', re.S)
 
 
 def _render(root: Path, *args: str) -> None:
-    subprocess.run(["quarto", "render", *args], cwd=root, check=True, capture_output=True)
+    subprocess.run(
+        [quarto_executable(), "render", *args], cwd=root, check=True, capture_output=True
+    )
 
 
 _LOADER = re.compile(r'<script src="([^"]+)" data-page="([^"]+)"></script>')

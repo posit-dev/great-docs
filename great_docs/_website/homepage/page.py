@@ -43,9 +43,6 @@ class Placement(Enum):
     MARGIN_COLUMN = "margin-column"
     """
     Quarto's margin column, written before the body, for the README homepage
-
-    The page also gets a style rule that removes most of the top margin of its first heading,
-    which would otherwise sit below the hero with a gap.
     """
 
     AFTER_BODY = "after-body"
@@ -57,18 +54,6 @@ class Placement(Enum):
     sidebar falls back into the page flow, and writing it after the body keeps the content
     above it.
     """
-
-
-_FIRST_HEADING_STYLE = """<style>
-section.level1:first-of-type > h1:first-child,
-section.level2:first-of-type > h2:first-child,
-.column-body-outset-right > section.level1:first-of-type > h1,
-#quarto-document-content > section:first-of-type > h1 {
-  margin-top: 4px !important;
-}
-</style>
-
-"""
 
 
 def write(
@@ -106,7 +91,7 @@ def write(
     hero_block = f"```{{=html}}\n{hero}```\n\n" if hero else ""
     content = front_matter + "\n"
     if placement is Placement.MARGIN_COLUMN:
-        content += _FIRST_HEADING_STYLE + hero_block
+        content += hero_block
         if sidebar:
             content += f"::: {{.column-margin .gd-homepage-sidebar}}\n{sidebar}\n:::\n\n"
         content += body + "\n"
@@ -138,9 +123,9 @@ def write_readme(
     Write the homepage from the project's index page or README
 
     Preserve an index page's title and headings, and let it inherit an explicit site
-    table of contents setting. Lower README headings to fit the homepage layout.
-    Generate a landing page from package metadata when there is no source. Add
-    `gd-homepage` to the page's `body-classes`.
+    table of contents setting. Lower README headings to fit the homepage layout, and
+    fence a README's HTML blocks as raw HTML. Generate a landing page from package
+    metadata when there is no source. Add `gd-homepage` to the page's `body-classes`.
 
     Parameters
     ----------
@@ -243,6 +228,9 @@ def write_readme(
     if sources and not authored_index:
         # README headings sit below the homepage title.
         body = readme.bump_heading_levels(body)
+        # A README is written for GitHub, which reads no Markdown in its HTML blocks
+        if sources[0].name in source.README_NAMES:
+            body = readme.fence_html_blocks(body)
 
     community_pages = community.write_pages(config, layout, page_authors)
     sidebar = margin.render(

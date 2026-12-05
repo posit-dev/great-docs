@@ -149,13 +149,42 @@ class Index:
     add_function_parentheses: bool = True
     """Whether a link to a function or method shows a trailing `()`"""
 
-    def resolves(self, name: str) -> bool:
+    def resolves(self, name: str, scope: str = "") -> bool:
         """
         Report whether an unqualified reference resolves
 
         Match the filter for a reference with no role or source. It checks the
         name as written, then forms expanded from a module alias. A locally
-        ambiguous name does not resolve.
+        ambiguous name does not resolve as written. Inside an object's
+        documentation, a name that does not resolve as written is tried in the
+        object's scope, innermost first, against local objects.
+
+        Parameters
+        ----------
+        name :
+            The target name as written in the reference.
+        scope :
+            The qualified path of the object whose documentation holds the
+            reference, or `""` outside the API reference.
+
+        Returns
+        -------
+        :
+            Whether the reference resolves in this index.
+        """
+        if self._resolves_as_written(name):
+            return True
+        path = scope
+        while path:
+            scoped = f"{path}.{name}"
+            if scoped not in self.dropped and any(e.is_local for e in self.names.get(scoped, ())):
+                return True
+            path = path.rpartition(".")[0]
+        return False
+
+    def _resolves_as_written(self, name: str) -> bool:
+        """
+        Report whether a reference resolves without its scope
 
         Parameters
         ----------
@@ -165,7 +194,7 @@ class Index:
         Returns
         -------
         :
-            Whether the reference resolves in this index.
+            Whether the name, or a form expanded from a module alias, resolves.
         """
         if name in self.dropped:
             return False

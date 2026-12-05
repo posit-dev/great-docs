@@ -1434,7 +1434,8 @@ class TestCommandPage:
             ]
         )
         result = cli_render.command_page(mock_config(lang="en"), cli_info, is_main=True)
-        assert '<span class="doc-parameter-annotation">[json|yaml]</span>' in result
+        # Character references, so that Quarto 2 doesn't read the brackets as a span
+        assert '<span class="doc-parameter-annotation">&#91;json|yaml&#93;</span>' in result
 
     def test_deprecated_option_marked_with_message(self):
         cli_info = self._make_cli_info(
@@ -1471,8 +1472,14 @@ class TestCommandPage:
                     "name_display": "-c, --config <PATH>",
                     "type": "A&B",
                     "default": "<stdin>",
+                },
+                {
+                    "name_display": "--glob",
+                    "type": "TEXT",
+                    "default": "*_test.py",
                     "is_flag": False,
-                }
+                    "is_flag": False,
+                },
             ],
         )
         result = cli_render.command_page(mock_config(lang="en"), cli_info, is_main=True)
@@ -1481,6 +1488,7 @@ class TestCommandPage:
         assert "-c, &#45;&#45;config &lt;PATH&gt;</span>" in result
         assert '<span class="doc-parameter-annotation">A&amp;B</span>' in result
         assert '<span class="doc-parameter-default">&lt;stdin&gt;</span>' in result
+        assert '<span class="doc-parameter-default">&#42;&#95;test.py</span>' in result
 
     def test_index_title_with_quotes_is_valid_yaml(self):
         config = mock_config(lang="en", cli_title='The "gd" tool')

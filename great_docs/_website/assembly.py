@@ -179,7 +179,7 @@ def assemble(
     footer.register(quarto_config, config, metadata)
     appearance.register(quarto_config, config)
     brand.register_release(quarto_config, config, facts)
-    quarto_defaults.register_extensions(quarto_config)
+    quarto_defaults.register_extensions(quarto_config, has_api_reference=has_api_reference)
 
     nav_label.register(quarto_config, config)
     i18n.register(quarto_config, config)

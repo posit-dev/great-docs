@@ -171,6 +171,25 @@ def test_write_page_nests_note_headings_under_the_release(tmp_path: Path, layout
     assert "# Title\n\n### Features\n\n#### Detail\n" in _page(layout)
 
 
+def test_write_page_shows_note_shortcodes_as_written(tmp_path: Path, layout: Layout):
+    """Escape shortcodes in notes, in code too, and leave escaped ones as they are"""
+    config = write_config(tmp_path)
+    body = (
+        "New `{{< keys >}}` and {{< icon name >}} shortcodes.\n\n"
+        '```markdown\n{{< hr color="red" >}}\n```\n\n'
+        "Already escaped: `{{{< var x >}}}` and `{{</* meta y */>}}`."
+    )
+    remote = StubRemote(releases=[_release("v1.0.0", body)])
+
+    _ = changelog.write_page(config, layout, REPO, remote, report=print)
+
+    assert (
+        "New `{{{< keys >}}}` and {{{< icon name >}}} shortcodes.\n\n"
+        '```markdown\n{{{< hr color="red" >}}}\n```\n\n'
+        "Already escaped: `{{{< var x >}}}` and `{{</* meta y */>}}`.\n"
+    ) in _page(layout)
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

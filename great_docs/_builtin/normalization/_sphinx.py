@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 import griffe as gf
 
 from great_docs.hooks import on_object_resolved
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _RST_CODE_BLOCK_RE = re.compile(
     r"^(.*?)::[ ]*\n"
@@ -26,6 +30,51 @@ _RST_GRID_TABLE_BODY_BORDER_RE = re.compile(r"^\+[-+]+\+\s*$")
 _CALLABLE_RST_ROLES = frozenset({"func", "meth"})
 _SPHINX_ROLE_NAMES = "exc|class|func|meth|attr|const|mod|obj|data|type"
 _SPHINX_ROLE_RE = re.compile(rf":(?:py:)?(?P<role>{_SPHINX_ROLE_NAMES}):`(?P<inner>[^`]+)`")
+# A hyperlink target, `.. _name: url`, or an internal one, `.. _name:`
+_RST_TARGET_RE = re.compile(r"^[ \t]*\.\.[ \t]+_(?P<name>[^:`]+|`[^`]+`):[ \t]*(?P<url>\S*)[ \t]*$")
+# Inline literals and code spans, which a reference never starts inside, or a
+# reference: `text <url>`_, `<url>`_, `name`_, or their anonymous `__` forms
+_RST_REFERENCE_RE = re.compile(
+    r"(?P<literal>``[\s\S]*?``)"
+    r"|(?<![`\w])`(?P<text>[^`]+)`__?(?![\w`])"
+    r"|(?P<code>`[^`]+`)"
+)
+_RST_EMBEDDED_URL_RE = re.compile(r"(?P<label>[\s\S]*?)\s*<(?P<url>[^<>\s]+)>")
+_FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~)")
+
+
+@on_object_resolved(priority=10)  # pyright: ignore[reportArgumentType]
+def normalize_rst_inline_markup(obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias:
+    """
+    Convert RST inline markup in NumPy and Google docstrings to Markdown
+
+    NumPy-style docstrings written for Sphinx use RST hyperlinks and targets, the
+    `math` role and cross-reference roles such as `:class:`. Convert them as Sphinx
+    docstrings are, outside code blocks and doctest examples.
+
+    Parameters
+    ----------
+    obj
+        The resolved object.
+
+    Returns
+    -------
+    :
+        The object with RST inline markup converted when its parser is NumPy or Google.
+    """
+    docstring = obj.docstring
+    if docstring is None or docstring.parser not in (gf.Parser.numpy, gf.Parser.google):
+        return obj
+
+    def convert(text: str) -> str:
+        text = _RST_INLINE_MATH_RE.sub(r"$\1$", text)
+        return _convert_sphinx_roles(text)
+
+    text = _outside_code(docstring.value, convert)
+    text = convert_rst_links(text)
+    if text != docstring.value:
+        docstring.value = text
+    return obj
 
 
 @on_object_resolved(priority=10)  # pyright: ignore[reportArgumentType]
@@ -51,10 +100,96 @@ def normalize_sphinx_markup(obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias:
     text = _RST_CODE_BLOCK_RE.sub(_replace_rst_code_block, text)
     text = _RST_INLINE_MATH_RE.sub(r"$\1$", text)
     text = _convert_sphinx_roles(text)
+    text = convert_rst_links(text)
     text = _convert_rst_simple_tables(text)
     text = _convert_rst_grid_tables(text)
     docstring.value = text
     return obj
+
+
+def _outside_code(text: str, convert: Callable[[str], str]) -> str:
+    """
+    Apply a conversion to the text outside fenced code and doctest examples
+
+    A doctest example runs from a `>>>` line to the next blank line.
+    """
+    lines = text.split("\n")
+    chunks: list[tuple[bool, list[str]]] = []
+    fenced = doctest = False
+    for line in lines:
+        if _FENCE_RE.match(line):
+            is_code, fenced = True, not fenced
+        elif fenced:
+            is_code = True
+        else:
+            doctest = line.lstrip().startswith(">>>") or (doctest and bool(line.strip()))
+            is_code = doctest
+        if chunks and chunks[-1][0] == is_code:
+            chunks[-1][1].append(line)
+        else:
+            chunks.append((is_code, [line]))
+    return "\n".join(
+        "\n".join(chunk) if is_code else convert("\n".join(chunk)) for is_code, chunk in chunks
+    )
+
+
+def convert_rst_links(text: str) -> str:
+    """
+    Convert RST hyperlinks and their targets to Markdown links
+
+    Remove target lines, `.. _name: url`, and link each reference, `` `name`_ ``,
+    to its target's URL. Write a reference with no URL as plain text. Leave fenced
+    code and doctest examples unchanged.
+
+    Parameters
+    ----------
+    text
+        Docstring text.
+
+    Returns
+    -------
+    :
+        The text with Markdown links in place of RST references.
+    """
+    if "`_" not in text and ".. _" not in text:
+        return text
+
+    targets: dict[str, str] = {}
+
+    def drop_targets(prose: str) -> str:
+        kept: list[str] = []
+        for line in prose.split("\n"):
+            target = _RST_TARGET_RE.match(line)
+            if target is None:
+                kept.append(line)
+            else:
+                targets[_reference_name(target.group("name"))] = target.group("url")
+        return "\n".join(kept)
+
+    def link(match: re.Match[str]) -> str:
+        text = match.group("text")
+        if text is None:
+            return match.group(0)
+        embedded = _RST_EMBEDDED_URL_RE.fullmatch(text)
+        if embedded is None:
+            label, url = text, targets.get(_reference_name(text), "")
+        else:
+            label, url = embedded.group("label"), embedded.group("url")
+            # `text <name_>`_ refers to another target by name
+            if url.endswith("_") and "://" not in url:
+                url = targets.get(_reference_name(url[:-1]), "")
+        label = " ".join(label.split())
+        if not url:
+            return label
+        return f"[{label}]({url})" if label else f"<{url}>"
+
+    text = _outside_code(text, drop_targets)
+    return _outside_code(text, lambda prose: _RST_REFERENCE_RE.sub(link, prose))
+
+
+def _reference_name(name: str) -> str:
+    """Normalize an RST reference name, which ignores case and runs of whitespace"""
+    return " ".join(name.strip("`").split()).lower()
 
 
 def _dedent_lines(lines: list[str]) -> list[str]:

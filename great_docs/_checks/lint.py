@@ -244,6 +244,7 @@ def run_lint(
             prose,
             result,
             autolinked=_published_origins(prose, documented, config, layout, project_root),
+            index=index,
         )
 
     if "style" in checks:
@@ -436,8 +437,9 @@ def _check_cross_references(
     """
     Check `%seealso` directives for unresolved cross-references
 
-    The build resolves each entry against its index. Use the same index here.
-    A locally ambiguous name reports `ambiguous-xref` even if a source is
+    The build resolves each entry against its index. Use the same index here,
+    in the scope of the documented object, so an entry naming a sibling method
+    resolves. A locally ambiguous name reports `ambiguous-xref` even if a source is
     unread, because only local claims create ambiguity. Report another
     unresolved name as broken only after every configured source is read.
 
@@ -502,6 +504,8 @@ def _check_cross_references(
         :
         """
         for ref_name, _ in _seealso.parse(text):
+            if index.resolves(ref_name, scope=f"{package_name}.{symbol}"):
+                continue
             claimants = index.dropped.get(ref_name)
             if claimants is not None:
                 result.issues.append(
@@ -515,7 +519,7 @@ def _check_cross_references(
                         ),
                     )
                 )
-            elif not unread_sources and not index.resolves(ref_name):
+            elif not unread_sources:
                 result.issues.append(
                     LintIssue(
                         check="broken-xref",
@@ -762,11 +766,13 @@ def _check_ambiguous_references(
     result: LintResult,
     *,
     autolinked: set[str] | None = None,
+    index: Index | None = None,
 ) -> None:
     """
     Check prose for references to a short name that two objects claim
 
-    An explicit reference such as `[](`flush`)` is an error. A code span such as
+    An explicit reference such as `[](`flush`)` is an error, unless it resolves in the
+    scope of the docstring's object, as a sibling method does. A code span such as
     `` `flush()` `` is a warning: the build would link it if one object claimed the
     name, but the span may be plain code, like a dictionary key, rather than a
     reference. A docstring naming its own object is not reported, and neither is a
@@ -784,6 +790,9 @@ def _check_ambiguous_references(
     autolinked :
         The keys of `prose` whose code spans are checked: the docstrings and pages the site
         renders. `None` checks every key.
+    index :
+        The index the build resolves references against, which resolves a docstring's
+        references in the scope of the object it is keyed by. `None` uses no scope.
     """
     if not dropped:
         return
@@ -792,7 +801,7 @@ def _check_ambiguous_references(
         text = _strip_code(text)
         for _, name in _INTERLINK_RE.findall(text):
             targets = dropped.get(name)
-            if targets is None:
+            if targets is None or (index is not None and index.resolves(name, scope=origin)):
                 continue
             result.issues.append(
                 LintIssue(

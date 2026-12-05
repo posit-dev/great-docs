@@ -13,6 +13,7 @@ protocol returns is stable regardless of the installed library version.
 from __future__ import annotations
 
 import asyncio
+import html
 import importlib
 import inspect
 import os
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .._translations import translate
+from .._website.head import raw_inline
 
 if TYPE_CHECKING:
     from pydantic import BaseModel
@@ -29,6 +31,9 @@ if TYPE_CHECKING:
 # How long (seconds) to wait for the server subprocess to answer each request
 # before giving up on protocol introspection.
 _PROTOCOL_TIMEOUT = 30.0
+
+# Characters that Markdown reads as markup, as numeric character references
+_MARKDOWN_REFERENCES = str.maketrans({c: f"&#{ord(c)};" for c in "[]*_$"})
 
 
 def discover_mcp_server(
@@ -887,15 +892,17 @@ def _generate_tool_page(
             default = param_info.get("default")
 
             # Build the parameter header line using HTML spans (pandoc spans
-            # don't work inside raw <code> elements)
+            # don't work inside raw <code> elements), as a raw inline, since
+            # Quarto 2 warns on each HTML tag in Markdown
             header = f'<code><span class="doc-parameter-name">{param_name}</span>'
             header += '<span class="doc-parameter-annotation-sep">:</span> '
-            header += f'<span class="doc-parameter-annotation">{param_type}</span>'
+            header += f'<span class="doc-parameter-annotation">{_html_text(param_type)}</span>'
             if default is not None:
+                default_html = _html_text(_json_value(default))
                 header += ' <span class="doc-parameter-default-sep op">=</span> '
-                header += f'<span class="doc-parameter-default">{_json_value(default)}</span>'
+                header += f'<span class="doc-parameter-default">{default_html}</span>'
             header += "</code>"
-            lines.append(header)
+            lines.append(raw_inline(header))
             lines.append("")
 
             # Description as definition-list body
@@ -1016,10 +1023,12 @@ def _generate_resource_template_page(
         lines.append("::: {.doc-definition-items}")
         for var in variables:
             lines.append(
-                f'<code><span class="doc-parameter-name">{var}</span>'
-                f'<span class="doc-parameter-annotation-sep">:</span> '
-                f'<span class="doc-parameter-annotation">string</span>'
-                f"</code>"
+                raw_inline(
+                    f'<code><span class="doc-parameter-name">{var}</span>'
+                    f'<span class="doc-parameter-annotation-sep">:</span> '
+                    f'<span class="doc-parameter-annotation">string</span>'
+                    f"</code>"
+                )
             )
             lines.append("")
             lines.append(":   Variable substituted into the URI pattern.")
@@ -1077,7 +1086,7 @@ def _generate_prompt_page(
             header += '<span class="doc-parameter-annotation-sep">:</span> '
             header += '<span class="doc-parameter-annotation">string</span>'
             header += "</code>"
-            lines.append(header)
+            lines.append(raw_inline(header))
             lines.append("")
 
             desc_parts = []
@@ -1127,6 +1136,17 @@ def _schema_type_display(param_info: dict) -> str:
         return f"{ptype} (enum)"
     else:
         return ptype
+
+
+def _html_text(text: str) -> str:
+    """
+    Escape text for the content of an HTML element
+
+    Quarto reads the text between tags as Markdown, so `[`, `]`, `*`, `_` and `$` become
+    character references as well as `&`, `<` and `>`: Quarto 2 reads the brackets of
+    `array[string]` as a span.
+    """
+    return html.escape(text, quote=False).translate(_MARKDOWN_REFERENCES)
 
 
 def _json_value(value: Any) -> str:

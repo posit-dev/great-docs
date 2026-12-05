@@ -14,6 +14,10 @@ sidebar and, unless the site is being previewed, removes the template.
 
 During `quarto preview`, a re-render of one page doesn't render the
 template again, so the full sidebar is cached in the project.
+
+Quarto 1 writes sidebar links from the site root (`../reference/a.html`);
+Quarto 2 (experimental) writes them from the page (`a.html`) and marks up
+collapsed sections a little differently. `shared-sidebar.js` reads both.
 """
 
 import html as html_lib
