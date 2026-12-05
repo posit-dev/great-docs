@@ -69,7 +69,7 @@ def build_project_index(
         claims,
         sources.read,
         aliases=aliases,
-        add_function_parentheses=config.interlinks_add_function_parentheses,
+        add_function_parentheses=config.add_function_parentheses_links,
     )
     write_index(index, project_path / "_inv" / "index.lua")
 

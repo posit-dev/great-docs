@@ -54,6 +54,45 @@ def test_reference_sidebar_opt_out_keeps_the_navbar_link(tmp_path: Path) -> None
     assert [link.text for link in contribution.navbar] == ["API Docs"]
 
 
+@pytest.mark.parametrize(
+    ("sidebar", "labels"),
+    [
+        (False, ["Widget", "Widget.resize", "load_data"]),
+        (True, ["Widget", "Widget.resize()", "load_data()"]),
+    ],
+)
+def test_reference_sidebar_adds_parentheses_to_functions_when_configured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sidebar: bool, labels: list[str]
+):
+    package = tmp_path / "sidebar_parentheses"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        dedent('''
+            class Widget:
+                """A widget."""
+
+                def resize(self):
+                    """Resize it."""
+
+            def load_data():
+                """Load data."""
+        '''),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    config = write_config(
+        tmp_path, {"dynamic": False, "add_function_parentheses": {"sidebar": sidebar}}
+    )
+    spec = ReferenceSpec(
+        "sidebar_parentheses",
+        [{"title": "API", "contents": ["Widget", "Widget.resize", "load_data"]}],
+    )
+
+    contents = reference_sections.sidebar(config, spec).contents
+
+    assert [link["text"] for link in contents[1]["contents"]] == labels
+
+
 @pytest.mark.parametrize("dynamic", [False, True])
 def test_case_collision_links_match_pages_from_an_uninstalled_source_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dynamic: bool

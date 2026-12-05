@@ -629,6 +629,19 @@ class TestWebMCP:
             write_config(tmp_path, "webmcp: yes please\n")
 
 
+class TestAddFunctionParentheses:
+    def test_partial_mapping_keeps_the_other_defaults(self, tmp_path: Path):
+        cfg = write_config(tmp_path, "add_function_parentheses:\n  headings: false\n")
+        assert cfg.add_function_parentheses_headings is False
+        assert cfg.add_function_parentheses_summary_rows is True
+        assert cfg.add_function_parentheses_sidebar is False
+        assert cfg.add_function_parentheses_links is True
+
+    def test_boolean_is_rejected(self, tmp_path: Path):
+        with pytest.raises(ConfigError, match="add_function_parentheses: False must be a mapping"):
+            write_config(tmp_path, "add_function_parentheses: false\n")
+
+
 class TestLogo:
     def test_default_none(self, tmp_project: Path):
         cfg = Config(tmp_project)

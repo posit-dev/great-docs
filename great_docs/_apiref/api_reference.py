@@ -200,6 +200,30 @@ class APIReference:
         """Close the extension without loading it, removing the modules it imported"""
         self.extension.close()
 
+    def entry_kind(self, section: SpecSection, entry: SpecObject) -> gf.Kind | None:
+        """
+        Read the kind of the object a section entry documents
+
+        Load the object without running the extension's `setup` or the object and
+        docstring hooks.
+
+        Parameters
+        ----------
+        section
+            The section that contains the entry.
+        entry
+            The entry.
+
+        Returns
+        -------
+        :
+            The kind, or `None` when the object cannot be loaded.
+        """
+        try:
+            return self._resolver.entry_object(section, entry).kind
+        except (ObjectNotFoundError, ImportError, AliasResolutionError, CyclicAliasError):
+            return None
+
     def _entry_label(self, section: SpecSection, entry: SpecObject) -> str | None:
         """
         Read the kind label of an entry whose page path collides with another's

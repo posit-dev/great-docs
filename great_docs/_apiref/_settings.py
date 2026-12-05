@@ -29,6 +29,17 @@ class CallableSignatures:
     """`per_parameter` for one parameter per line, `width` to break only when long"""
 
 
+@dataclass
+class FunctionParentheses:
+    """Where rendered pages show a trailing `()` after a function or method name"""
+
+    headings: bool = True
+    """Whether page titles and member headings show it"""
+
+    summary_rows: bool = True
+    """Whether rows in summary tables and the API index show it"""
+
+
 @dataclass(frozen=True)
 class SourceLinks:
     """
@@ -71,6 +82,8 @@ class Settings:
     """The docstring parser for every object in the reference"""
     callable_signatures: CallableSignatures = field(default_factory=CallableSignatures)
     """How callable signatures are written and wrapped"""
+    add_function_parentheses: FunctionParentheses = field(default_factory=FunctionParentheses)
+    """Where function and method names show a trailing `()`"""
     dynamic: bool | None = None
     """Whether to load objects by importing the package, or `None` for the default"""
     force_static: bool = False
@@ -150,6 +163,10 @@ class Settings:
             callable_signatures=CallableSignatures(
                 style=config.callable_signatures_style,
                 wrap=config.callable_signatures_wrap,
+            ),
+            add_function_parentheses=FunctionParentheses(
+                headings=config.add_function_parentheses_headings,
+                summary_rows=config.add_function_parentheses_summary_rows,
             ),
             dynamic=config.dynamic if dynamic is None else dynamic,
             force_static=dynamic is False,
