@@ -355,8 +355,31 @@ class TestScalarProperties:
         cfg = write_config(tmp_project, "quarto:\n  format:\n    html:\n      lang: fr\n")
         assert cfg.lang == "fr"
 
-    def test_top_level_language_is_ignored(self, tmp_project: Path):
-        cfg = write_config(tmp_project, "language: fr\n")
+    def test_top_level_language_sets_the_language(self, tmp_project: Path):
+        # Version 0.17 generated this spelling, so sites that set it must keep their language.
+        with pytest.warns(FutureWarning, match="`language` is deprecated"):
+            cfg = write_config(tmp_project, "language: fr\n")
+        assert cfg.lang == "fr"
+
+    @pytest.mark.filterwarnings("ignore:.*`site` is deprecated:FutureWarning")
+    @pytest.mark.filterwarnings("ignore:.*`language` is deprecated:FutureWarning")
+    @pytest.mark.parametrize(
+        "settings",
+        [
+            "language: fr\nquarto:\n  format:\n    html:\n      lang: de\n",
+            "language: fr\nsite:\n  lang: de\n",
+            "language: fr\nsite:\n  language: de\n",
+        ],
+        ids=["quarto.format.html.lang", "site.lang", "site.language"],
+    )
+    def test_other_language_spellings_win_over_top_level_language(
+        self, tmp_project: Path, settings: str
+    ):
+        assert write_config(tmp_project, settings).lang == "de"
+
+    def test_top_level_language_mapping_is_not_the_language(self, tmp_project: Path):
+        # A mapping is Quarto's `language` (string overrides), not a language tag.
+        cfg = write_config(tmp_project, "language:\n  toc-title-document: Sommaire\n")
         assert cfg.lang == "en"
 
     def test_attribution_default(self, tmp_project: Path):

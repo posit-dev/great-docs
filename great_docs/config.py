@@ -676,7 +676,10 @@ class Config:
         `quarto.format.html`, moves there with a `FutureWarning`: its `language`
         becomes `lang`, Quarto's key for the language tag; the great-docs keys
         that older configs placed under it (`LEGACY_SITE_KEYS`) move to the top
-        level; the rest merges key by key into `quarto.format.html`. On conflict,
+        level; the rest merges key by key into `quarto.format.html`. A top-level
+        `language` string, the spelling that version 0.17 generated, becomes
+        `quarto.format.html.lang` with a `FutureWarning`. A `language` mapping is
+        left alone, since Quarto reads that key as string overrides. On conflict,
         the current spelling wins.
 
         Parameters
@@ -700,31 +703,52 @@ class Config:
         if "github_style" in config:
             config.setdefault("repo_style", config.pop("github_style"))
         site = config.pop("site", None)
-        if site is None:
-            return config
-        if not isinstance(site, dict):
+        if site is not None and not isinstance(site, dict):
             raise ConfigError(f"{config_path}: site: {site!r} must be a mapping.")
-        site = dict(cast("ConfigDict", site))
-        if not site:
-            return config
+        site = dict(cast("ConfigDict", site or {}))
+        if site:
+            # The level names the code that constructed `Config`.
+            warnings.warn(
+                f"{config_path}: `site` is deprecated; move it under `quarto.format.html`.",
+                FutureWarning,
+                stacklevel=4,
+            )
+            if "language" in site:
+                site.setdefault("lang", site.pop("language"))
+            for key in LEGACY_SITE_KEYS:
+                if key in site:
+                    config.setdefault(key, site.pop(key))
+            Config._lift_into_quarto_html(config, site)
 
-        # The level names the code that constructed `Config`.
-        warnings.warn(
-            f"{config_path}: `site` is deprecated; move it under `quarto.format.html`.",
-            FutureWarning,
-            stacklevel=4,
-        )
-        if "language" in site:
-            site.setdefault("lang", site.pop("language"))
-        for key in LEGACY_SITE_KEYS:
-            if key in site:
-                config.setdefault(key, site.pop(key))
-        # Validation rejects a `quarto` that is not a mapping, so `site` has nowhere to go.
+        language = config.get("language")
+        if isinstance(language, str):
+            warnings.warn(
+                f"{config_path}: `language` is deprecated; move it to `quarto.format.html.lang`.",
+                FutureWarning,
+                stacklevel=4,
+            )
+            del config["language"]
+            # Lifted after `site`, so a `site.lang` beats it, as the current key does.
+            Config._lift_into_quarto_html(config, {"lang": language})
+        return config
+
+    @staticmethod
+    def _lift_into_quarto_html(config: ConfigDict, settings: ConfigDict) -> None:
+        """
+        Merge settings into `quarto.format.html`, keeping the values already there
+
+        Parameters
+        ----------
+        config
+            The user configuration, edited in place.
+        settings
+            The settings to add.
+        """
+        # Validation rejects a `quarto` that is not a mapping, so the settings have nowhere to go.
         quarto = config.get("quarto")
         if quarto is None or isinstance(quarto, dict):
-            lifted: ConfigDict = {"format": {"html": site}}
+            lifted: ConfigDict = {"format": {"html": settings}}
             config["quarto"] = Config._merge(lifted, cast("ConfigDict", quarto or {}))
-        return config
 
     # Options accepting a bool shorthand that collapses their dict subtree.
     # The bool sets `enabled`; other sub-fields fall back to the packaged
