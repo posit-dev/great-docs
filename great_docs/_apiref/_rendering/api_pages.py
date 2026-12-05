@@ -22,6 +22,7 @@ from great_docs.pandoc.blocks import (
 from great_docs.pandoc.inlines import Link
 
 from .._format import markdown_escape
+from ..content import MemberPage
 from ._context import _RenderingPurpose, output_page_path
 from .base import BaseRenderer
 
@@ -75,9 +76,12 @@ class APIPageRenderer(PageRendererMixin, BaseRenderer):
     def object_renderers(self) -> list[ObjectRenderer]:
         """The renderers of the page's objects, which share the page's context"""
         level = self.level if self._has_object_title else self.level + 1
+        contents = self.page.contents
+        if isinstance(self.page, MemberPage) and self.page.qualified_name:
+            contents = [doc.replace(name=self.page.qualified_name) for doc in contents]
         return [
             self.make_renderer(c, level, page_path=self.path, _purpose=_RenderingPurpose.API_PAGE)
-            for c in self.page.contents
+            for c in contents
         ]
 
     def render_metadata(self) -> BlockContent:

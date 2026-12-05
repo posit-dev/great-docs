@@ -207,8 +207,11 @@ placement explicitly. The block also accepts the global policy settings.
 
 ### Reference navigation
 
-A parent page's summary table links to its member pages. The class or module stays in its
-existing reference section. Splitting creates no companion "Methods" sections in the index.
+A parent page's summary table links to its member pages, listing each by its own name, such as
+`transform()`. A member page's title and Usage line put the parent's name first, as in
+`DataProcessor.transform()`, and a nested member names each parent: `Outer.Inner.method()`. The
+class or module stays in its existing reference section. Splitting creates no companion "Methods"
+sections in the index.
 
 ## Callable Signatures
 
