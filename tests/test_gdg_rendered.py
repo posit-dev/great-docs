@@ -7799,8 +7799,8 @@ def test_attribution_off_not_in_footer():
 
 
 @pytest.mark.dedicated
-def test_empty_footer_sections_hidden():
-    """Footer sections without content are hidden by the stylesheet."""
+def test_empty_footer_sections_hidden_when_stacked() -> None:
+    """Hide each empty footer section only at widths where it takes a full row"""
     pkg = "gdtest_attribution_on"
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
@@ -7816,9 +7816,10 @@ def test_empty_footer_sections_hidden():
         assert filler == "", f"nav-footer-{side} is not empty: {match.group(1)!r}"
 
     css = re.sub(r"\s+", "", _deployed_css(pkg))
-    assert ".nav-footer-left:not(:has(>*))" in css
-    assert ".nav-footer-right:not(:has(>*)){display:none" in css, (
-        "compiled CSS lacks the rule hiding empty footer sections"
+    assert "@media(max-width:767.98px){.nav-footer-center:not(:has(>*)){display:none" in css
+    assert (
+        "@media(max-width:575.98px){"
+        ".nav-footer-left:not(:has(>*)),.nav-footer-right:not(:has(>*)){display:none" in css
     )
 
 
