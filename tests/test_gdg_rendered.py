@@ -5022,11 +5022,11 @@ def test_md_big_class_method_pages():
     assert "## Parameters" in class_content
     assert "## Examples" in class_content
 
-    # Method pages should exist and have proper structure
-    method_md = ref / "DataProcessor.transform.md"
-    assert method_md.exists(), "DataProcessor.transform.md missing"
+    # Member pages take the class's public path and are titled by the member's name
+    method_md = ref / f"{pkg}.DataProcessor.transform.md"
+    assert method_md.exists(), f"{method_md.name} missing"
     method_content = method_md.read_text(encoding="utf-8")
-    assert "# DataProcessor.transform()" in method_content
+    assert method_content.startswith("# transform()\n")
     # Q renderer uses title-case "Usage" heading
     assert "USAGE" in method_content or "Usage" in method_content
     assert "``` python\n" in method_content, "Expected `python` as the signature fence language"
@@ -5036,7 +5036,7 @@ def test_md_big_class_method_pages():
     assert "`DataProcessor`" in method_content
 
     # At least 8 method .md files should exist (big class has many methods)
-    method_mds = [f for f in ref.glob("DataProcessor.*.md")]
+    method_mds = list(ref.glob(f"{pkg}.DataProcessor.*.md"))
     assert len(method_mds) >= 8, f"Expected ≥8 method .md files, found {len(method_mds)}"
 
     # No classic renderer HTML artifacts in any method page
