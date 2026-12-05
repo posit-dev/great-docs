@@ -23,6 +23,7 @@ Run with:
 
 from __future__ import annotations
 
+import json
 import os
 import posixpath
 import re
@@ -50,7 +51,7 @@ from synthetic.catalog import ALL_PACKAGES, get_spec  # noqa: E402
 # ── check for beautifulsoup ─────────────────────────────────────────────────
 
 try:
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, Tag
 
     HAS_BS4 = True
 except ImportError:
@@ -115,6 +116,48 @@ def _load_html(html_path: Path) -> "BeautifulSoup":
     return BeautifulSoup(text, "html.parser")
 
 
+def _root_prefix(page: str) -> str:
+    """Return the prefix that links on `page` use to reach the site root"""
+    depth = page.count("/")
+    return "../" * depth if depth else "./"
+
+
+def _full_sidebar(page: Path) -> Tag | None:
+    """
+    Read the sidebar that a rendered page shows in the browser
+
+    A page that shares a reference sidebar holds only a short sidebar and a
+    script that swaps in the full one. The full sidebar comes from that script,
+    with its links pointing from `page` as the script points them. It lacks the
+    current-page marking and open sections that the script also adds.
+
+    Parameters
+    ----------
+    page
+        A rendered page.
+
+    Returns
+    -------
+    :
+        The page's `nav#quarto-sidebar`, or `None` if the page shows no sidebar.
+    """
+    nav = _load_html(page).select_one("nav#quarto-sidebar")
+    loader = nav.select_one("script[data-page]") if nav is not None else None
+    if nav is None or loader is None:
+        return nav
+
+    # The script ends by passing the sidebar to its function as a JSON object,
+    # `})({...});`, and its code holds no earlier `})({`
+    code = (page.parent / str(loader["src"])).read_text(encoding="utf-8")
+    shared, _ = json.JSONDecoder().raw_decode(code, code.index("})({") + 3)
+    source = _root_prefix(shared["template"])
+    target = _root_prefix(str(loader["data-page"]))
+    full = re.sub(r'(\s(?:href|src)=")' + re.escape(source), r"\g<1>" + target, shared["nav"])
+    nav.clear()
+    nav.append(BeautifulSoup(full, "html.parser"))
+    return nav
+
+
 def _nav_title(soup: "BeautifulSoup") -> str | None:
     """
     Read the reference title from the narrow-screen navigation bar
@@ -151,7 +194,7 @@ def _cli_sidebar(pkg_name: str) -> list[tuple[str, str | list[str]]]:
     Read the CLI sidebar that readers see on a package's CLI index page
 
     `_quarto.yml` is no guide: a long reference sidebar keeps only its navbar
-    links there and is copied into each page after rendering.
+    links there, and its pages load it in full from a shared script.
 
     Parameters
     ----------
@@ -165,8 +208,7 @@ def _cli_sidebar(pkg_name: str) -> list[tuple[str, str | list[str]]]:
         `(name, paths)` for a section, with paths relative to the site root.
     """
     page = "reference/cli/index.html"
-    soup = BeautifulSoup((_site_dir(pkg_name) / page).read_text(encoding="utf-8"), "html.parser")
-    sidebar = soup.find(id="quarto-sidebar")
+    sidebar = _full_sidebar(_site_dir(pkg_name) / page)
     assert sidebar is not None, f"{pkg_name}: {page} has no sidebar"
 
     def path(link: Any) -> str:
@@ -1220,11 +1262,13 @@ def test_member_separator_rules_present(pkg_name: str, page_name: str):
         "section:is(.doc-attributes, .doc-classes, .doc-type-aliases, .doc-methods,"
         " .doc-functions):not(.doc-pages)"
     )
-    solid_rules = soup.select(f"{groups} > :is(table, .gd-table-responsive) + section")
+    solid_rules = soup.select(
+        f"{groups} > :is(table, .gd-table-responsive) ~ section:first-of-type"
+    )
     dotted_rules = soup.select(f"{groups} > section + section")
 
     css = re.sub(r"\s+", "", _deployed_css(pkg_name))
-    assert ">:is(table,.gd-table-responsive)+section::before" in css
+    assert ">:is(table,.gd-table-responsive)~section:first-of-type::before" in css
     assert ">section+section::before" in css
 
     assert len(solid_rules) == 1, (
@@ -2003,51 +2047,38 @@ def test_reference_index_has_section_headings(pkg_name: str):
 
 @requires_bs4
 @pytest.mark.parametrize("pkg_name", _PKGS_WITH_REF_PAGES)
-def test_sidebar_has_reference_section(pkg_name: str):
-    """The sidebar contains reference/API navigation items."""
-    ref = _ref_dir(pkg_name)
-    ref_pages = [f for f in ref.glob("*.html") if f.name != "index.html"]
-
-    soup = _load_html(ref_pages[0])
-    sidebar = soup.select_one("nav#quarto-sidebar")
-    if sidebar is None:
+def test_sidebar_links_every_reference_page(pkg_name: str):
+    """The reference sidebar links to every reference page that shows a sidebar"""
+    site = _site_dir(pkg_name)
+    pages = sorted(f for f in _ref_dir(pkg_name).glob("*.html") if f.name != "index.html")
+    shown = [page for page in pages if _load_html(page).select_one("nav#quarto-sidebar")]
+    if not shown:
         pytest.skip("No sidebar found")
+    sidebar = _full_sidebar(shown[0])
+    assert sidebar is not None
 
-    menu_items = sidebar.select("span.menu-text")
-    menu_texts = [m.get_text().strip() for m in menu_items]
-    assert len(menu_texts) > 0, "Sidebar has no menu items"
+    first = shown[0].relative_to(site).as_posix()
+    linked = {
+        posixpath.normpath(posixpath.join(posixpath.dirname(first), str(link["href"])))
+        for link in sidebar.select("a[href]")
+    }
+    missing = [page.name for page in shown if page.relative_to(site).as_posix() not in linked]
+    assert not missing, f"{pkg_name}: pages missing from the sidebar: {missing}"
 
 
 @requires_bs4
 @pytest.mark.parametrize("pkg_name", _PKGS_WITH_SECTION_TITLES)
 def test_sidebar_lists_section_titles(pkg_name: str):
-    """Sidebar section headers match expected section titles."""
-    expected = _EXPECTED_CACHE[pkg_name]
-    section_titles = expected["section_titles"]
-
-    ref = _ref_dir(pkg_name)
-    ref_pages = [f for f in ref.glob("*.html") if f.name != "index.html"]
-    if not ref_pages:
-        pytest.skip("No reference pages")
-
-    soup = _load_html(ref_pages[0])
-    sidebar = soup.select_one("nav#quarto-sidebar")
+    """The reference sidebar has a section for each expected section title"""
+    pages = sorted(f for f in _ref_dir(pkg_name).glob("*.html") if f.name != "index.html")
+    sidebar = next((s for s in map(_full_sidebar, pages) if s is not None), None)
     if sidebar is None:
         pytest.skip("No sidebar found")
 
-    all_menu_items = sidebar.select("span.menu-text")
-    all_menu_texts = [s.get_text().strip() for s in all_menu_items]
-
-    section_headers = sidebar.select("li.sidebar-item-section span.menu-text")
-    sidebar_sections = [s.get_text().strip() for s in section_headers]
-
-    for title in section_titles:
-        in_sections = any(title in s for s in sidebar_sections)
-        in_all_menu = any(title in s for s in all_menu_texts)
-        if in_sections or in_all_menu:
-            return  # At least one section title found — pass
-
-    assert len(all_menu_texts) > 0, f"{pkg_name}: sidebar has no menu items at all"
+    headers = sidebar.select("li.sidebar-item-section > .sidebar-item-container span.menu-text")
+    sections = [header.get_text(strip=True) for header in headers]
+    for title in _EXPECTED_CACHE[pkg_name]["section_titles"]:
+        assert title in sections, f"{pkg_name}: no sidebar section {title!r} in {sections}"
 
 
 _PKGS_WITH_REF_SIDEBAR = [
@@ -2076,7 +2107,7 @@ def test_reference_sidebar_styles_come_from_the_stylesheet(pkg_name: str):
         )
         assert "gd-ref-sidebar" not in body_classes, f"{page.name}: gd-ref-sidebar on <body>"
 
-        sidebar = soup.select_one("nav#quarto-sidebar")
+        sidebar = _full_sidebar(page)
         if sidebar is None:
             continue
         styled = sidebar.select(".sidebar-item-container[style], a.sidebar-item-text[style]")
@@ -2497,31 +2528,18 @@ def test_cli_nested_subcommand_pages():
 
 @pytest.mark.dedicated
 @requires_bs4
-def test_cli_sidebar_has_cli_section():
-    """Rendered reference pages should have a CLI Reference sidebar section."""
+def test_cli_sidebar_links_every_cli_page():
+    """The CLI sidebar links to every CLI reference page"""
     pkg = "gdtest_cli_click"
     if not _has_rendered_site(pkg):
         pytest.skip("gdtest_cli_click not rendered")
 
-    # CLI sidebar section appears on reference pages, not the home page
-    cli_index = _ref_dir(pkg) / "cli" / "index.html"
-    if not cli_index.exists():
-        pytest.skip("No CLI index.html")
-
-    soup = _load_html(cli_index)
-    # Look for sidebar links pointing to CLI reference pages
-    sidebar_links = soup.select("a.sidebar-link, a.sidebar-item-text")
-    link_hrefs = [a.get("href", "") for a in sidebar_links]
-    link_texts = [a.get_text(strip=True) for a in sidebar_links]
-
-    has_cli_link = any("cli" in href for href in link_hrefs) or any(
-        "cli" in text.lower() for text in link_texts
-    )
-    assert has_cli_link, (
-        f"Sidebar does not contain CLI reference link.\n"
-        f"  Link texts: {link_texts}\n"
-        f"  Link hrefs: {link_hrefs}"
-    )
+    site = _site_dir(pkg)
+    pages = {page.relative_to(site).as_posix() for page in (site / "reference/cli").rglob("*.html")}
+    linked: set[str] = set()
+    for _, target in _cli_sidebar(pkg):
+        linked.update([target] if isinstance(target, str) else target)
+    assert linked == pages
 
 
 @pytest.mark.dedicated
@@ -4919,12 +4937,11 @@ def test_copy_page_script_present_on_blended_homepage():
 @pytest.mark.dedicated
 @requires_bs4
 def test_copy_page_widget_does_not_overlap_long_titles():
-    """On pages with long object names, the widget should not cause layout issues.
+    """
+    Show long object names in page titles beside the copy-page widget
 
-    The widget uses float:right with white-space:nowrap, so the title text
-    should still be visible and the title element should exist alongside
-    the widget script. This test verifies that even the longest-named pages
-    have both a title and the widget script present.
+    The widget floats right and does not wrap, so a page titled with a long object
+    name must still carry both its title and the widget script.
     """
     pkg = "gdtest_long_names"
     if not _has_rendered_site(pkg):
@@ -4932,25 +4949,26 @@ def test_copy_page_widget_does_not_overlap_long_titles():
 
     ref = _ref_dir(pkg)
 
-    # Find the pages with the longest names (>60 chars in the filename stem)
-    long_pages = [f for f in ref.glob("*.html") if len(f.stem) > 60]
-    assert len(long_pages) > 0, "Expected pages with very long names"
+    # Select pages by title length, not file name length. A member page's file
+    # name carries its package and class, but its title shows only the member.
+    long_titles = {}
+    for page in sorted(ref.glob("*.html")):
+        title_el = _load_html(page).select_one("h1.title")
+        if title_el is not None and len(title_el.get_text(strip=True)) > 30:
+            long_titles[page] = title_el
 
-    for page in long_pages:
-        soup = _load_html(page)
+    # The plain-text class names are the longest object names in the fixture.
+    longest_names = {
+        "documentstorewithvectorsearchcapabilities",
+        "EMBEDDINGPROVIDERWITHBATCHPROCESSINGSUPPORT",
+        "Chunkerstrategywithoverlapdetection",
+    }
+    missing = longest_names - {page.stem for page in long_titles}
+    assert not missing, f"Expected long titles on the class pages {sorted(missing)}"
+
+    for page, title_el in long_titles.items():
         content = page.read_text(encoding="utf-8")
-
-        # Widget script should be present
         assert "copy-page.js" in content, f"{page.name}: copy-page.js script missing"
-
-        # Title should exist and contain the object name
-        title_el = soup.select_one("h1.title")
-        assert title_el is not None, f"{page.name}: no title element found"
-
-        title_text = title_el.get_text(strip=True)
-        assert len(title_text) > 30, (
-            f"{page.name}: title text too short ({title_text!r}), expected long name"
-        )
 
         # The title's object name is styled as code by `span.doc-object-name`
         # in great-docs.scss, not by an inline style attribute.
@@ -5010,11 +5028,11 @@ def test_md_big_class_method_pages():
     assert "## Parameters" in class_content
     assert "## Examples" in class_content
 
-    # Method pages should exist and have proper structure
-    method_md = ref / "DataProcessor.transform.md"
-    assert method_md.exists(), "DataProcessor.transform.md missing"
+    # Member pages take the class's public path and are titled by the class and member
+    method_md = ref / f"{pkg}.DataProcessor.transform.md"
+    assert method_md.exists(), f"{method_md.name} missing"
     method_content = method_md.read_text(encoding="utf-8")
-    assert "# DataProcessor.transform()" in method_content
+    assert method_content.startswith("# DataProcessor.transform()\n")
     # Q renderer uses title-case "Usage" heading
     assert "USAGE" in method_content or "Usage" in method_content
     assert "``` python\n" in method_content, "Expected `python` as the signature fence language"
@@ -5024,7 +5042,7 @@ def test_md_big_class_method_pages():
     assert "`DataProcessor`" in method_content
 
     # At least 8 method .md files should exist (big class has many methods)
-    method_mds = [f for f in ref.glob("DataProcessor.*.md")]
+    method_mds = list(ref.glob(f"{pkg}.DataProcessor.*.md"))
     assert len(method_mds) >= 8, f"Expected ≥8 method .md files, found {len(method_mds)}"
 
     # No classic renderer HTML artifacts in any method page
@@ -7403,7 +7421,7 @@ def test_DED_index_wins_ref_pages():
 # The source index.qmd carries its own YAML frontmatter and a Quarto code cell
 # with `#| code-fold` options. The generated homepage must strip the source
 # frontmatter (so it is not embedded mid-document and rendered as raw text) and
-# must bump real headings without mangling `#|` cell-option lines into `##|`.
+# must keep the authored headings and `#|` cell-option lines as written.
 # ───────────────────────────────────────────────────────────────────────────────
 _INDEX_FM_PKG = "gdtest_index_frontmatter"
 
@@ -7447,15 +7465,14 @@ def test_DED_index_frontmatter_stripped():
 @requires_bs4
 @pytest.mark.dedicated
 def test_DED_index_frontmatter_cell_options_preserved():
-    """gdtest_index_frontmatter: `#|` cell options survive the heading bump."""
+    """gdtest_index_frontmatter: `#|` cell options and authored headings survive."""
     pkg = _INDEX_FM_PKG
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
 
-    # Bug 2 root cause: the heading bump must not touch lines inside fenced code
-    # blocks. A `#` comment inside the cell is what the old `^#\s+` regex
-    # mangled (it turned `# Greet ...` into `## Greet ...`); the hashpipe cell
-    # options must likewise stay intact.
+    # Bug 2 root cause: a heading bump once rewrote `#` lines inside fenced code
+    # blocks, turning the comment `# Greet ...` into `## Greet ...`. The hashpipe
+    # cell options and the comment must reach Quarto unchanged.
     qmd = _generated_index_qmd(pkg).read_text(encoding="utf-8")
     assert "#| code-fold: true" in qmd, "cell option `#| code-fold: true` was lost"
     assert "# Greet the reader from inside a fenced code cell" in qmd, "code-cell comment was lost"
@@ -7463,8 +7480,10 @@ def test_DED_index_frontmatter_cell_options_preserved():
         "heading bump mangled a `#` comment inside a fenced code block"
     )
 
-    # Real headings outside the code fence should still be bumped one level.
-    assert "## Getting Started" in qmd, "expected `# Getting Started` to be bumped to `##`"
+    # An authored index page keeps its heading levels; only README headings move
+    # down a level to sit under the homepage title.
+    assert "\n# Getting Started\n" in qmd, "`# Getting Started` lost its authored level"
+    assert "\n## Highlights\n" in qmd, "`## Highlights` lost its authored level"
 
     # End-to-end: code-fold renders a <details> disclosure with our summary.
     soup = _load_html(_site_dir(pkg) / "index.html")
@@ -10536,8 +10555,12 @@ def test_DED_inline_always_no_methods_section_in_sidebar():
     if not index_html.exists():
         pytest.skip("Reference index not found")
 
-    content = index_html.read_text(encoding="utf-8")
-    assert "LargeAPI Methods" not in content, "Should NOT have LargeAPI Methods section"
+    sidebar = _full_sidebar(index_html)
+    assert sidebar is not None, "Reference index has no sidebar"
+    entries = [item.get_text(strip=True) for item in sidebar.select("span.menu-text")]
+    assert "LargeAPI" in entries, entries
+    assert "LargeAPI Methods" not in entries, "Should NOT have LargeAPI Methods section"
+    assert "LargeAPI Methods" not in index_html.read_text(encoding="utf-8")
 
 
 @pytest.mark.dedicated
@@ -10578,11 +10601,15 @@ def test_DED_separate_members_keep_parent_entries_in_sidebar():
     pkg = _INLINE_NEVER_PKG
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
-    content = (_ref_dir(pkg) / "index.html").read_text(encoding="utf-8")
-    assert "TinyWidget" in content
-    assert "MediumService" in content
-    assert "TinyWidget Methods" not in content
-    assert "MediumService Methods" not in content
+    index = _ref_dir(pkg) / "index.html"
+    sidebar = _full_sidebar(index)
+    assert sidebar is not None, "Reference index has no sidebar"
+    entries = [item.get_text(strip=True) for item in sidebar.select("span.menu-text")]
+    content = index.read_text(encoding="utf-8")
+    for parent in ("TinyWidget", "MediumService"):
+        assert parent in entries, entries
+        assert f"{parent} Methods" not in entries, entries
+        assert f"{parent} Methods" not in content
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

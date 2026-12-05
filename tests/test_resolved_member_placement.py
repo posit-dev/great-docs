@@ -524,3 +524,100 @@ def test_an_explicit_member_page_owns_the_member_link_and_inventory(
         assert uris[0] is not None and uris[0].startswith("reference/Widget.run.html")
     finally:
         ref.close()
+
+
+def test_member_pages_show_the_parent_names_in_title_and_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """
+    Title each member page and its Usage line after its parents, as an authored entry
+    """
+    from yaml12 import parse_yaml
+
+    from great_docs._apiref.spec import SpecOptions
+
+    package = tmp_path / "titled_members"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        dedent('''
+            """The package"""
+
+            from . import utils
+
+
+            class Widget:
+                """A widget"""
+
+                def run(self, speed):
+                    """Run the widget"""
+
+
+            class Outer:
+                """The outer class"""
+
+                class Inner:
+                    """The inner class"""
+
+                    def method(self, x):
+                        """A nested method"""
+        '''),
+        encoding="utf-8",
+    )
+    (package / "utils.py").write_text(
+        dedent('''
+            """Utilities"""
+
+
+            def slugify(text):
+                """Make a slug"""
+        '''),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    separate = {"members_on_same_page": False}
+    ref = reference_from_options(
+        {
+            "package": "titled_members",
+            "dynamic": False,
+            "sections": [
+                {
+                    "title": "API",
+                    "contents": [
+                        {"name": "Widget", **separate},
+                        {"name": "utils", **separate},
+                        {
+                            "name": "Outer",
+                            **separate,
+                            "member_options": SpecOptions(**separate),
+                        },
+                    ],
+                }
+            ],
+        }
+    )
+    ref.build()
+    output = tmp_path / "reference"
+
+    def page(name: str) -> tuple[str, str]:
+        text = (output / f"titled_members.{name}.qmd").read_text(encoding="utf-8")
+        _, front_matter, body = text.split("---\n", 2)
+        return parse_yaml(front_matter)["title"], body
+
+    for name, title, usage in [
+        ("Widget.run", "Widget.run()", "Widget.run(speed)"),
+        ("utils.slugify", "utils.slugify()", "utils.slugify(text)"),
+        ("Outer.Inner", "Outer.Inner", "Outer.Inner()"),
+        ("Outer.Inner.method", "Outer.Inner.method()", "Outer.Inner.method(x)"),
+    ]:
+        page_title, body = page(name)
+        assert page_title.startswith(f"[{title}]{{.doc-object-name ")
+        assert f"```pythonsignature\n{usage}\n```" in body
+
+    # The parent's summary row keeps the member's own name
+    widget = (output / "Widget.qmd").read_text(encoding="utf-8")
+    assert "[run()](titled_members.Widget.run.qmd)" in widget
+    utils = (output / "utils.qmd").read_text(encoding="utf-8")
+    assert "[slugify()](titled_members.utils.slugify.qmd)" in utils
+    _, inner = page("Outer.Inner")
+    assert "[method()](titled_members.Outer.Inner.method.qmd)" in inner

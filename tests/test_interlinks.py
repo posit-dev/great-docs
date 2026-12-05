@@ -751,6 +751,14 @@ def test_the_index_carries_the_parentheses_choice(tmp_path):
     assert "add_function_parentheses = false," in out.read_text()
 
 
+def test_the_links_switch_sets_the_project_index_choice(tmp_path):
+    (tmp_path / "great-docs.yml").write_text("add_function_parentheses:\n  links: false\n")
+
+    index, _ = build_project_index(tmp_path, Config(tmp_path), "demo", AliasClaims())
+
+    assert index.add_function_parentheses is False
+
+
 def test_the_index_carries_the_role_synonyms(tmp_path):
     """The filter reads the role vocabulary rather than holding its own."""
     path = tmp_path / "index.lua"

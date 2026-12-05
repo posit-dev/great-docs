@@ -18,8 +18,14 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "project_type": "python",
     "parser": "numpy",
     # Added after the snapshot: the projects this one links out to.
-    "interlinks": {"aliases": [], "sources": {}, "add_function_parentheses": True},
+    "interlinks": {"aliases": [], "sources": {}},
     "callable_signatures": {"style": "highlighted", "wrap": "per_parameter"},
+    "add_function_parentheses": {
+        "headings": True,
+        "summary_rows": True,
+        "sidebar": False,
+        "links": True,
+    },
     "dynamic": True,
     "jupyter": "python3",
     "exclude": [],

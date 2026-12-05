@@ -69,9 +69,6 @@ parser: numpy
 interlinks:
   aliases: [] # Names your prose uses for this package; none by default
   sources: {} # Projects to link to; none by default
-  # A link to a function or method shows a trailing "()", as `decode()` rather
-  # than `decode`. Links to classes never show one.
-  add_function_parentheses: true
 
 # Callable Signatures
 # -------------------
@@ -85,6 +82,16 @@ interlinks:
 callable_signatures:
   style: highlighted
   wrap: per_parameter
+
+# Function Parentheses
+# --------------------
+# Where a function or method name shows a trailing "()", as `load_data()` rather
+# than `load_data`. Each place has its own switch.
+add_function_parentheses:
+  headings: true # Page titles and the headings of members on their parent's page
+  summary_rows: true # Rows in a parent's summary table and the API index
+  sidebar: false # Sidebar entries
+  links: true # Links whose targets you write, including %seealso
 
 # Dynamic Introspection
 # ---------------------

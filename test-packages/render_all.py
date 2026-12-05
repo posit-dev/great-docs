@@ -1150,7 +1150,7 @@ _COVERAGE_LEVEL_INFO: dict[str, tuple[str, str]] = {
         "test_reference_index_has_section_headings",
         "Reference index has section headings",
     ),
-    "sbar": ("test_sidebar_has_reference_section", "Sidebar has a Reference section"),
+    "sbar": ("test_sidebar_links_every_reference_page", "Sidebar links every reference page"),
     "sbsec": ("test_sidebar_lists_section_titles", "Sidebar lists section titles"),
     "land": ("test_landing_page_has_title", "Landing page has a package title"),
     "hdg": ("test_no_broken_heading_attributes", "No broken heading attributes"),

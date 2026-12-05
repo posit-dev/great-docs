@@ -342,7 +342,7 @@ def check_config_keys(user_config: dict[str, Any], result: LintResult) -> None:
                 check="config-key",
                 severity="warning",
                 symbol="language",
-                message="The top-level `language` key is ignored. Set the site language with `quarto.format.html.lang`.",
+                message="`language` is deprecated; move it to `quarto.format.html.lang`.",
             )
         )
 

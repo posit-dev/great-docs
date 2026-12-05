@@ -1303,9 +1303,9 @@ def test_L4_gdtest_extension_hooks(tmp_path: Path) -> None:
     brief = (site / "llms.txt").read_text(encoding="utf-8")
     index = (reference / "index.html").read_text(encoding="utf-8")
     inventory = decode((site / "objects.inv").read_bytes())
-    sidebar = page.select_one("#quarto-sidebar")
-    assert sidebar is not None
-    assert sidebar.select_one('a[href$="read_csv.html"]') is not None
+    # Reference pages load their full sidebar from one shared script.
+    sidebar = (reference / "gd-sidebar-reference.js").read_text(encoding="utf-8")
+    assert "read_csv.html" in sidebar
     assert page.select_one(".doc-parameters") is not None
     assert page.select_one(".doc-returns") is not None
     assert "## Parameters" in full
@@ -1313,7 +1313,7 @@ def test_L4_gdtest_extension_hooks(tmp_path: Path) -> None:
     for text in (page.get_text(" ", strip=True), full):
         assert "Use UTF-8 for new CSV files." in text
         assert "The legacy reader treats every file as Latin-1." not in text
-    assert "Legacy readers" not in sidebar.get_text()
+    assert "Legacy readers" not in sidebar
     assert "read_csv.html" in index
     assert "read_csv" in brief
     inventory_names = {entry.name.rsplit(".", 1)[-1] for entry in inventory.entries}
@@ -1321,7 +1321,7 @@ def test_L4_gdtest_extension_hooks(tmp_path: Path) -> None:
     for name in ("read_legacy_csv", "read_compat_csv"):
         assert not (reference / f"{name}.html").exists()
         assert name not in index
-        assert name not in str(sidebar)
+        assert name not in sidebar
         assert name not in brief
         assert name not in full
         assert name not in inventory_names

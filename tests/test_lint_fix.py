@@ -171,6 +171,31 @@ quarto:
         "show_author: false\nsite:\n  show_author: true\n  show_security: false\n",
         "show_author: false\nshow_security: false\n",
     ),
+    "language without quarto": (
+        "title: T\n# Language for UI text\nlanguage: fr  # French\nshow_dates: true\n",
+        "title: T\n# Language for UI text\nquarto:\n  format:\n    html:\n"
+        "      lang: fr  # French\nshow_dates: true\n",
+    ),
+    "language into quarto.format.html": (
+        "language: fr\nquarto:\n  format:\n    html:\n      toc: false\n",
+        "quarto:\n  format:\n    html:\n      toc: false\n      lang: fr\n",
+    ),
+    "language under quarto without format": (
+        "language: fr\nquarto:\n  website:\n    title: T\n",
+        "quarto:\n  website:\n    title: T\n  format:\n    html:\n      lang: fr\n",
+    ),
+    "language under quarto.format.html.lang": (
+        "language: fr\nquarto:\n  format:\n    html:\n      lang: de\n",
+        "quarto:\n  format:\n    html:\n      lang: de\n",
+    ),
+    "language beside site": (
+        "language: fr\nsite:\n  theme: flatly\n",
+        "quarto:\n  format:\n    html:\n      theme: flatly\n      lang: fr\n",
+    ),
+    "language under site.lang": (
+        "language: fr\nsite:\n  lang: de\n",
+        "quarto:\n  format:\n    html:\n      lang: de\n",
+    ),
 }
 
 
@@ -180,7 +205,7 @@ def test_fix_rewrites_deprecated_spellings(tmp_path: Path, before: str, after: s
 
     assert rewritten == after
     assert {issue.symbol for issue in fixed} == _reported(before) - _reported(after)
-    assert _reported(after) <= {"language"}
+    assert _reported(after) == set()
     # The rewrite loads to the same configuration, without the deprecation warnings.
     expected, _ = _load(tmp_path, before)
     actual, messages = _load(tmp_path, after)
@@ -190,7 +215,7 @@ def test_fix_rewrites_deprecated_spellings(tmp_path: Path, before: str, after: s
 
 
 UNSAFE = {
-    "top-level language": "language: fr\n",
+    "language beside a site that cannot move": "language: fr\nsite:\n  theme: flatly\nquarto:\n",
     "inline_methods with an unreadable value": "inline_methods: many\n",
     "inline_methods negative": "inline_methods: -1\n",
     "site with a null quarto": "site:\n  theme: flatly\nquarto:\n",
@@ -205,9 +230,9 @@ def test_fix_leaves_findings_without_a_safe_rewrite(text: str):
 
 
 def test_fix_keeps_safe_rewrites_beside_an_unsafe_one():
-    rewritten, fixed = fix_config_text("github_style: icon\nlanguage: fr\n")
+    rewritten, fixed = fix_config_text("github_style: icon\ninline_methods: many\n")
 
-    assert rewritten == "repo_style: icon\nlanguage: fr\n"
+    assert rewritten == "repo_style: icon\ninline_methods: many\n"
     assert [issue.symbol for issue in fixed] == ["github_style"]
 
 
@@ -217,9 +242,10 @@ def test_fix_keeps_windows_line_breaks_and_a_missing_final_one():
     assert rewritten == "title: T\r\nquarto:\r\n  format:\r\n    html:\r\n      theme: flatly"
 
 
+@pytest.mark.filterwarnings("ignore:Global `inline_methods` is deprecated:UserWarning")
 def test_lint_fix_rewrites_the_configuration_and_reports_what_remains(tmp_path: Path):
     config = tmp_path / "great-docs.yml"
-    config.write_text("github_style: icon\nlanguage: fr\n", encoding="utf-8")
+    config.write_text("github_style: icon\ninline_methods: many\n", encoding="utf-8")
     command = ["lint", "--project-path", str(tmp_path), "--check", "config", "--fix"]
 
     first = CliRunner().invoke(cli, command)
@@ -227,15 +253,15 @@ def test_lint_fix_rewrites_the_configuration_and_reports_what_remains(tmp_path: 
     assert first.exit_code == 0, first.output
     assert "Fixed 1 issue(s)" in first.output
     assert "Renamed `github_style` to `repo_style`." in first.output
-    assert "The top-level `language` key is ignored." in first.output
-    assert config.read_text(encoding="utf-8") == "repo_style: icon\nlanguage: fr\n"
+    assert "Replace `inline_methods`" in first.output
+    assert config.read_text(encoding="utf-8") == "repo_style: icon\ninline_methods: many\n"
 
     second = CliRunner().invoke(cli, [*command, "--json"])
 
     report = json.loads(second.output)
     assert report["fixed"] == []
-    assert [issue["symbol"] for issue in report["issues"]] == ["language"]
-    assert config.read_text(encoding="utf-8") == "repo_style: icon\nlanguage: fr\n"
+    assert [issue["symbol"] for issue in report["issues"]] == ["inline_methods"]
+    assert config.read_text(encoding="utf-8") == "repo_style: icon\ninline_methods: many\n"
 
 
 def test_lint_fix_leaves_the_configuration_alone_when_config_is_not_checked(tmp_path: Path):

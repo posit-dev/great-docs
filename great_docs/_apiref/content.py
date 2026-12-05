@@ -211,6 +211,13 @@ class MemberPage(Page):
     """A page produced automatically for a single class or module member"""
 
     contents: list[Any] = field(default_factory=list[Any])
+    qualified_name: str = ""
+    """
+    The member's name after its parents' displayed names, such as `Outer.Inner.method`
+
+    The page's title and signature show it, as they would for an authored entry of that
+    name. Empty shows the member's own name.
+    """
     link_only: bool = False
     """Whether an authored page at this path already documents the member"""
     target_anchor: str = ""

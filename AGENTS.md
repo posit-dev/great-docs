@@ -17,7 +17,6 @@ from the repository root using the Makefile.
 - `make lint`: Run ruff formatter and linter with auto-fix.
 - `make format`: Format code with ruff (formatting only, no lint fixes).
 - `make check`: Lint + core tests combined.
-- `make type-check`: Run mypy across multiple Python versions.
 - `make type-check-strict`: Run strict pyright over the paths listed in `tool.pyright.include`.
 - `make quarto-project-diff`: Compare Quarto projects from `init`, `build`, `build --watch`
   and `freeze` with those from the commit where `HEAD` branched from `main`, across 40 cases
@@ -40,11 +39,10 @@ Ruff handles formatting and linting. No manual style enforcement needed beyond w
 Internal modules use a leading underscore (e.g., `_renderer`, `_apiref`, `_builtin`).
 Public modules do not. Follow this convention when creating new modules.
 
-Match the type annotation level of surrounding code. Both mypy (strict) and pyright (strict) are
-configured, but not all code is fully annotated yet. The codebase is moving to strict pyright
-one module at a time: `tool.pyright.include` in `pyproject.toml` lists the modules that already
-pass, so keep them passing `make type-check-strict` and add each module to the list once it is
-clean.
+Match the type annotation level of surrounding code. Pyright is the type checker, and not all
+code is fully annotated yet. The codebase is moving to strict pyright one module at a time:
+`tool.pyright.include` in `pyproject.toml` lists the modules that already pass, so keep them
+passing `make type-check-strict` and add each module to the list once it is clean.
 
 ## Docstrings
 

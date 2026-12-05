@@ -200,7 +200,8 @@ class ObjectRenderer(BaseRenderer):
         The Markdown-escaped name shown in the heading
 
         Below the top heading level, the `relative` format shows only the name. Function
-        and method names end in parentheses.
+        and method names end in parentheses unless the settings turn them off for
+        headings.
         """
         format = self.display_name_format
         if format == "relative" and self.level > 1:
@@ -208,7 +209,7 @@ class ObjectRenderer(BaseRenderer):
         name = format_name(self.doc, format)
 
         # Parentheses distinguish callable labels from plain value names.
-        if self.kind == "function":
+        if self.kind == "function" and self.settings.add_function_parentheses.headings:
             name += "()"
 
         return markdown_escape(name)
@@ -965,11 +966,12 @@ class ObjectRenderer(BaseRenderer):
         """
         The authored name shown in this object's summary row
 
-        Function and method names end in parentheses. Override this property to change
-        the summary label without changing headings, link targets or inventory entries.
+        Function and method names end in parentheses unless the settings turn them off
+        for summary rows. Override this property to change the summary label without
+        changing headings, link targets or inventory entries.
         """
         name = self.doc.name
-        if self.kind == "function":
+        if self.kind == "function" and self.settings.add_function_parentheses.summary_rows:
             name += "()"
         return name
 

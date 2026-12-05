@@ -676,7 +676,10 @@ class Config:
         `quarto.format.html`, moves there with a `FutureWarning`: its `language`
         becomes `lang`, Quarto's key for the language tag; the great-docs keys
         that older configs placed under it (`LEGACY_SITE_KEYS`) move to the top
-        level; the rest merges key by key into `quarto.format.html`. On conflict,
+        level; the rest merges key by key into `quarto.format.html`. A top-level
+        `language` string, the spelling that version 0.17 generated, becomes
+        `quarto.format.html.lang` with a `FutureWarning`. A `language` mapping is
+        left alone, since Quarto reads that key as string overrides. On conflict,
         the current spelling wins.
 
         Parameters
@@ -700,31 +703,52 @@ class Config:
         if "github_style" in config:
             config.setdefault("repo_style", config.pop("github_style"))
         site = config.pop("site", None)
-        if site is None:
-            return config
-        if not isinstance(site, dict):
+        if site is not None and not isinstance(site, dict):
             raise ConfigError(f"{config_path}: site: {site!r} must be a mapping.")
-        site = dict(cast("ConfigDict", site))
-        if not site:
-            return config
+        site = dict(cast("ConfigDict", site or {}))
+        if site:
+            # The level names the code that constructed `Config`.
+            warnings.warn(
+                f"{config_path}: `site` is deprecated; move it under `quarto.format.html`.",
+                FutureWarning,
+                stacklevel=4,
+            )
+            if "language" in site:
+                site.setdefault("lang", site.pop("language"))
+            for key in LEGACY_SITE_KEYS:
+                if key in site:
+                    config.setdefault(key, site.pop(key))
+            Config._lift_into_quarto_html(config, site)
 
-        # The level names the code that constructed `Config`.
-        warnings.warn(
-            f"{config_path}: `site` is deprecated; move it under `quarto.format.html`.",
-            FutureWarning,
-            stacklevel=4,
-        )
-        if "language" in site:
-            site.setdefault("lang", site.pop("language"))
-        for key in LEGACY_SITE_KEYS:
-            if key in site:
-                config.setdefault(key, site.pop(key))
-        # Validation rejects a `quarto` that is not a mapping, so `site` has nowhere to go.
+        language = config.get("language")
+        if isinstance(language, str):
+            warnings.warn(
+                f"{config_path}: `language` is deprecated; move it to `quarto.format.html.lang`.",
+                FutureWarning,
+                stacklevel=4,
+            )
+            del config["language"]
+            # Lifted after `site`, so a `site.lang` beats it, as the current key does.
+            Config._lift_into_quarto_html(config, {"lang": language})
+        return config
+
+    @staticmethod
+    def _lift_into_quarto_html(config: ConfigDict, settings: ConfigDict) -> None:
+        """
+        Merge settings into `quarto.format.html`, keeping the values already there
+
+        Parameters
+        ----------
+        config
+            The user configuration, edited in place.
+        settings
+            The settings to add.
+        """
+        # Validation rejects a `quarto` that is not a mapping, so the settings have nowhere to go.
         quarto = config.get("quarto")
         if quarto is None or isinstance(quarto, dict):
-            lifted: ConfigDict = {"format": {"html": site}}
+            lifted: ConfigDict = {"format": {"html": settings}}
             config["quarto"] = Config._merge(lifted, cast("ConfigDict", quarto or {}))
-        return config
 
     # Options accepting a bool shorthand that collapses their dict subtree.
     # The bool sets `enabled`; other sub-fields fall back to the packaged
@@ -777,6 +801,15 @@ class Config:
             raise ConfigError(
                 f"{self.config_path}: changelog: {raw!r} must be a mapping, true or false. "
                 "Use `changelog: {enabled: true}`, `changelog: true` or `changelog: false`."
+            )
+
+        # Each place a function name appears has its own switch, so a single
+        # boolean could not say which one it means.
+        raw = config.get("add_function_parentheses")
+        if not isinstance(raw, dict):
+            raise ConfigError(
+                f"{self.config_path}: add_function_parentheses: {raw!r} must be a mapping. "
+                "Use, for example, `add_function_parentheses: {headings: false}`."
             )
 
         # A boolean `package_info_page` sets `enabled`, as for `changelog`. A
@@ -1499,6 +1532,26 @@ class Config:
         return self["callable_signatures.wrap"]
 
     @property
+    def add_function_parentheses_headings(self) -> bool:
+        """Whether page titles and member headings show `()` after a function's name"""
+        return bool(self["add_function_parentheses.headings"])
+
+    @property
+    def add_function_parentheses_summary_rows(self) -> bool:
+        """Whether summary table and API index rows show `()` after a function's name"""
+        return bool(self["add_function_parentheses.summary_rows"])
+
+    @property
+    def add_function_parentheses_sidebar(self) -> bool:
+        """Whether sidebar entries show `()` after a function's name"""
+        return bool(self["add_function_parentheses.sidebar"])
+
+    @property
+    def add_function_parentheses_links(self) -> bool:
+        """Whether links to functions and methods show a trailing `()`"""
+        return bool(self["add_function_parentheses.links"])
+
+    @property
     def dynamic(self) -> bool:
         """Get the dynamic introspection mode for API reference generation."""
         return self["dynamic"]
@@ -1856,11 +1909,6 @@ class Config:
     def interlinks_sources(self) -> ConfigDict:
         """Get the external documentation projects to link to."""
         return cast("ConfigDict", self["interlinks.sources"])
-
-    @property
-    def interlinks_add_function_parentheses(self) -> bool:
-        """Whether function and method links display a trailing `()`."""
-        return bool(self["interlinks.add_function_parentheses"])
 
     @property
     def logo(self) -> ConfigDict | None:

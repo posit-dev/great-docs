@@ -248,6 +248,7 @@ def reference_from_options(
     """
     spec = ReferenceSpec(block["package"], block.get("sections") or [])
     signatures = block.get("callable_signatures", {})
+    parentheses = block.get("add_function_parentheses", {})
     config = mock_config(
         lang="en",
         reference_index_title=block.get("title", "Function reference"),
@@ -260,6 +261,8 @@ def reference_from_options(
         max_members_on_same_page=block.get("max_members_on_same_page", 5),
         callable_signatures_style=signatures.get("style", "highlighted"),
         callable_signatures_wrap=signatures.get("wrap", "per_parameter"),
+        add_function_parentheses_headings=parentheses.get("headings", True),
+        add_function_parentheses_summary_rows=parentheses.get("summary_rows", True),
     )
     args = {"extension_source": extension_source, "output_root": output_root}
     fields = ("source_dir", "sidebar", "rewrite_all_pages", "typing_module_paths")

@@ -1094,11 +1094,10 @@ class TestCheckConfigKeys:
         )
         assert issue.message == "Rename `github_style` to `repo_style`."
 
-    def test_top_level_language_is_reported_as_ignored(self):
+    def test_top_level_language_is_reported_as_deprecated(self):
         [issue] = self._issues({"language": "fr"})
         assert (issue.check, issue.severity, issue.symbol) == ("config-key", "warning", "language")
-        assert "ignored" in issue.message
-        assert "quarto.format.html.lang" in issue.message
+        assert issue.message == "`language` is deprecated; move it to `quarto.format.html.lang`."
 
     def test_top_level_language_mapping_is_not_reported(self):
         # A mapping is Quarto's `language` (string overrides), not a language tag.

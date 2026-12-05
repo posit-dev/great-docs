@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import subprocess
 from pathlib import Path
 from textwrap import dedent
@@ -135,3 +136,23 @@ def test_qualified_heading_publishes_the_fragment_once() -> None:
     qmd = str(FunctionRenderer(doc, 2, page_path="function.qmd"))
     (heading,) = [line for line in qmd.splitlines() if f"{{#{doc.anchor}}}" in line]
     assert heading.startswith("## ")
+
+
+def test_summary_rule_reaches_the_first_member(fragment_site: Path):
+    """
+    Draw the solid rule between a members summary table and the first member
+
+    The first member's published fragment comes between the table and the member's
+    section, so the rule cannot rely on the two being adjacent.
+    """
+    css = "".join(
+        sheet.read_text(encoding="utf-8")
+        for sheet in (fragment_site / "site_libs/bootstrap").glob("*.css")
+    )
+    assert ">:is(table,.gd-table-responsive)~section:first-of-type::before" in re.sub(
+        r"\s+", "", css
+    )
+    group = _html(fragment_site / "reference/Counter.html").select_one("section.doc-methods")
+    assert group is not None
+    ruled = group.select(":scope > :is(table, .gd-table-responsive) ~ section:first-of-type")
+    assert ruled == [group.find("section")]
