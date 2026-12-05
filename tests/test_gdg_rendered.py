@@ -7415,7 +7415,7 @@ def test_DED_index_wins_ref_pages():
 # The source index.qmd carries its own YAML frontmatter and a Quarto code cell
 # with `#| code-fold` options. The generated homepage must strip the source
 # frontmatter (so it is not embedded mid-document and rendered as raw text) and
-# must bump real headings without mangling `#|` cell-option lines into `##|`.
+# must keep the authored headings and `#|` cell-option lines as written.
 # ───────────────────────────────────────────────────────────────────────────────
 _INDEX_FM_PKG = "gdtest_index_frontmatter"
 
@@ -7459,15 +7459,14 @@ def test_DED_index_frontmatter_stripped():
 @requires_bs4
 @pytest.mark.dedicated
 def test_DED_index_frontmatter_cell_options_preserved():
-    """gdtest_index_frontmatter: `#|` cell options survive the heading bump."""
+    """gdtest_index_frontmatter: `#|` cell options and authored headings survive."""
     pkg = _INDEX_FM_PKG
     if not _has_rendered_site(pkg):
         pytest.skip(f"{pkg} not rendered")
 
-    # Bug 2 root cause: the heading bump must not touch lines inside fenced code
-    # blocks. A `#` comment inside the cell is what the old `^#\s+` regex
-    # mangled (it turned `# Greet ...` into `## Greet ...`); the hashpipe cell
-    # options must likewise stay intact.
+    # Bug 2 root cause: a heading bump once rewrote `#` lines inside fenced code
+    # blocks, turning the comment `# Greet ...` into `## Greet ...`. The hashpipe
+    # cell options and the comment must reach Quarto unchanged.
     qmd = _generated_index_qmd(pkg).read_text(encoding="utf-8")
     assert "#| code-fold: true" in qmd, "cell option `#| code-fold: true` was lost"
     assert "# Greet the reader from inside a fenced code cell" in qmd, "code-cell comment was lost"
@@ -7475,8 +7474,10 @@ def test_DED_index_frontmatter_cell_options_preserved():
         "heading bump mangled a `#` comment inside a fenced code block"
     )
 
-    # Real headings outside the code fence should still be bumped one level.
-    assert "## Getting Started" in qmd, "expected `# Getting Started` to be bumped to `##`"
+    # An authored index page keeps its heading levels; only README headings move
+    # down a level to sit under the homepage title.
+    assert "\n# Getting Started\n" in qmd, "`# Getting Started` lost its authored level"
+    assert "\n## Highlights\n" in qmd, "`## Highlights` lost its authored level"
 
     # End-to-end: code-fold renders a <details> disclosure with our summary.
     soup = _load_html(_site_dir(pkg) / "index.html")

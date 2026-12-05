@@ -10,7 +10,7 @@ Focus: Regression coverage for issue #237. The project root ``index.qmd`` has
          1. Strip the source file's leading frontmatter so it is NOT embedded
             mid-document (otherwise the `---` block renders as a horizontal
             rule with the raw YAML text visible).
-         2. Bump real Markdown headings one level, but leave fenced code blocks
+         2. Keep the authored heading levels and leave fenced code blocks
             untouched so `#| code-fold: true` is preserved (and not mangled
             into `##| code-fold: true`, which Quarto ignores).
 """
