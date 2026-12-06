@@ -14,8 +14,10 @@ from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from .._build import quarto
 from .._contribution import Contribution, NavbarLink, Sidebar, SidebarItem
 from .._translations import translate
+from .._website.head import raw_inline
 from .._website.navigation import navbar
 from .model import CliArgument, CliCommand, CliOption
 
@@ -39,6 +41,13 @@ def index_path(config: Config) -> str:
         The index page relative to the Quarto project, such as `reference/cli/index.qmd`.
     """
     return f"{config.reference_output}/cli/index.qmd"
+
+
+# A code span: a run of backticks, its content, and a closing run of the same length
+_CODE_SPAN_RE = re.compile(r"(`+).+?(?<!`)\1(?!`)", flags=re.DOTALL)
+
+# Characters that Markdown reads as markup, as numeric character references
+_MARKDOWN_REFERENCES = str.maketrans({c: f"&#{ord(c)};" for c in "[]*_$"})
 
 
 def write_pages(
@@ -272,7 +281,7 @@ def index_page(config: Config, cli: CliCommand, entry_safe: str) -> str:
         label = "doc-label-cli-group" if cmd.get("is_group") else "doc-label-cli"
         # Show the full invocation (e.g. `great-docs init`), as on the command page titles
         name = cmd.get("full_path") or cmd["name"]
-        short = (cmd.get("short_help") or "").strip()
+        short = escape_markup((cmd.get("short_help") or "").strip())
         lines.append(f"[{name}]({href}){{.doc-function .doc-label .{label}}}")
         lines.append(f":   {short}" if short else ":   &nbsp;")
         lines.append("")
@@ -300,7 +309,7 @@ def index_page(config: Config, cli: CliCommand, entry_safe: str) -> str:
             lines.append(":::")
             lines.append("")
 
-    root_short = (cli.get("short_help") or "").strip()
+    root_short = escape_markup((cli.get("short_help") or "").strip())
     lines.append(
         f"[{entry_name}]({entry_safe}.qmd){{.doc-function .doc-label .doc-label-cli-group}}"
     )
@@ -488,14 +497,14 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         for arg in arguments:
             display = _html_text(arg.get("name_display", arg.get("name", "")).upper())
             type_str = _type_text(arg)
+            term = f'<code><span class="doc-parameter-name">{display}</span>'
             if type_str:
-                lines.append(
-                    f'<code><span class="doc-parameter-name">{display}</span>'
+                term += (
                     f'<span class="doc-parameter-annotation-sep">:</span>'
-                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span></code>'
+                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
                 )
-            else:
-                lines.append(f'<code><span class="doc-parameter-name">{display}</span></code>')
+            # A raw inline, since Quarto 2 warns on each HTML tag in Markdown
+            lines.append(raw_inline(f"{term}</code>"))
             arg_help = "Required." if arg.get("required", True) else "Optional."
             if arg_text := arg.get("help", "").strip():
                 arg_help += " " + backtick_prose(arg_text, option_names)
@@ -531,17 +540,17 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
                     f' <span class="doc-parameter-default">{_html_text(str(default_val))}</span>'
                 )
 
-            lines.append(f"<code>{''.join(code_parts)}</code>")
+            lines.append(raw_inline(f"<code>{''.join(code_parts)}</code>"))
 
             help_str = opt.get("help", "")
-            if opt.get("required"):
-                help_str = f"**Required.** {help_str}" if help_str else "**Required.**"
             envvar = opt.get("envvar")
             if envvar:
                 if isinstance(envvar, (list, tuple)):
                     envvar = ", ".join(envvar)
                 help_str += f" Environment variable: `{envvar}`."
             help_str = backtick_prose(help_str.strip(), option_names)
+            if opt.get("required"):
+                help_str = f"**Required.** {help_str}" if help_str else "**Required.**"
             help_str = _mark_deprecated(help_str, opt.get("deprecated"), config, option_names)
 
             lines.append(f":   {help_str}" if help_str else ":   &nbsp;")
@@ -558,7 +567,7 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         for subcmd in commands:
             subcmd_name = subcmd["name"]
             safe_name = subcmd_name.replace("-", "_")
-            short_help = subcmd.get("short_help", "") or ""
+            short_help = escape_markup(subcmd.get("short_help", "") or "")
             # The root's subcommand pages sit beside its own page; a group's sit in a directory
             # named after the group.
             if is_main:
@@ -566,7 +575,8 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
             else:
                 parent_safe = cmd["name"].replace("-", "_")
                 href = f"{parent_safe}/{safe_name}.qmd"
-            lines.append(f"<code>[{subcmd_name}]{{.doc-parameter-name}}</code>")
+            name_html = f'<span class="doc-parameter-name">{_html_text(subcmd_name)}</span>'
+            lines.append(raw_inline(f"<code>{name_html}</code>"))
             link_text = f"[{short_help}]({href})" if short_help else f"[{subcmd_name}]({href})"
             lines.append(f":   {link_text}")
             lines.append("")
@@ -599,9 +609,12 @@ def _html_text(text: str) -> str:
     -------
     :
         The text with `&`, `<` and `>` as character references, so that a value such as
-        `<PATH>` shows instead of parsing as a tag.
+        `<PATH>` shows instead of parsing as a tag. Quarto reads the text between tags as
+        Markdown, so `[`, `]`, `*`, `_` and `$` are character references too: Quarto 2
+        reads the brackets of `[json|yaml]` as a span, and an unclosed emphasis or math as
+        an error.
     """
-    return html.escape(text, quote=False)
+    return html.escape(text, quote=False).translate(_MARKDOWN_REFERENCES)
 
 
 def _type_text(param: CliOption | CliArgument) -> str | None:
@@ -694,7 +707,8 @@ def backtick_prose(text: str, option_names: set[str]) -> str:
     :
         The text with each option name and each single-quoted token of two or more characters,
         such as `'great-docs/'`, wrapped in backticks. Tokens already in backticks, and
-        apostrophes in words such as "package's", are left alone.
+        apostrophes in words such as "package's", are left alone. For Quarto 2, the text
+        outside code is also escaped with `escape_markup()`.
     """
     if not text:
         return text
@@ -713,7 +727,38 @@ def backtick_prose(text: str, option_names: set[str]) -> str:
             text,
         )
 
-    return text
+    return escape_markup(text)
+
+
+def escape_markup(text: str) -> str:
+    """
+    Escape the `_`, `*`, `$`, `[` and `]` of help text outside code, for Quarto 2 (experimental)
+
+    Click help is plain text, but the pages write it as Markdown. Quarto 2 reports an
+    unclosed emphasis, as in `docs/_site)`, or unclosed math, as in `$SHELL`, as an error,
+    and reads brackets, as in `[default: 2]`, as a span, while Pandoc reads them as text.
+
+    Parameters
+    ----------
+    text
+        A passage of help text, which may hold code spans.
+
+    Returns
+    -------
+    :
+        The text with a backslash before each of these characters outside code spans for
+        Quarto 2, or the unchanged text for Quarto 1.
+    """
+    if not text or not quarto.is_q2():
+        return text
+    parts: list[str] = []
+    start = 0
+    for span in _CODE_SPAN_RE.finditer(text):
+        parts.append(re.sub(r"([_*$\[\]])", r"\\\1", text[start : span.start()]))
+        parts.append(span.group())
+        start = span.end()
+    parts.append(re.sub(r"([_*$\[\]])", r"\\\1", text[start:]))
+    return "".join(parts)
 
 
 def order_sidebar_items(

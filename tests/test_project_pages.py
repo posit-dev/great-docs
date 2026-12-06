@@ -133,6 +133,19 @@ def test_package_info_lists_runtime_dependencies(layout: Layout):
     assert "- **Total unique dependencies:** 2" in content
 
 
+def test_package_info_tables_are_raw_html_blocks(layout: Layout):
+    """Check that a constraint such as `!=1.5.*` is not read as Markdown emphasis"""
+    metadata = _metadata([_dep("deltalake", "!=1.5.*,>=1.0.0")])
+
+    path = package_info.write_page(_config(), layout, metadata, StubRemote(), report=print)
+
+    assert path is not None
+    content = path.read_text(encoding="utf-8")
+    assert '```{=html}\n<table class="caption-top table gd-dep-table"' in content
+    assert "</table>\n```" in content
+    assert "<code>!=1.5.*,&gt;=1.0.0</code>" in content
+
+
 def test_package_info_lists_optional_groups(layout: Layout):
     """Check optional groups, empty-group messages and unique dependency counts"""
     metadata = _metadata(

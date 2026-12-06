@@ -16,6 +16,7 @@ from .._project.manifest import Manifest
 from .._subprocess import TEXT_MODE_KWARGS
 from .._translations import translate
 from . import quarto_yml
+from .head import raw_inline
 
 if TYPE_CHECKING:
     from ..config import Config
@@ -28,6 +29,10 @@ _POSIT_BADGE = (
 # The directory that holds the `great_docs` package: the repository root of a
 # development checkout, or `site-packages` for an installed copy.
 _SOURCE_DIR = Path(__file__).resolve().parents[2]
+
+# The footer is read as Markdown, where Quarto 2 warns on each HTML tag it
+# finds, so its markup is written as raw HTML
+_BR = raw_inline("<br>")
 
 
 def register(quarto_config: dict[str, Any], config: Config, metadata: Manifest) -> None:
@@ -92,11 +97,12 @@ def with_attribution(center: str | list[Any] | None, config: Config) -> str | li
         return center
     credit = (
         f"{translate('site_created_with', config.lang)} "
-        f"<strong>Great&nbsp;Docs</strong>{_commit_label()}."
+        f"{raw_inline('<strong>Great&nbsp;Docs</strong>')}{_commit_label()}."
     )
     if isinstance(center, list):
         return [*center, {"text": credit}]
-    return f"{center}<br>{credit}" if center else credit
+    # A space keeps the break's backticks off a code span that ends `center`
+    return f"{center} {_BR}{credit}" if center else credit
 
 
 def _credits(config: Config, metadata: Manifest, funder: str | None) -> str:
@@ -244,10 +250,10 @@ def _strong(text: str, url: str | None) -> str:
     Returns
     -------
     :
-        The bold HTML text, linked when a URL is given.
+        The bold text as raw HTML, linked when a URL is given.
     """
     strong = f"<strong>{text}</strong>"
-    return f'<a href="{url}">{strong}</a>' if url else strong
+    return raw_inline(f'<a href="{url}">{strong}</a>' if url else strong)
 
 
 def _commit_label() -> str:
@@ -285,6 +291,5 @@ def _commit_label() -> str:
     if head.returncode != 0:
         return ""
     short_hash = head.stdout.strip()
-    return (
-        f' (<a href="https://github.com/posit-dev/great-docs/commit/{short_hash}">{short_hash}</a>)'
-    )
+    link = f'<a href="https://github.com/posit-dev/great-docs/commit/{short_hash}">{short_hash}</a>'
+    return f" ({raw_inline(link)})"

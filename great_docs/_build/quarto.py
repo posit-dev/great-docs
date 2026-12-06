@@ -4,6 +4,10 @@ The Quarto command-line tool as great-docs runs it
 Every command that runs Quarto first calls `ensure_installed`. A render runs in the Quarto
 project's directory with the environment from `environment`, and reports the pages Quarto
 starts, its warnings and how long each page took.
+
+Setting `GREAT_DOCS_QUARTO` to `q2`, or to the path of a `q2` binary, renders and previews
+with Quarto 2 instead (experimental). Quarto 2 reports no per-page progress, so a render
+reports its pages when it ends.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -29,6 +34,7 @@ if TYPE_CHECKING:
     from ..config import Config
 
 __all__ = [
+    "EXECUTABLE_ENV",
     "MIN_VERSION",
     "Progress",
     "QuartoNotFoundError",
@@ -37,8 +43,10 @@ __all__ = [
     "RenderResult",
     "ensure_installed",
     "environment",
+    "executable",
     "inspect_project",
     "installed_version",
+    "is_q2",
     "is_transient_error",
     "page_timings",
     "parse_progress",
@@ -46,10 +54,20 @@ __all__ = [
     "render_error_detail",
 ]
 
+EXECUTABLE_ENV = "GREAT_DOCS_QUARTO"
+"""The environment variable that names the Quarto command, `quarto` when unset"""
+
 # The bundled extensions set the stage at which their filters run, which
 # Quarto's extension schema accepts from this release
 MIN_VERSION = (1, 9, 18)
 NO_FREEZE_ARGS = ("-M", "freeze:false")
+
+# Quarto 2 has its own version numbers. No release is known to render a great-docs
+# site completely; 0.48.0 is the first to keep a page's named `sidebar`, write the card
+# tags, the navbar's `.menu-text` spans and the content's top padding, fire
+# `quarto-hrChanged`, caption an unlabelled cell's plot and copy the files a dependency's
+# stylesheet refers to.
+Q2_MIN_VERSION = (0, 48, 0)
 
 # Quarto can fail while copying output in large projects when one process renames
 # a file as another removes it. A retry can succeed after the filesystem race ends.
@@ -69,6 +87,18 @@ _WARNING = re.compile(r"^WARN(?:ING)?\b")
 _WARNING_HEADING = re.compile(r"WARN(?:ING)?(?:\s+\(.*\))?\s*:?")
 _OTHER_MESSAGE = re.compile(r"^(?:(?:error|fatal|info|debug|trace)\s*[:(]|Running script )", re.I)
 
+# Quarto 2 prints `q2 (quarto 2) 0.45.0`; with `-v` it logs each output once rendering
+# ends, and closes with `Rendered 3 of 4 files to ...`
+_Q2_VERSION = re.compile(r"\(quarto 2\)\s*(\d+(?:\.\d+)*)", re.IGNORECASE)
+_Q2_OUTPUT = re.compile(r"\bINFO\b.*\bOutput: (.+)$")
+_Q2_RENDERED = re.compile(r"^Rendered (\d+) of (\d+) files")
+# Warnings read `Warning [Q-11-7]: ...`, or `Warning: ...` without a code
+_Q2_WARNING = re.compile(r"^Warning:?\s*(?:\[(Q-[\d-]+)\])?:?\s*(.*)$")
+# `signal.SIGKILL` is missing on Windows
+_SIGKILL = 9
+# A Lua filter's `quarto.log.warning` reads `(W) interlinks: no match for x`
+_Q2_LUA_WARNING = re.compile(r"^\(W\)\s*(.*)$")
+
 
 class QuartoNotFoundError(BuildError):
     """A missing Quarto CLI"""
@@ -78,18 +108,44 @@ class QuartoVersionError(BuildError):
     """An installed Quarto CLI older than great-docs supports"""
 
 
+def executable() -> str:
+    """
+    Return the Quarto command that renders and previews sites
+
+    Returns
+    -------
+    :
+        The value of `GREAT_DOCS_QUARTO`, or `quarto` when it is unset or empty.
+    """
+    return os.environ.get(EXECUTABLE_ENV, "").strip() or "quarto"
+
+
+def is_q2() -> bool:
+    """
+    Whether great-docs renders with Quarto 2
+
+    Returns
+    -------
+    :
+        Whether the Quarto command is a `q2` binary, by its file name.
+    """
+    name = os.path.basename(executable()).lower()
+    return name == "q2" or name.startswith(("q2.", "q2-"))
+
+
 def installed_version() -> tuple[int, ...] | None:
     """
-    Read the version of the Quarto CLI on the `PATH`
+    Read the version of the Quarto CLI that great-docs runs
 
     Returns
     -------
     :
         The version components, or `None` if Quarto fails to report a recognisable version.
+        Quarto 2 reports its own version numbers, which start at 0.
     """
     try:
         proc = subprocess.run(
-            ["quarto", "--version"],
+            [executable(), "--version"],
             capture_output=True,
             timeout=30,
             check=True,
@@ -97,7 +153,7 @@ def installed_version() -> tuple[int, ...] | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    match = re.match(r"\s*(\d+(?:\.\d+)*)", proc.stdout)
+    match = _Q2_VERSION.search(proc.stdout) or re.match(r"\s*(\d+(?:\.\d+)*)", proc.stdout)
     return tuple(int(part) for part in match.group(1).split(".")) if match else None
 
 
@@ -112,9 +168,15 @@ def ensure_installed() -> None:
     QuartoNotFoundError
         If Quarto is not on the `PATH`.
     QuartoVersionError
-        If Quarto is older than `MIN_VERSION`.
+        If Quarto is older than `MIN_VERSION`, or Quarto 2 older than `Q2_MIN_VERSION`.
     """
-    if shutil.which("quarto") is None:
+    if shutil.which(executable()) is None:
+        if is_q2():
+            raise QuartoNotFoundError(
+                f"Quarto 2 was not found: {EXECUTABLE_ENV} is {executable()!r}, which is not "
+                "an executable on the PATH. Set it to the path of a q2 binary, or unset it "
+                "to render with Quarto 1."
+            )
         raise QuartoNotFoundError(
             "Quarto was not found on your system. Quarto is a system-level "
             "dependency of great-docs and is not bundled with the Python package.\n\n"
@@ -123,11 +185,12 @@ def ensure_installed() -> None:
             "Or fetch the binary programmatically by using your OS package (brew, yum, winget)."
         )
     version = installed_version()
-    if version is not None and version < MIN_VERSION:
+    minimum, product = (Q2_MIN_VERSION, "Quarto 2") if is_q2() else (MIN_VERSION, "Quarto")
+    if version is not None and version < minimum:
         found = ".".join(map(str, version))
-        required = ".".join(map(str, MIN_VERSION))
+        required = ".".join(map(str, minimum))
         raise QuartoVersionError(
-            f"great-docs requires Quarto {required} or later, but found Quarto {found}. "
+            f"great-docs requires {product} {required} or later, but found {product} {found}. "
             "Upgrade Quarto from https://quarto.org/docs/get-started/"
         )
 
@@ -173,6 +236,12 @@ def environment(config: Config) -> dict[str, str]:
     env["PYTHONPATH"] = os.pathsep.join([*package_dirs, existing] if existing else package_dirs)
 
     _ = env.setdefault("PYTHONUTF8", "1")
+
+    # Quarto 2 ignores `QUARTO_PYTHON` and runs whichever `jupyter` and `python3` the
+    # `PATH` finds first, so put the chosen Python's scripts directory first
+    if is_q2():
+        scripts = os.path.dirname(env["QUARTO_PYTHON"])
+        env["PATH"] = os.pathsep.join([scripts, env.get("PATH", "")])
     return env
 
 
@@ -373,7 +442,7 @@ def inspect_project(
         If Quarto reports an unsuccessful inspection.
     """
     result = subprocess.run(
-        ["quarto", "inspect"],
+        [executable(), "inspect"],
         cwd=project,
         env=env,
         capture_output=True,
@@ -462,6 +531,39 @@ def render_error_detail(
     return stderr
 
 
+def failure_message(returncode: int) -> str:
+    """
+    Describe a failed render from Quarto's exit status
+
+    A process stopped by a signal has a negative status, or `128 + 9` when a shell started it
+    and the signal was `SIGKILL`. Quarto then writes no error of its own, so name the signal.
+    A system that runs out of memory stops its largest process with `SIGKILL`.
+
+    Parameters
+    ----------
+    returncode
+        Quarto's exit status.
+
+    Returns
+    -------
+    :
+        The failure line for the build log.
+    """
+    number = -returncode if returncode < 0 else 0
+    if returncode == 128 + _SIGKILL:
+        number = _SIGKILL
+    if not number:
+        return "Quarto render failed"
+    try:
+        name = signal.Signals(number).name
+    except ValueError:
+        name = f"signal {number}"
+    message = f"Quarto render failed: Quarto was stopped by {name}"
+    if number == _SIGKILL:
+        message += " (the system may have run out of memory)"
+    return message
+
+
 @dataclass(frozen=True)
 class RenderResult:
     """The outcome of one `quarto render`"""
@@ -498,7 +600,13 @@ def render(
 
     Report page starts and multiline warnings through callbacks, and discard other output.
     Keep standard error in the result. Page callbacks can run on either output thread.
-    Warning callbacks run after the process output has been read.
+    Warning callbacks run after the process output has been read. Quarto's standard input
+    is empty.
+
+    Quarto 2 names its pages only once it has rendered them all, so `on_page` then runs for
+    every page at the end and the result has no page timings. Its warnings reach
+    `on_warning` once per warning code, with a count, and a Lua filter's warnings once
+    per filter.
 
     Parameters
     ----------
@@ -526,14 +634,23 @@ def render(
     OSError
         If Quarto cannot be started.
     """
-    command = ["quarto", "render"]
+    q2 = is_q2()
+    command = [executable(), "render"]
+    if q2:
+        from .._website import quarto2
+
+        quarto2.prepare_pages(project)
+        command += ["-v", "--color", "never"]
     if no_execute:
         command.append("--no-execute")
     if no_freeze:
         command.extend(NO_FREEZE_ARGS)
+    # Quarto 2 runs Lua filters in its own process, so a shortcode's helper inherits its
+    # standard input, and the colour swatch helper reads one that isn't a terminal
     process = subprocess.Popen(
         command,
         cwd=project,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         env=env,
@@ -542,6 +659,35 @@ def render(
     )
     stamps: list[tuple[str, float]] = []
     stderr: list[str] = []
+    reported_output = False
+    q2_outputs: list[str] = []
+    q2_warnings: dict[str, list[str]] = {}
+
+    def report_q2_warnings() -> None:
+        if on_warning is not None:
+            for warnings in q2_warnings.values():
+                more = f" (and {len(warnings) - 1} more like it)" if len(warnings) > 1 else ""
+                on_warning(f"WARN {warnings[0]}{more}")
+        q2_warnings.clear()
+
+    def handle_q2(line: str) -> None:
+        nonlocal reported_output
+        plain = _ANSI.sub("", line).strip()
+        output = _Q2_OUTPUT.search(plain)
+        if output is not None:
+            reported_output = True
+            q2_outputs.append(os.path.relpath(output.group(1).strip(), project))
+        elif warning := _Q2_WARNING.match(plain):
+            code, message = warning.group(1) or "", warning.group(2).strip()
+            q2_warnings.setdefault(code, []).append(f"[{code}] {message}" if code else message)
+        elif lua_warning := _Q2_LUA_WARNING.match(plain):
+            # Group a filter's warnings by the filter name that starts them
+            message = lua_warning.group(1).strip()
+            q2_warnings.setdefault(f"lua:{message.split(':', 1)[0]}", []).append(message)
+        elif _Q2_RENDERED.match(plain):
+            for current, page in enumerate(q2_outputs, 1):
+                if on_page is not None:
+                    on_page(Progress(current, len(q2_outputs), page))
 
     def record_page(progress: Progress) -> None:
         stamps.append((progress.page, time.monotonic()))
@@ -550,23 +696,32 @@ def render(
 
     output = RenderOutput(record_page, on_warning)
 
+    def handle(line: str, stream: str) -> None:
+        if q2:
+            handle_q2(line)
+        else:
+            output.feed(line, stream=stream)
+
     def read_stderr() -> None:
         assert process.stderr is not None
         for line in process.stderr:
             stderr.append(line)
-            output.feed(line, stream="stderr")
+            handle(line, "stderr")
 
     reader = threading.Thread(target=read_stderr, daemon=True)
     reader.start()
     assert process.stdout is not None
     for line in process.stdout:
-        output.feed(line, stream="stdout")
+        handle(line, "stdout")
     _ = process.wait()
     reader.join(timeout=5)
-    output.finish()
+    if q2:
+        report_q2_warnings()
+    else:
+        output.finish()
     return RenderResult(
         process.returncode,
         "".join(stderr),
         page_timings(stamps, time.monotonic()),
-        output.output_file is not None,
+        reported_output or output.output_file is not None,
     )

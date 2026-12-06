@@ -8,6 +8,8 @@ import html
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from ..head import raw_inline
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -36,6 +38,7 @@ def navbar_item(repo: Repository, style: str, stats: Mapping[str, int] | None) -
     :
         A Quarto navbar item. The widget uses an inline span because Quarto
         escapes raw HTML in navbar text without a link and drops block elements.
+        The span is a raw inline, since Quarto 2 warns on HTML in Markdown.
     """
     if style != "widget":
         return {"icon": repo.provider, "href": repo.url, "aria-label": repo.label}
@@ -60,4 +63,4 @@ def navbar_item(repo: Repository, style: str, stats: Mapping[str, int] | None) -
     attr_html = "".join(
         f' {key}="{html.escape(value, quote=True)}"' for key, value in attrs.items()
     )
-    return {"href": repo.url, "text": f"<span{attr_html}></span>"}
+    return {"href": repo.url, "text": raw_inline(f"<span{attr_html}></span>")}

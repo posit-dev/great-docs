@@ -17,8 +17,10 @@ from great_docs.hooks import on_object_resolved
 from great_docs.pandoc.blocks import Div
 from great_docs.pandoc.components import Attr
 
-_SPECIAL_DIRECTIVES = frozenset({"math", "seealso", "todo"})
-_RST_DIRECTIVES = CALLOUT_DIRECTIVES | _SPECIAL_DIRECTIVES
+_CODE_DIRECTIVES = frozenset({"code", "code-block"})
+# Directives whose output means the same in any docstring style
+_PORTABLE_DIRECTIVES = CALLOUT_DIRECTIVES | _CODE_DIRECTIVES | {"math"}
+_RST_DIRECTIVES = _PORTABLE_DIRECTIVES | {"seealso", "todo"}
 _DIRECTIVE_NAME_PATTERN = "|".join(
     re.escape(name) for name in sorted(_RST_DIRECTIVES, key=len, reverse=True)
 )
@@ -34,9 +36,9 @@ def add_rst_directives(obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias:
     Replace RST directives in an object's docstring value with Quarto markup
 
     Convert every supported directive in Sphinx docstrings. For NumPy and Google
-    docstrings, continue to convert callout and version directives so existing
-    docstrings retain their rendered output. `%` directives are the documented
-    parser-independent form.
+    docstrings, convert the callout, version, `math` and `code-block` directives,
+    which NumPy-style docstrings written for Sphinx commonly use. `%` directives
+    are the documented parser-independent form.
 
     Parameters
     ----------
@@ -55,7 +57,7 @@ def add_rst_directives(obj: gf.Object | gf.Alias) -> gf.Object | gf.Alias:
     if docstring.parser == gf.Parser.sphinx:
         directives = _RST_DIRECTIVES
     elif docstring.parser in (gf.Parser.numpy, gf.Parser.google):
-        directives = CALLOUT_DIRECTIVES
+        directives = _PORTABLE_DIRECTIVES
     else:
         return obj
 
@@ -111,6 +113,10 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
         name = match.group("name")
         if name == "math":
             replacement = f"$$\n{content.strip()}\n$$"
+        elif name in _CODE_DIRECTIVES:
+            # The directive line names the language; the body is the code
+            code = body.strip("\n")
+            replacement = f"```{inline.strip()}\n{code}\n```"
         elif name == "seealso":
             replacement = f"See Also\n--------\n{content.strip()}"
         elif name == "todo":
@@ -125,6 +131,8 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
             )
         else:
             replacement = render_callout(name, body, inline)
-        converted.extend(replacement.splitlines())
+        # Keep a directive nested in a parameter's description inside it
+        indent = match.group("indent")
+        converted.extend(indent + part if part else part for part in replacement.splitlines())
 
     return "\n".join(converted)

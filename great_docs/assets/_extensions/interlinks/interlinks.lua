@@ -7,8 +7,9 @@
 local quarto = _G.quarto --- @diagnostic disable-line:undefined-field
 local pandoc = _G.pandoc --- @diagnostic disable-line:undefined-field
 
--- Pandoc percent-encodes the backticks that carry a reference target.
-local HEX_QUOTE = "%%60"
+-- Pandoc percent-encodes the backticks that carry a reference target; Quarto 2
+-- keeps them as they are written.
+local QUOTED = { "^%%60(.*)%%60$", "^`(.*)`$" }
 
 local index = nil
 
@@ -27,7 +28,9 @@ end
 --- Read the index, keeping a compiled copy for the other pandoc processes
 --- @return table
 local function load_index()
-  local root = quarto.project.offset or "."
+  -- The offset is relative to the page's directory, which Quarto 1 runs filters
+  -- in; Quarto 2 runs them in the project directory.
+  local root = quarto.project.directory or quarto.project.offset or "."
   local binary = root .. "/_inv/index.luac"
   local source = root .. "/_inv/index.lua"
 
@@ -103,6 +106,23 @@ local function standard_role(role)
   return standard
 end
 
+--- Read the name between a target's backticks
+---
+--- Anchored so a URL that merely contains an encoded backtick pair in its query
+--- string, say, is left as an ordinary link rather than misread as a reference
+--- target.
+--- @param token string
+--- @return string|nil
+local function quoted_name(token)
+  for _, pattern in ipairs(QUOTED) do
+    local name = token:match(pattern)
+    if name then
+      return name
+    end
+  end
+  return nil
+end
+
 --- Read a link target into a reference
 ---
 --- Accepts `~pkg.Name` and the Sphinx role forms `:func:`x``,
@@ -112,28 +132,24 @@ end
 --- @return table|nil
 local function parse_target(target)
   local ref = {}
-  -- Anchored so a URL that merely contains an encoded backtick pair in its
-  -- query string, say, is left as an ordinary link rather than misread as a
-  -- reference target.
-  local quoted = "^" .. HEX_QUOTE .. "(.*)" .. HEX_QUOTE .. "$"
 
   if target:sub(1, 1) == ":" then
     local tokens = split_on(target, ":")
     if #tokens == 2 then
       ref.role = standard_role(tokens[1])
-      ref.name = tokens[2]:match(quoted)
+      ref.name = quoted_name(tokens[2])
     elseif #tokens == 3 then
       ref.domain = tokens[1]
       ref.role = standard_role(tokens[2])
-      ref.name = tokens[3]:match(quoted)
+      ref.name = quoted_name(tokens[3])
     elseif #tokens == 4 then
       ref.source = tokens[1]:match("external%+(.*)")
       ref.domain = tokens[2]
       ref.role = standard_role(tokens[3])
-      ref.name = tokens[4]:match(quoted)
+      ref.name = quoted_name(tokens[4])
     end
   else
-    ref.name = target:match(quoted)
+    ref.name = quoted_name(target)
   end
 
   if not ref.name then
@@ -167,7 +183,7 @@ local function alias_forms(name)
   return forms
 end
 
---- Find the entry a reference points at
+--- Find the entry a reference points at, as written
 ---
 --- Two local objects can claim the same short name. An unqualified reference
 --- to that name stays unresolved. Do not expand it through a source alias,
@@ -176,7 +192,7 @@ end
 --- @param ref table
 --- @param local_only boolean
 --- @return table|nil
-local function lookup(ref, local_only)
+local function lookup_written(ref, local_only)
   local ambiguous = get_index().ambiguous or {}
   if ambiguous[ref.name] and not ref.source then
     return nil
@@ -204,6 +220,50 @@ local function lookup(ref, local_only)
   end
 
   return nil
+end
+
+-- The documented object whose documentation the walk is in, from the anchor
+-- that starts it, or `nil` outside the API reference
+local scope = nil
+
+--- Find the entry a reference points at
+---
+--- A reference that does not resolve as written, inside an object's
+--- documentation, is tried as a name in that object's scope, innermost first:
+--- `top_k_by` in `pkg.Series.top_k` tries `pkg.Series.top_k.top_k_by`, then
+--- `pkg.Series.top_k_by`, then `pkg.top_k_by`. That is how a docstring's See
+--- Also names its siblings. Only local objects answer.
+--- @param ref table
+--- @param local_only boolean
+--- @return table|nil
+local function lookup(ref, local_only)
+  local entry = lookup_written(ref, local_only)
+  if entry or not scope or ref.source then
+    return entry
+  end
+
+  local path = scope
+  while path do
+    local scoped = { name = path .. "." .. ref.name, role = ref.role, domain = ref.domain }
+    entry = lookup_written(scoped, true)
+    if entry then
+      return entry
+    end
+    path = path:match("^(.+)%.[^.]+$")
+  end
+  return nil
+end
+
+--- Start an object's scope at the anchor that begins its documentation
+--- @param identifier string
+local function enter(identifier)
+  local entries = identifier ~= "" and get_index().names[identifier]
+  for _, entry in ipairs(entries or {}) do
+    if entry["local"] then
+      scope = identifier
+      return
+    end
+  end
 end
 
 --- Build the text shown for a resolved reference
@@ -310,7 +370,8 @@ local function code_span(code, linked)
     return nil
   end
 
-  local entry = linked and lookup({ name = name }, true)
+  -- Not through the scope: a parameter often shares a sibling method's name
+  local entry = linked and lookup_written({ name = name }, true)
   local short = short_name(name)
 
   if not entry then
@@ -339,10 +400,14 @@ end
 -- site's API.
 local autolink = true
 
+-- Set for each document, since Quarto 2 can run several in one Lua state
 local function Meta(meta)
-  if meta["gd-autolink"] == false then
-    autolink = false
-  end
+  autolink = meta["gd-autolink"] ~= false
+  scope = nil
+end
+
+local function Div(div)
+  enter(div.identifier)
 end
 
 local function Link(link)
@@ -360,6 +425,7 @@ end
 --- keeps the code font in both places.
 --- @param header table
 local function Header(header)
+  enter(header.identifier)
   header.content = header.content:walk({
     traverse = "topdown",
     Link = function(link)
@@ -376,6 +442,7 @@ return {
   { Meta = Meta },
   {
     traverse = "topdown",
+    Div = Div,
     Header = Header,
     Link = Link,
     Code = Code,

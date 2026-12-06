@@ -174,8 +174,10 @@ def write_page(
         Returns
         -------
         :
-            The HTML table, with a marker column only if a dependency in this table has
-            an environment marker.
+            The HTML table in a raw HTML block, with a marker column only if a dependency
+            in this table has an environment marker. The block keeps a constraint such as
+            `!=1.5.*` from being read as Markdown, which Quarto 2 reports as an unclosed
+            emphasis.
         """
         has_markers = any(d.get("marker") for d in deps)
         rows: list[list[str]] = []
@@ -204,12 +206,13 @@ def write_page(
         if show_dates:
             headers.append("Last Published")
         headers.append("PyPI")
-        return html_table(
+        table = html_table(
             rows,
             headers=headers,
             col_widths=_COL_WIDTHS[has_markers, show_dates],
             table_class="gd-dep-table",
         )
+        return f"```{{=html}}\n{table}\n```"
 
     sections: list[str] = []
 
