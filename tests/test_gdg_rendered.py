@@ -2160,17 +2160,19 @@ def test_landing_page_has_title(pkg_name: str):
         "gdtest_sphinx_mixed_roles",
     ],
 )
-def test_sphinx_roles_survive_under_numpy_parser(pkg_name: str):
+def test_sphinx_roles_converted_under_numpy_parser(pkg_name: str):
     """
-    Verify numpy docstrings preserve Sphinx role syntax
+    Verify numpy docstrings convert Sphinx role syntax
 
-    These fixtures contain Sphinx roles but use the numpy parser. At least one
-    rendered page from each fixture must therefore retain literal role text.
+    These fixtures contain Sphinx roles but use the numpy parser. NumPy docstrings
+    written for Sphinx get the same role conversion as Sphinx docstrings, so no
+    rendered page may retain literal role text.
     """
     if not _has_rendered_site(pkg_name):
         pytest.skip(f"{pkg_name} not rendered")
 
     roles = (":func:", ":class:", ":meth:", ":exc:")
+    pages_checked = []
     pages_with_roles = []
     for html_file in _ref_dir(pkg_name).glob("*.html"):
         if html_file.name == "index.html":
@@ -2181,12 +2183,13 @@ def test_sphinx_roles_survive_under_numpy_parser(pkg_name: str):
         if main is None:
             continue
 
+        pages_checked.append(html_file.name)
         if any(role in main.get_text() for role in roles):
             pages_with_roles.append(html_file.name)
 
-    assert pages_with_roles, (
-        f"{pkg_name}: no rendered page preserved a Sphinx role; the fixture "
-        f"may contain no roles, or role conversion may have run"
+    assert pages_checked, f"{pkg_name}: no rendered reference pages to check"
+    assert not pages_with_roles, (
+        f"{pkg_name}: raw Sphinx roles survived conversion on {sorted(pages_with_roles)}"
     )
 
 
