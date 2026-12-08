@@ -1,0 +1,11 @@
+// Rules for the page layout Quarto 2 (experimental) writes differently from Quarto 1. Great
+// Docs adds this stylesheet before its own for a Quarto 2 build only.
+
+/*-- scss:rules --*/
+
+// Quarto 2 puts the prev/next links at the end of `main`, so they come straight after the
+// last paragraph (Quarto 1 puts them after `main`, below the page metadata). Give them the
+// same space above that the page metadata gets.
+#quarto-document-content > .page-navigation {
+  margin-top: 2rem;
+}

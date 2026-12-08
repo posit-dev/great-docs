@@ -161,7 +161,7 @@ def test_add_rst_directives_converts_callouts_in_numpy_docstrings():
 
 
 @pytest.mark.parametrize("parser", ["numpy", "google"])
-@pytest.mark.parametrize("directive", ["math", "seealso", "todo"])
+@pytest.mark.parametrize("directive", ["seealso", "todo"])
 def test_add_rst_directives_leaves_sphinx_only_directives_in_compatible_docstrings(
     parser: str,
     directive: str,
@@ -173,6 +173,58 @@ def test_add_rst_directives_leaves_sphinx_only_directives_in_compatible_docstrin
     add_rst_directives(function)
 
     assert function.docstring.value == source
+
+
+@pytest.mark.parametrize("parser", ["numpy", "google"])
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (".. math:: O(n)", "$$\nO(n)\n$$"),
+        (".. code-block:: python\n\n    x = 1", "```python\nx = 1\n```"),
+    ],
+)
+def test_add_rst_directives_converts_math_and_code_in_compatible_docstrings(
+    parser: str, source: str, expected: str
+):
+    function = gf.Function("process")
+    function.docstring = gf.Docstring(f"Summary.\n\n{source}", parent=function, parser=parser)
+
+    add_rst_directives(function)
+
+    assert function.docstring.value == f"Summary.\n\n{expected}"
+
+
+def test_code_block_directive_renders_a_fenced_block():
+    text = ".. code-block:: python\n\n    import holidays\n\n    h = 1\n\nAfter."
+
+    assert convert_rst_directives(text) == ("```python\nimport holidays\n\nh = 1\n```\n\nAfter.")
+
+
+def test_nested_directive_stays_inside_its_parameter_description():
+    text = "x\n    Desc.\n\n    .. warning::\n        Careful.\n\n    .. math:: O(n)\ny\n    Other."
+
+    assert convert_rst_directives(text) == (
+        "x\n    Desc.\n\n    ::: {.callout-warning}\n    Careful.\n    :::\n\n"
+        "    $$\n    O(n)\n    $$\ny\n    Other."
+    )
+
+
+def test_nested_directive_keeps_numpy_parameters_intact():
+    function = gf.Function(
+        "process", parameters=gf.Parameters(gf.Parameter("x"), gf.Parameter("y"))
+    )
+    function.docstring = gf.Docstring(
+        "Summary.\n\nParameters\n----------\nx\n    Desc.\n\n    .. warning::\n"
+        "        This is not a parameter.\ny\n    Other.",
+        parent=function,
+        parser="numpy",
+    )
+
+    add_rst_directives(function)
+
+    params = function.docstring.parsed[1].value
+    assert [param.name for param in params] == ["x", "y"]
+    assert "::: {.callout-warning}" in params[0].description
 
 
 def test_add_rst_directives_converts_callouts_in_google_docstrings():

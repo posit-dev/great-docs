@@ -44,6 +44,9 @@ _LINK = re.compile(
     re.MULTILINE,
 )
 
+# A shortcode not already escaped as `{{{< ... >}}}` or `{{</* ... */>}}`
+_SHORTCODE = re.compile(r"(?<!\{)\{\{<(?!/\*)(.*?)>\}\}(?!\})", re.DOTALL)
+
 
 def write_page(
     config: Config,
@@ -59,8 +62,8 @@ def write_page(
 
     The page lists releases newest first, with one section per release. Each section shows
     its date, a pre-release mark and a link to the release. Repository references in
-    the notes become links, and note headings move down one level to nest under the release
-    heading.
+    the notes become links, note headings move down one level to nest under the release
+    heading, and shortcodes in the notes show as written.
 
     Parameters
     ----------
@@ -159,6 +162,9 @@ def _release_lines(release: ReleaseData, repo: Repository) -> list[str]:
         body = linkify_references(body, repo)
         # Nest the notes' headings under the release's `##` heading
         body = re.sub(r"^(#{2,6})\s", lambda m: m.group(1) + "# ", body, flags=re.MULTILINE)
+        # Notes are written for the repository host, so show their shortcodes as written
+        # rather than running them, inside code too
+        body = _SHORTCODE.sub(r"{{{<\1>}}}", body)
         lines.extend([body, ""])
     return lines
 

@@ -704,6 +704,41 @@ class TestSeealsoScannedObjects:
         assert result.issues[0].check == "broken-xref"
         assert result.issues[0].symbol == "Cache.flush"
 
+    def test_a_sibling_resolves_in_the_members_scope(self):
+        """Accept an ambiguous name that a method of the same class claims"""
+        write = _make_griffe_obj(kind="function", docstring="Write it.\n\n%seealso flush")
+        pkg = _make_pkg(
+            {
+                "Frame": _make_griffe_obj(
+                    kind="class",
+                    docstring="A frame.",
+                    members={"write": write, "flush": _make_griffe_obj(docstring="Flush.")},
+                ),
+                "Cache": _make_griffe_obj(
+                    kind="class",
+                    docstring="A cache.\n\n%seealso flush",
+                    members={"flush": _make_griffe_obj(docstring="Flush.")},
+                ),
+                "run": _make_griffe_obj(docstring="Run it.\n\n%seealso flush"),
+            }
+        )
+        documented = [
+            _make_documented_item("mypkg.Frame", ("Frame",), "A frame."),
+            _make_documented_item("mypkg.Frame.write", ("write", "Frame.write"), "Write it."),
+            _make_documented_item("mypkg.Frame.flush", ("flush", "Frame.flush"), "Flush."),
+            _make_documented_item("mypkg.Cache", ("Cache",), "A cache."),
+            _make_documented_item("mypkg.Cache.flush", ("flush", "Cache.flush"), "Flush."),
+            _make_documented_item("mypkg.run", ("run",), "Run it."),
+        ]
+        result = LintResult()
+
+        _check_cross_references(
+            pkg, "mypkg", ["Frame", "Cache", "run"], documented, _index(documented), (), result
+        )
+
+        # The class's own member and the method's sibling resolve; a function has neither
+        assert [(i.check, i.symbol) for i in result.issues] == [("ambiguous-xref", "run")]
+
     def test_an_undocumented_export_docstring_is_not_scanned(self):
         """Skip an export omitted from the reference"""
         pkg = _make_pkg(
@@ -726,8 +761,9 @@ class TestSeealsoAgainstArbitration:
     """Cross-reference checks apply the build's resolution rules"""
 
     def test_a_seealso_to_an_ambiguous_short_name_is_reported(self):
-        """Two objects claiming `flush` means `%seealso flush` links nowhere."""
+        """Two objects claiming `flush` means `%seealso flush` links nowhere outside them."""
         documented = [
+            _make_documented_item("mypkg.helper", ("helper",), "Help."),
             _make_documented_item("mypkg.StoreCache", ("StoreCache",), "A store."),
             _make_documented_item(
                 "mypkg.StoreCache.flush", ("flush", "StoreCache.flush"), "Flush writes."
@@ -737,13 +773,11 @@ class TestSeealsoAgainstArbitration:
                 "mypkg.NetCache.flush", ("flush", "NetCache.flush"), "Flush the socket."
             ),
         ]
-        pkg = _make_pkg(
-            {"StoreCache": _make_griffe_obj(kind="class", docstring="A store.\n\n%seealso flush")}
-        )
+        pkg = _make_pkg({"helper": _make_griffe_obj(docstring="Help.\n\n%seealso flush")})
         result = LintResult()
 
         _check_cross_references(
-            pkg, "mypkg", ["StoreCache"], documented, _index(documented), (), result
+            pkg, "mypkg", ["helper"], documented, _index(documented), (), result
         )
 
         assert len(result.issues) == 1

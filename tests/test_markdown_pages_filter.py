@@ -9,11 +9,15 @@ from pathlib import Path
 
 import pytest
 
+from great_docs._build.quarto import executable as quarto_executable
+
 _EXTENSION = (
     Path(__file__).parent.parent / "great_docs" / "assets" / "_extensions" / "markdown-pages"
 )
 
-pytestmark = pytest.mark.skipif(shutil.which("quarto") is None, reason="Quarto is not installed")
+pytestmark = pytest.mark.skipif(
+    shutil.which(quarto_executable()) is None, reason="Quarto is not installed"
+)
 
 _QUARTO_YML = """\
 project:
@@ -55,6 +59,8 @@ Second body.
 Press `<kbd>Esc</kbd>`{=html} to cancel.
 
 Term `<code>`{=html}[FAILURE]{.name}[=]{.op}[\"failure\"]{.value}`</code>`{=html} here.
+
+Option `<code><span class="n">--config</span><span>:</span> <span>array&#91;string&#93; &lt;&#x3D;&gt;</span></code>`{=html} here.
 
 ```{=html}
 <table><tr><th>Key</th><th>Value</th></tr><tr><td>a</td><td>1</td></tr></table>
@@ -132,7 +138,7 @@ def _render_site(root: Path, *, with_filter: bool) -> Path:
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text(text, encoding="utf-8")
     render = subprocess.run(
-        ["quarto", "render"], cwd=root, check=True, capture_output=True, text=True
+        [quarto_executable(), "render"], cwd=root, check=True, capture_output=True, text=True
     )
     assert "Could not fetch resource iframe-map.html" not in render.stderr
     assert "Could not fetch resource http://127.0.0.1:0/iframe-video" not in render.stderr
@@ -225,6 +231,11 @@ def test_raw_html_inline_keeps_its_text(guide):
 
 def test_raw_code_run_becomes_one_code_span(guide: str):
     assert 'Term `FAILURE="failure"` here.' in guide
+
+
+def test_raw_code_element_becomes_one_code_span(guide: str):
+    # The CLI and MCP references write each option term as one raw inline
+    assert "Option `--config: array[string] <=>` here." in guide
 
 
 def test_raw_html_table_becomes_a_pipe_table(guide: str):

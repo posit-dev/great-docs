@@ -45,10 +45,30 @@ local function page_path(output_file, output_dir)
     return path:sub(#root + 1)
 end
 
+local ENTITIES = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = " " }
+
+--- Return the text of a raw `<code>` element, read as `collapse_code` reads a run.
+---
+--- Drop the tags, write a line break as a space and decode character references,
+--- without the HTML reader, which Quarto 2 lacks.
+---@param raw string  The element, from `<code>` to `</code>`.
+---@return string
+local function code_element_text(raw)
+    local text = raw:gsub("<br[^>]*>", " "):gsub("<[^>]*>", "")
+    text = text:gsub("&(#?)([xX]?)(%w+);", function(hash, hex, name)
+        if hash == "" then return ENTITIES[name] end
+        local code = tonumber(name, hex == "" and 10 or 16)
+        return code and utf8.char(code)
+    end)
+    return (text:gsub("^%s+", ""))
+end
+
 --- Join runs from a raw `<code>` tag to `</code>` into single code spans.
 ---
 --- Rendered signatures mark up parts of a term with spans inside a raw
---- `<code>` element; the writer would otherwise split the term.
+--- `<code>` element; the writer would otherwise split the term. The element
+--- is a run of raw tags and text, or one raw inline that holds all of it, as
+--- the CLI and MCP references write it.
 ---@param inlines pandoc.Inlines
 ---@return pandoc.Inlines
 local function collapse_code(inlines)
@@ -56,8 +76,10 @@ local function collapse_code(inlines)
     local i = 1
     while i <= #inlines do
         local el = inlines[i]
+        local raw_html = el.t == "RawInline" and el.format == "html"
+        local whole = raw_html and el.text:match("^<code[%s>].*</code>$")
         local code_end = nil
-        if el.t == "RawInline" and el.format == "html" and el.text:match("^<code[%s>]") then
+        if raw_html and not whole and el.text:match("^<code[%s>]") then
             for k = i + 1, #inlines do
                 local inline = inlines[k]
                 if inline.t == "RawInline" and inline.text == "</code>" then
@@ -66,7 +88,10 @@ local function collapse_code(inlines)
                 end
             end
         end
-        if code_end == nil then
+        if whole then
+            out:insert(pandoc.Code(code_element_text(el.text)))
+            i = i + 1
+        elseif code_end == nil then
             out:insert(el)
             i = i + 1
         else
@@ -224,12 +249,14 @@ end
 
 flatten.Table = plain_cells
 
--- Markdown consumers recognise `python` as the signature's language.
+-- Markdown consumers recognise `python` as the signature's language. The
+-- highlight spans written for Quarto 2 (experimental) are only for HTML.
 flatten.CodeBlock = function(block)
     if block.classes:includes("pythonsignature") then
         block.classes = block.classes:map(function(c)
             return c == "pythonsignature" and "python" or c
         end)
+        block.attributes["data-hl-spans"] = nil
         return block
     end
 end
@@ -356,7 +383,11 @@ local function write_companion(doc)
         blocks:insert(title:walk(flatten))
     end
     blocks:extend(doc.blocks)
-    local md = pandoc.write(pandoc.Pandoc(blocks), "gfm-raw_html", { wrap_text = "none" })
+    -- Quarto 2 has no GitHub-Flavored Markdown writer; use its Markdown one
+    local companion_doc = pandoc.Pandoc(blocks)
+    local options = { wrap_text = "none" }
+    local ok, md = pcall(pandoc.write, companion_doc, "gfm-raw_html", options)
+    if not ok then md = pandoc.write(companion_doc, "markdown", options) end
     for from, to in pairs(ASCII) do md = md:gsub(from, to) end
 
     -- A full render cleans the output directory, and Quarto creates each
@@ -383,6 +414,9 @@ local write = {
         return snapshot
     end,
 }
+
+-- Quarto 2 (versions 0.x, then 2.x) has no custom node handlers and warns about them
+if quarto.version[1] ~= 1 then convert = {} end
 
 return {
     { Pandoc = function(doc) snapshot = doc:clone() end },

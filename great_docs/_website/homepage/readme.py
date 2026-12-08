@@ -2,7 +2,8 @@
 Clean-up of README Markdown for the homepage
 
 The hero shows a README's badges, logo and tagline, so they are taken out of the body. The
-body's headings sit one level below the homepage's.
+body's headings sit one level below the homepage's, and its HTML blocks are fenced as raw
+HTML, as GitHub renders them.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ __all__ = [
     "HeroElements",
     "bump_heading_levels",
     "extract_hero_elements",
+    "fence_html_blocks",
     "strip_duplicate_title",
 ]
 
@@ -46,6 +48,17 @@ _BARE_IMG = re.compile(r'<img\s[^>]*src="([^"]+)"[^>]*/?>', re.IGNORECASE)
 _ITALIC = re.compile(r"^[*_](.+)[*_]$")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _HEADING = re.compile(r"^(#{1,6})(\s+)")
+
+# The tags that open a CommonMark HTML block running to the next blank line
+_BLOCK_TAGS = frozenset(
+    "address article aside base basefont blockquote body caption center col colgroup dd "
+    "details dialog dir div dl dt fieldset figcaption figure footer form frame frameset "
+    "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav "
+    "noframes ol optgroup option p param search section summary table tbody td tfoot th "
+    "thead title tr track ul".split()
+)
+_BLOCK_TAG = re.compile(r"</?([A-Za-z][A-Za-z0-9]*)(?:[ \t>]|/>|$)")
+_BACKTICKS = re.compile(r"`+")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -226,6 +239,62 @@ def bump_heading_levels(markdown: str) -> str:
         if not fence_char and _HEADING.match(line):
             lines[i] = "#" + line
     return "\n".join(lines)
+
+
+def fence_html_blocks(markdown: str) -> str:
+    """
+    Fence a README's HTML blocks as raw HTML
+
+    GitHub follows CommonMark: a line that opens with a block-level tag such as `<p>` or
+    `<div>` starts an HTML block, and its lines up to the next blank line are HTML rather
+    than Markdown. Pandoc and Quarto 2 read Markdown there, so a `-` between two links can
+    become a table or an empty list item. Only a block that starts at the margin after a
+    blank line is fenced, so blocks in lists, quotes and fenced code are unchanged. A block
+    whose `<div>`s close in a later block is unchanged too: Pandoc reads such a `<div>` as a
+    div around the Markdown between.
+
+    Parameters
+    ----------
+    markdown
+        README Markdown without front matter.
+
+    Returns
+    -------
+    :
+        The Markdown with each HTML block in a `{=html}` code block.
+    """
+    lines = markdown.split("\n")
+    fenced: list[str] = []
+    fence_char = ""
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if fence := _FENCE.match(line):
+            marker = fence.group(1)[0]
+            if not fence_char:
+                fence_char = marker
+            elif marker == fence_char:
+                fence_char = ""
+        elif (
+            not fence_char
+            and (i == 0 or not lines[i - 1].strip())
+            and (tag := _BLOCK_TAG.match(line))
+            and tag.group(1).lower() in _BLOCK_TAGS
+        ):
+            end = i
+            while end < len(lines) and lines[end].strip():
+                end += 1
+            text = "\n".join(lines[i:end])
+            if len(_DIV_OPEN.findall(text)) == len(_DIV_CLOSE.findall(text)):
+                # The fence outlasts any backtick run in the block, so a line of them stays HTML
+                longest = max((len(run) for run in _BACKTICKS.findall(text)), default=0)
+                ticks = "`" * max(3, longest + 1)
+                fenced += [f"{ticks}{{=html}}", text, ticks]
+                i = end
+                continue
+        fenced.append(line)
+        i += 1
+    return "\n".join(fenced)
 
 
 def strip_duplicate_title(markdown: str, name: str) -> str:

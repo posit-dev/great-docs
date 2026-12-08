@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from ..._project.manifest import Manifest
 from ..._project.model import select_repository_url
 from ..._translations import translate
+from ..head import raw_inline
 from ..spdx import get_license_info
 
 if TYPE_CHECKING:
@@ -53,6 +54,10 @@ _ROR_ICON = (
     '<path d="M145.53,63.71C149.83,62.91 153.1,61 155.33,57.99C157.57,54.98 158.68,51.32 158.68,47.03C158.68,43.47 158.06,40.51 156.83,38.13C155.6,35.75 153.93,33.86 151.84,32.45C149.75,31.05 147.31,30.04 144.53,29.44C141.75,28.84 138.81,28.54 135.72,28.54L112.16,28.54L112.16,47.37C111.97,46.82 111.77,46.28 111.55,45.74C109.92,41.79 107.64,38.42 104.71,35.64C101.78,32.86 98.32,30.72 94.3,29.23C90.29,27.74 85.9,26.99 81.14,26.99C76.38,26.99 72,27.74 67.98,29.23C63.97,30.72 60.5,32.86 57.57,35.64C54.95,38.13 52.85,41.1 51.27,44.54C51.04,42.07 50.46,39.93 49.53,38.13C48.3,35.75 46.63,33.86 44.54,32.45C42.45,31.05 40.01,30.04 37.23,29.44C34.45,28.84 31.51,28.54 28.42,28.54L4.87,28.54L4.87,89.42L18.28,89.42L18.28,65.08L24.9,65.08L37.63,89.42L53.71,89.42L38.24,63.71C42.54,62.91 45.81,61 48.04,57.99C48.14,57.85 48.23,57.7 48.33,57.56C48.31,58.03 48.3,58.5 48.3,58.98C48.3,63.85 49.12,68.27 50.75,72.22C52.38,76.17 54.66,79.54 57.59,82.32C60.51,85.1 63.98,87.24 68,88.73C72.01,90.22 76.4,90.97 81.16,90.97C85.92,90.97 90.3,90.22 94.32,88.73C98.33,87.24 101.8,85.1 104.73,82.32C107.65,79.54 109.93,76.17 111.57,72.22C111.79,71.69 111.99,71.14 112.18,70.59L112.18,89.42L125.59,89.42L125.59,65.08L132.21,65.08L144.94,89.42L161.02,89.42L145.53,63.71ZM36.39,50.81C35.67,51.73 34.77,52.4 33.68,52.83C32.59,53.26 31.37,53.52 30.03,53.6C28.68,53.69 27.41,53.73 26.2,53.73L18.29,53.73L18.29,39.89L27.06,39.89C28.26,39.89 29.5,39.98 30.76,40.15C32.02,40.32 33.14,40.65 34.11,41.14C35.08,41.63 35.89,42.33 36.52,43.25C37.15,44.17 37.47,45.4 37.47,46.95C37.47,48.6 37.11,49.89 36.39,50.81ZM98.74,66.85C97.85,69.23 96.58,71.29 94.91,73.04C93.25,74.79 91.26,76.15 88.93,77.13C86.61,78.11 84.01,78.59 81.15,78.59C78.28,78.59 75.69,78.1 73.37,77.13C71.05,76.16 69.06,74.79 67.39,73.04C65.73,71.29 64.45,69.23 63.56,66.85C62.67,64.47 62.23,61.85 62.23,58.98C62.23,56.17 62.67,53.56 63.56,51.15C64.45,48.74 65.72,46.67 67.39,44.92C69.05,43.17 71.04,41.81 73.37,40.83C75.69,39.86 78.28,39.37 81.15,39.37C84.02,39.37 86.61,39.86 88.93,40.83C91.25,41.8 93.24,43.17 94.91,44.92C96.57,46.67 97.85,48.75 98.74,51.15C99.63,53.56 100.07,56.17 100.07,58.98C100.07,61.85 99.63,64.47 98.74,66.85ZM143.68,50.81C142.96,51.73 142.06,52.4 140.97,52.83C139.88,53.26 138.66,53.52 137.32,53.6C135.97,53.69 134.7,53.73 133.49,53.73L125.58,53.73L125.58,39.89L134.35,39.89C135.55,39.89 136.79,39.98 138.05,40.15C139.31,40.32 140.43,40.65 141.4,41.14C142.37,41.63 143.18,42.33 143.81,43.25C144.44,44.17 144.76,45.4 144.76,46.95C144.76,48.6 144.4,49.89 143.68,50.81Z" style="fill:currentColor;"/>'
     "</g></svg>"
 )
+
+# Written as raw HTML rather than left for the Markdown reader to recognise:
+# Quarto 2 warns on each HTML tag it finds in Markdown
+_BR = raw_inline("<br>")
 
 
 def render(
@@ -145,7 +150,8 @@ def _links(
             pypi_url = f"https://pypi.org/project/{package_name}/" if package_name else None
         if pypi_url:
             label = translate("view_on_pypi", lang)
-            items.append(f'<a href="{html.escape(pypi_url)}">{label}{_EXTERNAL_ARROW}</a><br>')
+            link = f'<a href="{html.escape(pypi_url)}">{label}{_EXTERNAL_ARROW}</a>'
+            items.append(raw_inline(link) + _BR)
 
     labels = {
         "homepage": None,
@@ -162,10 +168,11 @@ def _links(
                 url = repository.url
                 label = translate("browse_source_code", lang)
         if label:
-            items.append(
+            link = (
                 f'<a href="{html.escape(url)}">'
-                f"{html.escape(label, quote=False)}{_EXTERNAL_ARROW}</a><br>"
+                f"{html.escape(label, quote=False)}{_EXTERNAL_ARROW}</a>"
             )
+            items.append(raw_inline(link) + _BR)
 
     if not items:
         return []
@@ -221,8 +228,8 @@ def _ai_agents(
             'stroke-linejoin="round" style="vertical-align: -0.1em; margin-left: 0.25em;">'
             f"{_SPARKLE_PATHS}</svg>"
         )
-        items.append(f'<a href="skills.html">Skills{sparkle}</a><br>')
-    items.extend(f"[{name}]({name})<br>" for name in llms_txt)
+        items.append(raw_inline(f'<a href="skills.html">Skills{sparkle}</a>') + _BR)
+    items.extend(f"[{name}]({name}){_BR}" for name in llms_txt)
 
     if not items:
         return []
@@ -252,7 +259,8 @@ def _developers(
     Returns
     -------
     :
-        The heading and one `<div>` per card, or no lines if there are no cards.
+        The heading and a raw HTML block with one `<div>` per card, or no lines if there
+        are no cards.
     """
     authors: list[Any] = config.authors or metadata.get("authors", [])
     funding: dict[str, Any] | None = config.funding
@@ -273,12 +281,15 @@ def _developers(
     if funding is not None:
         cards.append(_funder_card(funding))
 
+    divs = (
+        f"<div>{card}</div>" if index == 0 else f'<div style="padding-top: 10px;">{card}</div>'
+        for index, card in enumerate(cards)
+    )
     return [
         f"\n#### {translate('developers', lang)}\n",
-        *(
-            f"<div>{card}</div>" if index == 0 else f'<div style="padding-top: 10px;">{card}</div>'
-            for index, card in enumerate(cards)
-        ),
+        "```{=html}",
+        *divs,
+        "```",
     ]
 
 
@@ -446,7 +457,7 @@ def _community(
         The heading and one line per link, or no lines if there are no links.
     """
     items = [
-        f"[{translate(page.label_key, lang)}]({page.filename})<br>"
+        f"[{translate(page.label_key, lang)}]({page.filename}){_BR}"
         for page in community_pages.policies
     ]
 
@@ -455,17 +466,17 @@ def _community(
         licence_id: str = metadata.get("license", "")
         info = get_license_info(licence_id) if licence_id else None
         if info is not None:
-            items.append(
-                f'<a href="{licence}">{full_licence}</a> '
+            badge = (
                 f'<span title="{html.escape(info.full_name)}" '
-                f'class="gd-spdx-badge">{info.spdx_id}</span><br>'
+                f'class="gd-spdx-badge">{info.spdx_id}</span>'
             )
+            items.append(f"[{full_licence}]({licence}) {raw_inline(badge)}{_BR}")
         else:
-            items.append(f"[{full_licence}]({licence})<br>")
+            items.append(f"[{full_licence}]({licence}){_BR}")
 
     if (citation := community_pages.citation) is not None:
         citing = translate("citing", lang)
-        items.append(f"[{citing} {package_name or 'this package'}]({citation})<br>")
+        items.append(f"[{citing} {package_name or 'this package'}]({citation}){_BR}")
 
     if not items:
         return []
@@ -499,7 +510,10 @@ def _meta(config: Config, build_dir: Path, metadata: Manifest, lang: str) -> lis
 
     if config.is_python_project and (extras := list(metadata.get("optional_dependencies") or {})):
         provides = translate("provides_extra", lang)
-        items.append(f"**{provides}:** " + ", ".join(f"`{extra}`" for extra in extras))
+        # An extra is not an API name, though it may be spelt like one, as Polars' `style` is
+        items.append(
+            f"**{provides}:** " + ", ".join(f"`{extra}`{{.gd-no-link}}" for extra in extras)
+        )
 
     if config.tags_enabled and config.tags_index_page:
         items.append(f"[{translate('site_tags', lang)}](tags/index.html)")
@@ -509,4 +523,5 @@ def _meta(config: Config, build_dir: Path, metadata: Manifest, lang: str) -> lis
 
     if not items:
         return []
-    return [f"\n#### {translate('meta', lang)}\n", "<br>\n".join(items)]
+    # A space keeps the break's backticks off a code span that ends an entry
+    return [f"\n#### {translate('meta', lang)}\n", f" {_BR}\n".join(items)]
