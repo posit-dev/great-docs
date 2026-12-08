@@ -60,6 +60,8 @@ Press `<kbd>Esc</kbd>`{=html} to cancel.
 
 Term `<code>`{=html}[FAILURE]{.name}[=]{.op}[\"failure\"]{.value}`</code>`{=html} here.
 
+Option `<code><span class="n">--config</span><span>:</span> <span>array&#91;string&#93; &lt;&#x3D;&gt;</span></code>`{=html} here.
+
 ```{=html}
 <table><tr><th>Key</th><th>Value</th></tr><tr><td>a</td><td>1</td></tr></table>
 ```
@@ -229,6 +231,11 @@ def test_raw_html_inline_keeps_its_text(guide):
 
 def test_raw_code_run_becomes_one_code_span(guide: str):
     assert 'Term `FAILURE="failure"` here.' in guide
+
+
+def test_raw_code_element_becomes_one_code_span(guide: str):
+    # The CLI and MCP references write each option term as one raw inline
+    assert "Option `--config: array[string] <=>` here." in guide
 
 
 def test_raw_html_table_becomes_a_pipe_table(guide: str):
