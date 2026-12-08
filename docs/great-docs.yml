@@ -90,26 +90,23 @@ hero:
 # -----------------------
 # Publish multiple versions of the site from a single source tree.
 versions:
-  - label: "0.18.0 (dev)"
+  - label: "0.19.0 (dev)"
     tag: dev
-    version: "0.18.0"
+    version: "0.19.0"
     prerelease: true
+  - label: "0.18.0"
+    tag: "0.18.0"
+    version: "0.18.0"
+    latest: true
   - label: "0.17.0"
     tag: "0.17.0"
     version: "0.17.0"
-    latest: true
   - label: "0.16.0"
     tag: "0.16.0"
     version: "0.16.0"
   - label: "0.15.0"
     tag: "0.15.0"
     version: "0.15.0"
-  - label: "0.14.1"
-    tag: "0.14.1"
-    version: "0.14.1"
-  - label: "0.14.0"
-    tag: "0.14.0"
-    version: "0.14.0"
     eol: true
 
 # GitHub link style: "widget" (shows stars count) or "icon" (simple icon)
