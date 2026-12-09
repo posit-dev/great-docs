@@ -264,3 +264,25 @@ def test_show_dates_registers_partial(tmp_path: Path) -> None:
     assert config["format"]["html"]["template-partials"] == ["metadata.html"]
     assert partial.count("$for(gd-head-tags)$") == 1
     assert partial.count('<meta name="gd-build-time" content="') == 1
+
+
+@pytest.mark.parametrize(
+    ("yaml", "expected"),
+    [
+        ("seo:\n  title_template: '{page_title} · {site_name}'\n", "{page_title} · {site_name}"),
+        ("seo:\n  enabled: false\n  title_template: '{page_title} · {site_name}'\n", None),
+        ("seo:\n  title_template: 'no page title'\n", None),
+    ],
+)
+def test_quarto_2_filter_gets_the_title_template(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, yaml: str, expected: str | None
+):
+    """
+    Pass a valid title template to the gd-quarto2 filter, since Quarto 2 ignores the partial
+    """
+    _, config = _write_partial(tmp_path, yaml)
+    assert "gd-quarto2" not in config
+
+    monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+    _, config = _write_partial(tmp_path, yaml)
+    assert config.get("gd-quarto2", {}).get("title-template") == expected
