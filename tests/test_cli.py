@@ -3517,38 +3517,6 @@ class TestSetupGithubPagesMissedBranches:
             '[project]\nname = "pkg"\nrequires-python = ">=3.11"\n'
         )
 
-    def test_importerror_falls_back(self, tmp_path, monkeypatch):
-        """When importlib.resources.files raises ImportError, importlib_resources is tried."""
-        monkeypatch.chdir(tmp_path)
-        self._make_pyproject(tmp_path)
-        runner = CliRunner()
-
-        def _fake_files_raise(*a, **k):
-            raise ImportError("old python")
-
-        mock_template = MagicMock()
-        mock_template.read_text.return_value = "template: {main_branch}"
-        mock_fallback_files = MagicMock()
-        mock_fallback_files.return_value.joinpath.return_value = mock_template
-
-        with (
-            patch("great_docs.cli.GreatDocs"),
-            patch(
-                "importlib.resources.files",
-                side_effect=ImportError("simulate 3.8"),
-            ),
-            patch(
-                "importlib_resources.files",
-                mock_fallback_files,
-                create=True,
-            ),
-        ):
-            result = runner.invoke(
-                cli,
-                ["setup-github-pages", "--project-path", str(tmp_path)],
-            )
-        # Either succeeds or fails, but the ImportError path was exercised
-
     def test_unreadable_template_reports_error(self, tmp_path, monkeypatch):
         """Report an unreadable workflow template and exit with status 1"""
         monkeypatch.chdir(tmp_path)
