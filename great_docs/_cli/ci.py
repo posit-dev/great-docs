@@ -446,18 +446,10 @@ def setup_github_pages(
         workflow_dir.mkdir(parents=True, exist_ok=True)
 
         # Load template
-        try:
-            # For Python 3.9+
-            from importlib.resources import files
+        from importlib.resources import files
 
-            template_file = files("great_docs").joinpath("assets/github-workflow-template.yml")
-            template_content = template_file.read_text()
-        except (ImportError, AttributeError):
-            # For Python 3.8 or earlier
-            from importlib_resources import files
-
-            template_file = files("great_docs").joinpath("assets/github-workflow-template.yml")
-            template_content = template_file.read_text()
+        template_file = files("great_docs").joinpath("assets/github-workflow-template.yml")
+        template_content = template_file.read_text()
 
         # Replace placeholders (using replace() to handle linter-formatted templates)
         workflow_content = template_content.replace("{ main_branch }", main_branch)

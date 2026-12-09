@@ -3,6 +3,7 @@ Build directory changes for Quarto 2 (experimental)
 """
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import textwrap
@@ -125,6 +126,13 @@ class TestAdaptConfig:
         assert html["format"]["html"]["fig-format"] == "svg"
         execute = quarto2.adapt_config({"execute": {"fig-format": "svg"}, "format": {"html": {}}})
         assert "fig-format" not in execute["format"]["html"]
+
+    def test_runs_the_format_filters_after_the_top_level_ones(self):
+        quarto_config = {"filters": ["a"], "format": {"html": {"filters": "gd-site-title"}}}
+        adapted = quarto2.adapt_config(quarto_config)
+        assert adapted["filters"] == ["gd-quarto2", "a", "gd-site-title"]
+        assert "filters" not in adapted["format"]["html"]
+        assert quarto2.adapt_config(adapted) == adapted
 
     def test_post_render_script_runs_last(self):
         quarto_config = {"project": {"post-render": ["scripts/quarto2-post-render.py", "b.py"]}}
@@ -378,6 +386,80 @@ class TestMetadataPartial:
             "<style>a{}</style>",
             '<meta name="gd-i18n" content="a$b">',
         ]
+
+
+def _lua(value: str) -> str:
+    """Write a string as a Lua string literal"""
+    return "[==[" + value + "]==]"
+
+
+def _page_title(tmp_path: Path, front_matter: str, settings: dict[str, str]) -> str | None:
+    """
+    Run the gd-quarto2 filter over a page with Pandoc and return the `pagetitle` it sets
+
+    Quarto 2 gives the filter its settings as Lua strings, so a wrapper sets them.
+    """
+    if not shutil.which("pandoc"):
+        pytest.skip("pandoc not available")
+    filter_path = ASSETS / "_extensions" / "gd-quarto2" / "gd-quarto2.lua"
+    values = ", ".join(f"[ {_lua(key)} ] = {_lua(value)}" for key, value in settings.items())
+    wrapper = tmp_path / "wrapper.lua"
+    wrapper.write_text(
+        f"dofile({json.dumps(str(filter_path))})\n"
+        "local run = Pandoc\n"
+        "function Pandoc(doc)\n"
+        f"  doc.meta['gd-quarto2'] = {{ {values} }}\n"
+        "  return run(doc)\n"
+        "end\n",
+        encoding="utf-8",
+    )
+    page = tmp_path / "page.md"
+    page.write_text(f"---\n{front_matter}---\n\nText.\n", encoding="utf-8")
+    result = subprocess.run(
+        ["pandoc", str(page), f"--lua-filter={wrapper}", "-t", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    pagetitle = json.loads(result.stdout)["meta"].get("pagetitle")
+    return None if pagetitle is None else pagetitle["c"]
+
+
+class TestTitleTemplate:
+    SETTINGS = {"site-title": "Demo", "title-template": "{page_title} · {site_name}"}
+
+    def test_titles_a_page_with_the_template(self, tmp_path: Path):
+        assert _page_title(tmp_path, "title: The `GT` class\n", self.SETTINGS) == (
+            "The GT class · Demo"
+        )
+
+    def test_uses_a_pagetitle_the_page_sets(self, tmp_path: Path):
+        front_matter = "title: A long title\npagetitle: Short\n"
+        assert _page_title(tmp_path, front_matter, self.SETTINGS) == "Short · Demo"
+
+    def test_keeps_keys_in_the_page_title(self, tmp_path: Path):
+        front_matter = "title: 'Use {site_name} %1'\n"
+        assert _page_title(tmp_path, front_matter, self.SETTINGS) == "Use {site_name} %1 · Demo"
+
+    @pytest.mark.parametrize(
+        ("front_matter", "expected"),
+        [("title: Demo\n", None), ('title: ""\n', "Demo"), ("author: A\n", None)],
+    )
+    def test_leaves_the_site_and_untitled_pages_alone(
+        self, tmp_path: Path, front_matter: str, expected: str | None
+    ):
+        assert _page_title(tmp_path, front_matter, self.SETTINGS) == expected
+
+    def test_without_a_template_quarto_2_titles_the_page(self, tmp_path: Path):
+        assert _page_title(tmp_path, "title: Themes\n", {"site-title": "Demo"}) is None
+
+    def test_writes_a_site_title_with_markup_as_text(self, tmp_path: Path):
+        settings = {**self.SETTINGS, "site-title": "**Posit** <b>SDK</b> &amp;  x"}
+        front_matter = "title: Themes\ngd-seo-site-name: x\n"
+        assert _page_title(tmp_path, front_matter, settings) == "Themes · Posit SDK & x"
+        assert _page_title(tmp_path, 'title: ""\ngd-seo-site-name: x\n', settings) == (
+            "Posit SDK & x"
+        )
 
 
 class TestEscapes:

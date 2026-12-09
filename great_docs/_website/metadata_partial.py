@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from .._build import quarto
-from . import i18n, page_dates, quarto_yml, social_cards
+from . import i18n, page_dates, quarto2, quarto_yml, social_cards
 from .seo import title as seo_title
 
 if TYPE_CHECKING:
@@ -108,7 +108,8 @@ def write(
     Start with the bundled partial. Add the configured SEO title template, translations for
     languages other than English, and the Open Graph page type for social cards. Include the
     site build time when `show_dates` is enabled. Write nothing when the Quarto configuration has
-    no HTML format mapping.
+    no HTML format mapping. Quarto 2 ignores the partial, so for a Quarto 2 build its constant
+    lines become header includes and the title template goes to the gd-quarto2 filter.
 
     Parameters
     ----------
@@ -169,11 +170,15 @@ def write(
     _ = (layout.build_dir / FILENAME).write_text(partial, encoding="utf-8")
 
     if quarto.is_q2():
-        # Quarto 2 ignores the partial; the gd-quarto2 filter writes its page tags
+        # Quarto 2 ignores the partial; the gd-quarto2 filter writes its page tags and titles
         header = quarto_yml.includes(quarto_config, "include-in-header")
         for line in constant_lines(partial):
             if {"text": line} not in header:
                 header.append({"text": line})
+        template = seo_title.template(config)
+        if template is not None:
+            settings = cast("dict[str, Any]", quarto_config.setdefault(quarto2.SETTINGS_KEY, {}))
+            settings["title-template"] = template
 
     partials = cast("str | list[str]", html_config.get("template-partials", []))
     if isinstance(partials, str):

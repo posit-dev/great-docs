@@ -4,7 +4,7 @@
 --- from `gd-quarto2` in `_quarto.yml`. Quarto 2 ignores `shift-heading-level-by` for HTML
 --- and the `metadata.html` partial, and writes the Open Graph and Twitter card tags but
 --- `og:type`, so the filter shifts the headings and adds the partial's page tags and
---- `og:type`.
+--- `og:type`. It also titles each page with the partial's SEO title template.
 ---
 --- Quarto 2 also dropped Quarto 1's doubled-brace escape, which shows a cell such as
 --- ```` ```{{python}} ```` with single braces, so the filter removes the extra braces as
@@ -67,6 +67,50 @@ local function raw_markup(value)
     return nil
   end
   return markup
+end
+
+local ENTITIES = { amp = "&", lt = "<", gt = ">", quot = '"', apos = "'", nbsp = "\u{a0}" }
+
+--- The text of raw HTML: its tags dropped and its character references decoded
+--- @param raw string
+--- @return string
+local function html_text(raw)
+  return (raw:gsub("<[^>]*>", ""):gsub("&(#?)([xX]?)(%w+);", function(hash, hex, name)
+    if hash == "" then
+      return ENTITIES[name]
+    end
+    local code = tonumber(name, hex == "" and 10 or 16)
+    return code and utf8.char(code)
+  end))
+end
+
+--- The visible text of a site title written with Markdown or HTML
+--- @param markdown string
+--- @return string
+local function plain_text(markdown)
+  local blocks = pandoc.read(markdown, "markdown").blocks:walk({
+    RawInline = function(raw)
+      if raw.format == "html" then
+        return pandoc.Str(html_text(raw.text))
+      end
+      return {}
+    end,
+  })
+  return (stringify(blocks):gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+
+--- Fill a title template's `{page_title}` and `{site_name}`
+---
+--- Text in the title and site name that looks like a key stays as written.
+--- @param template string
+--- @param page_title string
+--- @param site_name string
+--- @return string
+local function fill_title(template, page_title, site_name)
+  local values = { page_title = page_title, site_name = site_name }
+  return (template:gsub("{([%w_]+)}", function(key)
+    return values[key]
+  end))
 end
 
 -- A code cell's language in doubled braces, e.g. `{{python}}`, with Quarto 1's capture of
@@ -169,6 +213,11 @@ function Pandoc(doc)
     return nil
   end
   local site_title = text(settings["site-title"])
+  -- Great Docs sets `gd-seo-site-name` for a site title with markup, which Quarto 1 writes in
+  -- page titles as plain text
+  if site_title and meta["gd-seo-site-name"] ~= nil then
+    site_title = plain_text(site_title)
+  end
 
   local by = meta["shift-heading-level-by"] or settings["shift-heading-level-by"]
   if type(by) ~= "number" then
@@ -181,6 +230,15 @@ function Pandoc(doc)
   -- Quarto 1 titles a page with an empty title after the site
   if meta.title ~= nil and text(meta.title) == nil and meta.pagetitle == nil and site_title then
     doc.meta.pagetitle = pandoc.MetaString(site_title)
+  end
+
+  -- Quarto 1 titles a page whose title isn't the site title with the template. Quarto 2
+  -- keeps a title set here, unless it's the page's own title (from a template of
+  -- `{page_title}` alone), which it follows with " – " and the site title.
+  local template = text(settings["title-template"])
+  local page_title = text(doc.meta.pagetitle) or text(doc.meta.title)
+  if template and site_title and page_title and page_title ~= site_title then
+    doc.meta.pagetitle = pandoc.MetaString(fill_title(template, page_title, site_title))
   end
 
   local tags = partial_tags(meta)

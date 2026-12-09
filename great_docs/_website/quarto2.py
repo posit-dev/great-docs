@@ -52,6 +52,8 @@ def adapt_config(quarto_config: dict[str, Any]) -> dict[str, Any]:
 
     - Quarto 2 writes `search.json` only on request; the site's search and AI agent files
       read it.
+    - Quarto 2 runs the HTML format's `filters` in place of the top-level ones, where Quarto 1
+      runs the top-level ones and then the format's, so the format's join the top-level ones.
     - Quarto 2 ignores `shift-heading-level-by` for HTML, so the setting moves to the
       gd-quarto2 filter, which runs first. Quarto 2 writes the Open Graph and Twitter card
       tags but `og:type`, which the filter adds when the site has cards.
@@ -104,9 +106,13 @@ def adapt_config(quarto_config: dict[str, Any]) -> dict[str, Any]:
             if isinstance(navbar.get("logo"), str):
                 navbar["logo"] = {"light": navbar["logo"], "dark": dark}
 
+    filters = quarto_yml.entries(adapted, "filters")
     html: Any = adapted.get("format", {}).get("html")
     if isinstance(html, dict):
         html = cast("dict[str, Any]", html)
+        if "filters" in html:
+            filters.extend(quarto_yml.entries(html, "filters"))
+            del html["filters"]
         if "shift-heading-level-by" in html:
             settings["shift-heading-level-by"] = html.pop("shift-heading-level-by")
         if "syntax-highlighting" not in html and "highlight-style" not in html:
@@ -122,7 +128,6 @@ def adapt_config(quarto_config: dict[str, Any]) -> dict[str, Any]:
             html["theme"] = _with_stylesheet(theme)
     adapted[SETTINGS_KEY] = settings
 
-    filters = quarto_yml.entries(adapted, "filters")
     filters[:] = [FILTER, *(entry for entry in filters if entry != FILTER)]
 
     project = cast("dict[str, Any]", adapted.setdefault("project", {}))
