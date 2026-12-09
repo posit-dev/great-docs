@@ -9,3 +9,71 @@
 #quarto-document-content > .page-navigation {
   margin-top: 2rem;
 }
+
+// Quarto 2 writes a definition with one paragraph as `<dd>` text, with no `<p>` (Quarto 1
+// writes `<dd><p>` for a loose definition list, as in an API reference's parameters), so the
+// theme's rule for inline code in a paragraph misses it. Give it the same rule.
+dd code:not(.sourceCode) {
+  $calculated-bg: if(
+    variable-exists(code-bg),
+    if(
+      $code-bg == $gray-100 and variable-exists(code-block-bg-color),
+      $code-block-bg-color,
+      $code-bg
+    ),
+    null
+  );
+
+  @if variable-exists(mono-background-color) {
+    background-color: $mono-background-color;
+  } @else if variable-exists(calculated-bg) {
+    background-color: $calculated-bg;
+  }
+
+  @if variable-exists(code-padding) {
+    padding: $code-padding;
+  } @else if variable-exists(code-bg) {
+    padding: 0.2em;
+  } @else if variable-exists(mono-background-color) {
+    padding: 0.2em;
+  }
+}
+
+// Quarto 1 wraps each grid listing card in one link, with no underline and the text color.
+// Quarto 2 links the card's image, title and description each on its own, puts the image and
+// the author and date in paragraphs, gives the title an anchor link and a heading's margin,
+// and ends the card with an attribution div even when the card shows no author or date. Give
+// the cards Quarto 1's look.
+.quarto-grid-item.card {
+  a.listing-title,
+  .listing-description a {
+    &,
+    &:hover {
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+
+  .card-img-top > p {
+    margin-bottom: 0;
+  }
+
+  .post-contents > h5 {
+    margin-bottom: 0.1em;
+
+    > .anchorjs-link {
+      display: none;
+    }
+  }
+
+  // The space above the attribution moves to its author and date, so an empty one takes none
+  .card-attribution {
+    padding-top: 0;
+    justify-content: space-between;
+
+    > * {
+      margin-top: 1em;
+      margin-bottom: 0;
+    }
+  }
+}
