@@ -419,6 +419,30 @@ class TestGenerateToolPage:
         ) in content
         assert "\"globs\": ['*.py']" in content
 
+    def test_descriptions_are_escaped_for_quarto_2(self, monkeypatch: pytest.MonkeyPatch):
+        """
+        Quarto 2 rejects braces outside attribute syntax, which a description can hold as text
+        """
+        monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+        tool = self._tool(
+            description="Sets {a}. Then {b}.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "thresholds": {"type": "object", "description": "Example: {'warning': 0.1}."}
+                },
+            },
+        )
+        content = _generate_tool_page(tool, "my-server")
+        assert r"Sets \{a\}." in content
+        assert r"Then \{b\}." in content
+        assert r":   Example: \{'warning': 0.1\}." in content
+
+    def test_descriptions_are_unchanged_for_quarto_1(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+        tool = self._tool(description="Sets {a}.")
+        assert "Sets {a}." in _generate_tool_page(tool, "my-server")
+
     def test_no_parameters_section_without_schema(self):
         content = _generate_tool_page(self._tool(), "my-server")
         assert "doc-parameters" not in content
@@ -583,6 +607,29 @@ class TestGeneratePromptPage:
         content = _generate_prompt_page(prompt, "my-server")
         assert "audience" in content
         assert "required" not in content
+
+    def test_argument_description_is_escaped_for_quarto_2(self, monkeypatch: pytest.MonkeyPatch):
+        """
+        FastMCP ends the description of an argument that isn't a string with its JSON schema
+        """
+        monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+        prompt = {
+            "name": "p",
+            "description": "",
+            "arguments": [
+                {
+                    "name": "n",
+                    "description": (
+                        "Count.\n\nProvide a value matching the following JSON schema: "
+                        '{"anyOf":[{"type":"integer"},{"type":"null"}]}.'
+                    ),
+                    "required": False,
+                }
+            ],
+            "messages": [],
+        }
+        content = _generate_prompt_page(prompt, "my-server")
+        assert r'\{"anyOf":\[\{"type":"integer"\},\{"type":"null"\}\]\}.' in content
 
     def test_messages_rendered_as_callouts(self):
         prompt = {
