@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .._apiref._format import escape_prose
 from .._translations import translate
 from .._website.head import raw_inline
 
@@ -747,7 +748,7 @@ def _generate_mcp_index_page(
         lines.append("")
         for tool in section["tools"]:
             name = tool["name"]
-            desc = _first_sentence(tool["description"])
+            desc = escape_prose(_first_sentence(tool["description"]))
             safe_name = name.replace("-", "_")
             lines.append(
                 f"[{name}]({safe_name}.qmd){{.doc-function .doc-label .doc-label-mcp-tool}}"
@@ -762,7 +763,7 @@ def _generate_mcp_index_page(
         lines.append("")
         for r in server_info["resources"]:
             name = r["name"]
-            desc_line = _first_sentence(r.get("description", "") or "")
+            desc_line = escape_prose(_first_sentence(r.get("description", "") or ""))
             safe = re.sub(r"[^a-zA-Z0-9_]", "_", name)
             lines.append(
                 f"[{name}](resource_{safe}.qmd){{.doc-function .doc-label .doc-label-mcp-resource}}"
@@ -778,7 +779,7 @@ def _generate_mcp_index_page(
         lines.append("")
         for t in resource_templates:
             name = t["name"]
-            desc_line = _first_sentence(t.get("description", "") or "")
+            desc_line = escape_prose(_first_sentence(t.get("description", "") or ""))
             safe = re.sub(r"[^a-zA-Z0-9_]", "_", name)
             lines.append(
                 f"[{name}](template_{safe}.qmd)"
@@ -794,7 +795,7 @@ def _generate_mcp_index_page(
         lines.append("")
         for p in server_info["prompts"]:
             name = p["name"]
-            desc_line = _first_sentence(p.get("description", "") or "")
+            desc_line = escape_prose(_first_sentence(p.get("description", "") or ""))
             safe = name.replace("-", "_")
             lines.append(
                 f"[{name}](prompt_{safe}.qmd){{.doc-function .doc-label .doc-label-mcp-prompt}}"
@@ -837,7 +838,7 @@ def _generate_tool_page(
         if not short_desc.endswith("."):
             short_desc += "."
         lines.append("::: {.doc-subject}")
-        lines.append(short_desc)
+        lines.append(escape_prose(short_desc))
         lines.append(":::")
         lines.append("")
 
@@ -845,7 +846,7 @@ def _generate_tool_page(
             extended = ". ".join(sentences[1:]).strip()
             if extended:
                 lines.append("::: {.doc-text}")
-                lines.append(extended)
+                lines.append(escape_prose(extended))
                 lines.append(":::")
                 lines.append("")
 
@@ -908,7 +909,7 @@ def _generate_tool_page(
             # Description as definition-list body
             desc_parts = []
             if param_desc:
-                desc_parts.append(param_desc)
+                desc_parts.append(escape_prose(param_desc))
             if "enum" in param_info:
                 values = ", ".join(f"`{v}`" for v in param_info["enum"])
                 desc_parts.append(f"Allowed values: {values}")
@@ -954,7 +955,7 @@ def _generate_resource_page(
 
     if description:
         lines.append("::: {.doc-subject}")
-        lines.append(description)
+        lines.append(escape_prose(description))
         lines.append(":::")
         lines.append("")
 
@@ -1001,7 +1002,7 @@ def _generate_resource_template_page(
 
     if description:
         lines.append("::: {.doc-subject}")
-        lines.append(description)
+        lines.append(escape_prose(description))
         lines.append(":::")
         lines.append("")
 
@@ -1069,7 +1070,7 @@ def _generate_prompt_page(
 
     if description:
         lines.append("::: {.doc-subject}")
-        lines.append(description)
+        lines.append(escape_prose(description))
         lines.append(":::")
         lines.append("")
 
@@ -1091,7 +1092,7 @@ def _generate_prompt_page(
 
             desc_parts = []
             if arg_desc:
-                desc_parts.append(arg_desc)
+                desc_parts.append(escape_prose(arg_desc))
             if is_required:
                 desc_parts.append("[required]{.badge .bg-primary}")
             desc_text = " ".join(desc_parts) if desc_parts else "No description."
