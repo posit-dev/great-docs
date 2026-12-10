@@ -768,7 +768,8 @@ def _card_grid(entries: Sequence[Page], opener: str, *, image: bool | None) -> s
     parts = [opener]
     for entry in entries:
         parts.append(
-            f'<a href="{html.escape(entry["filename"])}" class="section-card" style="{card_style}">'
+            f'<a href="{html.escape(_card_href(entry["filename"]))}" class="section-card" '
+            f'style="{card_style}">'
         )
         show_image = image if image is not None else bool(entry.get("image"))
         if show_image:
@@ -781,6 +782,31 @@ def _card_grid(entries: Sequence[Page], opener: str, *, image: bool | None) -> s
         parts.append("</a>")
     parts[-1] = parts[-1] + "</div>"
     return "\n".join(parts)
+
+
+def _card_href(filename: str) -> str:
+    """
+    Return the link of a card to the page `filename`
+
+    Quarto points a link to a page's source at its HTML output, but Quarto 2 doesn't in
+    raw HTML, where the cards are. So under Quarto 2 the link is to the output.
+
+    Parameters
+    ----------
+    filename
+        The page's path in its section, as published.
+
+    Returns
+    -------
+    :
+        The link.
+    """
+    from .._build import quarto
+
+    path = PurePosixPath(filename)
+    if not quarto.is_q2() or path.suffix.lower() not in _CONTENT_SUFFIXES:
+        return filename
+    return str(path.with_suffix(".html"))
 
 
 def _flat_cards(entries: Sequence[Page], columns: int) -> str:

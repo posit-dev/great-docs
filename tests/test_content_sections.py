@@ -334,6 +334,34 @@ def test_card_index_lists_each_page_but_the_index():
     assert content.count("section-card-desc") == 1
 
 
+def test_card_index_links_to_html_outputs_for_quarto_2(monkeypatch: pytest.MonkeyPatch):
+    # Quarto 2 doesn't point links to a page's source at its output in raw HTML
+    monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+    pages: list[sections.Page] = [
+        {"filename": "basics/intro.qmd", "title": "Intro", "description": ""},
+        {"filename": "notes.md", "title": "Notes", "description": ""},
+        {"filename": "demo.ipynb", "title": "Demo", "description": ""},
+    ]
+
+    content = sections.card_index("Recipes", pages, index_groups=False)
+
+    assert 'href="basics/intro.html"' in content
+    assert 'href="notes.html"' in content
+    assert 'href="demo.html"' in content
+    assert ".qmd" not in content
+
+
+def test_card_index_links_to_page_sources_for_quarto_1(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+    pages: list[sections.Page] = [
+        {"filename": "basics/intro.qmd", "title": "Intro", "description": ""},
+    ]
+
+    content = sections.card_index("Recipes", pages, index_groups=False)
+
+    assert 'href="basics/intro.qmd"' in content
+
+
 def test_card_index_without_pages():
     assert "*No pages found.*" in sections.card_index("Empty", [])
 
