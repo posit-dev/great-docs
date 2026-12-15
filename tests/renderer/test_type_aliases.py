@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import textwrap
 
@@ -128,6 +129,11 @@ def _render_alias(source: str, name: str) -> str:
     return render_code_variable(source, name)
 
 
+def _without_type_links(qmd: str) -> str:
+    """Replace each type link in rendered qmd with its text"""
+    return re.sub(r"\[([^\[\]]*)\]\(`[^`]*`\)\{\.gd-type-link\}", r"\1", qmd)
+
+
 def test_reported_crash_no_longer_raises():
     """The reproducer from issue #288."""
     source = 'from typing import Literal\n\ntype Contract = Literal["a", "b"]\n'
@@ -192,12 +198,14 @@ def test_reported_crash_no_longer_raises():
     ],
 )
 def test_signature_rendering(source: str, name: str, expected: str):
-    assert expected in _render_alias(source, name)
+    assert expected in _without_type_links(_render_alias(source, name))
 
 
 def test_signature_escapes_stars_and_brackets_for_quarto_2(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
-    rendered = _render_alias("type Variadic[T, *Ts] = tuple[T, *Ts]\n", "Variadic")
+    rendered = _without_type_links(
+        _render_alias("type Variadic[T, *Ts] = tuple[T, *Ts]\n", "Variadic")
+    )
     assert (
         "[type]{.doc-type-alias-keyword .kw} [Variadic\\[T, \\*Ts\\]]{.doc-parameter-name}"
         " [=]{.doc-parameter-default-sep .op}"
@@ -320,7 +328,7 @@ def test_docstring_is_rendered():
 def test_recursive_alias_renders():
     """Lazy evaluation means the value is never resolved, so this must not raise."""
     qmd = _render_alias("type Recursive = Recursive | None\n", "Recursive")
-    assert "[Recursive | None]{.doc-parameter-default}" in qmd
+    assert "[[Recursive](`package.Recursive`){.gd-type-link} | None]{.doc-parameter-default}" in qmd
 
 
 def test_forward_reference_alias_renders():
@@ -492,7 +500,7 @@ def test_api_reference_builds_with_a_type_alias(monkeypatch, tmp_path):
     ref.build()
 
     assert (tmp_path / "reference" / "index.qmd").exists()
-    contract_qmd = (tmp_path / "reference" / "Contract.qmd").read_text()
+    contract_qmd = _without_type_links((tmp_path / "reference" / "Contract.qmd").read_text())
     assert "A contract kind." in contract_qmd
     assert "doc-type-alias" in contract_qmd
     assert "doc-label-typealias" in contract_qmd
