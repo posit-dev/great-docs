@@ -508,6 +508,13 @@ section:has(> h2.doc-notes, > h3.doc-notes) {
    text-decoration: none;
 }
 
+// A name in a type that links to its documentation looks like a link in prose
+#{$docstring-sections} dt code a.gd-type-link,
+.doc-signature > p > code a.gd-type-link {
+   color: var(--gd-link-color);
+   text-decoration: underline;
+}
+
 // Rules between the members of a group: solid after the summary table,
 // dotted between members. Drawn as a block before the member's heading so
 // that the margins collapse as they would around an `<hr>`. The responsive
