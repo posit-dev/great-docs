@@ -54,6 +54,8 @@ QUALNAME_RE = re.compile(
     flags=re.MULTILINE,
 )
 
+_DOTTED_NAME_RE = re.compile(rf"^{_qualname}$")
+
 SEE_ALSO_MULTILINEITEM_RE = re.compile(r"\n +")
 
 # quotes in inline <code> are converted to curly quotes.
@@ -165,6 +167,32 @@ def code_html(content: str) -> str:
     if not _is_q2():
         return Code(content).html
     return f"`<code>`{{=html}}{content}`</code>`{{=html}}"
+
+
+def type_link(text: str, path: str) -> str:
+    """
+    Write a name in a type annotation as a reference for the interlinks filter
+
+    The filter links the name to the object's documentation, on this site or in a linked
+    project. A name it cannot resolve, such as a builtin with no inventory, stays as its
+    text, without the warning an unresolved reference in prose gets.
+
+    Parameters
+    ----------
+    text
+        The name as Markdown text.
+    path
+        The object's full path, such as `pandas.DataFrame`.
+
+    Returns
+    -------
+    :
+        The name as a Markdown link with the `gd-type-link` class, or the text alone when
+        the path is not a dotted name, as for a type parameter's `pkg.Alias[T]`.
+    """
+    if not _DOTTED_NAME_RE.match(path):
+        return text
+    return str(InterLink(text, path, attr=Attr(classes=["gd-type-link"])))
 
 
 _CODE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
