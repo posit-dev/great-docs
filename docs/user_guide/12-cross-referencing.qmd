@@ -353,6 +353,26 @@ This is useful when a word happens to match a documented symbol but you are refe
 else in context. You only need this occasionally; most autolinks are helpful and should be left in
 place.
 
+## Links in Type Annotations
+
+The types in a parameter, return, or attribute entry link each name they mention to its
+documentation, with no markup at all. Given this signature:
+
+```python
+def fit(model: Model, data: pd.DataFrame | None = None) -> dict[str, Model]:
+    ...
+```
+
+`Model` links to its page in your reference wherever it appears, and `pd.DataFrame` links to
+Pandas' page for `pandas.DataFrame` when Pandas is one of your
+[sources](#linking-to-another-project). A name is looked up by the path it was imported from, so
+`pd` needs no alias for this. Add Python's standard library as a source, as
+[Configuration](05-configuration.qmd#interlinks) shows, and builtins such as `dict` and `str` link
+too.
+
+A name that resolves nowhere is shown as plain text, without a warning in the build log. The
+signature in the Usage block stays unlinked.
+
 ## Best Practices for Linking
 
 Cross-references make documentation much more navigable, but a few guidelines help keep them useful
