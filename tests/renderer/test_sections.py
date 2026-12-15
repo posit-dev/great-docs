@@ -650,7 +650,7 @@ def test_attributes_section_on_a_function_or_attribute_renders(name: str) -> Non
 
     assert qmd.count("## Attributes {.doc-attributes}") == 1
     assert "[background]{.doc-parameter-name}" in qmd
-    assert "[str]{.doc-parameter-annotation}" in qmd
+    assert "[[str](`str`){.gd-type-link}]{.doc-parameter-annotation}" in qmd
     assert "The background colour." in qmd
 
 
@@ -671,7 +671,7 @@ def test_attributes_section_on_a_type_alias_renders() -> None:
 
     assert qmd.count("## Attributes {.doc-attributes}") == 1
     assert "[size]{.doc-parameter-name}" in qmd
-    assert "[int]{.doc-parameter-annotation}" in qmd
+    assert "[[int](`int`){.gd-type-link}]{.doc-parameter-annotation}" in qmd
     assert "The current size of the index." in qmd
 
 

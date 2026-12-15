@@ -254,6 +254,7 @@ def reference_from_options(
         reference_index_title=block.get("title", "Function reference"),
         reference_desc=block.get("desc"),
         reference_show_bases=block.get("show_bases", False),
+        reference_type_links=block.get("type_links", True),
         reference_output=block.get("dir", "reference"),
         parser=block.get("parser", "numpy"),
         dynamic=block.get("dynamic"),

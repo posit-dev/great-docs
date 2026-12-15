@@ -294,7 +294,10 @@ end
 --- Resolve an explicit reference
 ---
 --- With `linked` false, a resolved reference renders as it would unresolved,
---- with the resolved display text.
+--- with the resolved display text. A name in a type annotation, which has the
+--- `gd-type-link` class, keeps the class when it resolves and stays as its
+--- text without a warning when it does not: `str` or a type from a project
+--- with no inventory is not a mistake in the docstring.
 --- @param link table
 --- @param linked boolean
 local function reference(link, linked)
@@ -307,8 +310,9 @@ local function reference(link, linked)
 
   local entry = lookup(ref, false)
   local authored = #link.content > 0
+  local type_name = link.classes:includes("gd-type-link")
 
-  if not entry then
+  if not entry and not type_name then
     quarto.log.warning("interlinks: no match for " .. ref.name)
   end
 
@@ -322,7 +326,8 @@ local function reference(link, linked)
   end
 
   if authored then
-    return make_link(link.content, entry.uri, { "gdls-link" }), false
+    local classes = type_name and { "gdls-link", "gd-type-link" } or { "gdls-link" }
+    return make_link(link.content, entry.uri, classes), false
   end
 
   -- The anchor carries the monospace styling itself, so the text is plain.

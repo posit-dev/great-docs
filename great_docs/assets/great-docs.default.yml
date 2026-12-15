@@ -495,6 +495,7 @@ csl: null
 #   output: reference          # URL path of the API, CLI and MCP references. Use a
 #                              # relative path such as `api` or `pkg/python`.
 #   show_bases: false          # Show each class's direct base classes
+#   type_links: true           # Link the names in parameter and return types
 #   include_empty: false       # Include members without docstrings
 #   package: example.core      # Default scope for the names in the sections
 #   sections:                  # The sections, written as in the list form above

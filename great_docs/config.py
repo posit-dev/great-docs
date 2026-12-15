@@ -185,7 +185,7 @@ class Config:
         self._validate_reference_packages(reference)
         if isinstance(reference, dict):
             options = cast("ConfigDict", reference)
-            for key in ("show_bases", "sidebar", "include_empty"):
+            for key in ("show_bases", "type_links", "sidebar", "include_empty"):
                 if key in options and not isinstance(options[key], bool):
                     raise ConfigError(f"{self.config_path}: reference.{key} must be true or false.")
             self._validate_reference_output(options.get("output"), self.config_path)
@@ -1755,6 +1755,14 @@ class Config:
         reference = self["reference"]
         return (
             isinstance(reference, dict) and cast("ConfigDict", reference).get("show_bases") is True
+        )
+
+    @property
+    def reference_type_links(self) -> bool:
+        """Whether the names in parameter, return and attribute types link to their pages"""
+        reference = self["reference"]
+        return not (
+            isinstance(reference, dict) and cast("ConfigDict", reference).get("type_links") is False
         )
 
     @property

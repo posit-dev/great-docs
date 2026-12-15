@@ -1342,6 +1342,20 @@ reference:
 Great Docs still discovers sections automatically. To provide your own sections, put them under
 `reference.sections` alongside `show_bases`.
 
+### Type Links
+
+Each name in a parameter, return or attribute type links to its documentation, on your site or
+in a project listed under [`interlinks.sources`](#interlinks). Set `reference.type_links` to
+`false` to show the types as plain text instead. The setting defaults to `true`.
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  type_links: false
+```
+
+See [Links in Type Annotations](12-cross-referencing.qmd#links-in-type-annotations) for how
+the names are resolved.
+
 ### Page Title and Description
 
 You can set a custom heading and introductory paragraph for the API reference index page:

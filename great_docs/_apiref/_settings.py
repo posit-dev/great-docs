@@ -120,11 +120,15 @@ class Settings:
 
     show_bases: bool = False
     """Whether class documentation lists direct base classes"""
+    type_links: bool = True
+    """Whether the names in parameter, return and attribute types link to their pages"""
 
     def __post_init__(self) -> None:
         """Validate display and member placement settings"""
         if not isinstance(cast("object", self.show_bases), bool):
             raise ValueError("`show_bases` must be true or false.")
+        if not isinstance(cast("object", self.type_links), bool):
+            raise ValueError("`type_links` must be true or false.")
         same_page = cast("object", self.members_on_same_page)
         if same_page is not None and not isinstance(same_page, bool):
             raise ValueError("Global `members_on_same_page` must be true, false or null.")
@@ -177,4 +181,5 @@ class Settings:
             lang=config.lang,
             source_links=source_links or SourceLinks(),
             show_bases=config.reference_show_bases,
+            type_links=config.reference_type_links,
         )

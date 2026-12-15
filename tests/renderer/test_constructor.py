@@ -193,8 +193,14 @@ class Yaml:
     assert not caplog.records
 
     qmd = _render(yaml, Settings(parser="google"))
-    assert "[value]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [Any]" in qmd
-    assert "[tag]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep} [str | None]" in qmd
+    assert (
+        "[value]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep}"
+        " [[Any](`typing.Any`){.gd-type-link}]"
+    ) in qmd
+    assert (
+        "[tag]{.doc-parameter-name}[:]{.doc-parameter-annotation-sep}"
+        " [[str](`str`){.gd-type-link} | None]"
+    ) in qmd
 
 
 def test_class_docstring_keeps_warnings_for_unknown_parameters(tmp_path, caplog):
