@@ -39,6 +39,11 @@ def _run_filter_over_written_index(markdown: str, index: Index, tmp_path: Path) 
 
 def _render(markdown: str, project: Path, tmp_path: Path) -> str:
     """Run Pandoc with the filter over `markdown` and return its native AST"""
+    return _pandoc(markdown, project, tmp_path).stdout
+
+
+def _pandoc(markdown: str, project: Path, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    """Run Pandoc with the filter over `markdown`, which writes each warning to stderr"""
     if not shutil.which("pandoc"):
         pytest.skip("pandoc not available")
 
@@ -48,7 +53,7 @@ def _render(markdown: str, project: Path, tmp_path: Path) -> str:
         f"""
 quarto = {{
   project = {{ offset = {json.dumps(str(project))} }},
-  log = {{ warning = function(...) end }},
+  log = {{ warning = function(msg) io.stderr:write("WARNING " .. msg .. "\\n") end }},
 }}
 return dofile({json.dumps(str(_FILTER))})
 """,
@@ -58,13 +63,12 @@ return dofile({json.dumps(str(_FILTER))})
     doc = tmp_path / "doc.md"
     doc.write_text(markdown, encoding="utf-8")
 
-    result = subprocess.run(
+    return subprocess.run(
         ["pandoc", str(doc), f"--lua-filter={wrapper}", "-t", "native"],
         capture_output=True,
         text=True,
         check=True,
     )
-    return result.stdout
 
 
 _INDEX = """
@@ -268,6 +272,54 @@ def test_the_filter_degrades_without_breaking(markdown, present, absent, tmp_pat
         assert fragment in out
     for fragment in absent:
         assert fragment not in out
+
+
+def _filter_warnings(markdown: str, tmp_path: Path) -> tuple[str, str]:
+    """Return the native AST and the warnings for `markdown` over the contract index"""
+    project = tmp_path / "proj"
+    (project / "_inv").mkdir(parents=True)
+    (project / "_inv" / "index.lua").write_text(_CONTRACT_INDEX, encoding="utf-8")
+    result = _pandoc(markdown, project, tmp_path)
+    return result.stdout, result.stderr
+
+
+def test_a_type_link_keeps_its_class_and_takes_no_code_font(tmp_path):
+    """Link a name in a type with the link class and its own, inside the annotation's code"""
+    out, warnings = _filter_warnings(
+        "<code>[[Thing](`mypkg.Thing`){.gd-type-link}]{.doc-parameter-annotation}</code>\n",
+        tmp_path,
+    )
+
+    assert '[ "gdls-link" , "gd-type-link" ]' in out
+    assert "/reference/Thing.html" in out
+    assert "gdls-code" not in out
+    assert not warnings
+
+
+def test_a_type_link_through_an_alias_reaches_another_project(tmp_path):
+    """Link a name in a type, written through a module alias, to another project's page"""
+    out, _ = _filter_warnings("[np.ndarray](`numpy.ndarray`){.gd-type-link}\n", tmp_path)
+
+    assert "numpy.org/doc/stable/ndarray.html" in out
+
+
+@pytest.mark.parametrize(
+    "markdown", ["[str](`str`){.gd-type-link}", "## [str](`str`){.gd-type-link}"]
+)
+def test_an_unresolved_type_link_is_text_without_a_warning(markdown, tmp_path):
+    """Show a name in a type that resolves nowhere as its text, and do not warn about it"""
+    out, warnings = _filter_warnings(markdown + "\n", tmp_path)
+
+    assert 'Str "str"' in out
+    assert "Link" not in out
+    assert not warnings
+
+
+def test_an_unresolved_reference_in_prose_still_warns(tmp_path):
+    """Warn about an authored reference that resolves nowhere"""
+    _, warnings = _filter_warnings("See [](`mypkg.Missing`).\n", tmp_path)
+
+    assert "interlinks: no match for mypkg.Missing" in warnings
 
 
 @pytest.mark.parametrize(
