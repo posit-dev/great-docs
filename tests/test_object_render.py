@@ -41,10 +41,10 @@ class TestRenderAnnotationTildePrefix:
         fake_attr.annotation = mock_expr
         fake_attr.kind = gf.Kind("attribute")
 
-        fake_self = types.SimpleNamespace(obj=fake_attr)
+        fake_self = types.SimpleNamespace(obj=fake_attr, settings=Settings())
 
         result = cls.__dict__["render_annotation"](fake_self, annotation=mock_expr)
-        assert "Widget" in result
+        assert "[Widget](`mod.sub.Widget`){.gd-type-link}" in result
 
 
 class TestRenderModulesSection:
