@@ -373,6 +373,13 @@ too.
 A name that resolves nowhere is shown as plain text, without a warning in the build log. The
 signature in the Usage block stays unlinked.
 
+To show every type as plain text, turn the links off:
+
+```{.yaml filename="docs/great-docs.yml"}
+reference:
+  type_links: false
+```
+
 ## Best Practices for Linking
 
 Cross-references make documentation much more navigable, but a few guidelines help keep them useful
