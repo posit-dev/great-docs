@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 
 import griffe as gf
 import pytest
@@ -10,6 +11,11 @@ import pytest
 from great_docs._apiref._format import type_link
 from great_docs._apiref._settings import Settings
 from great_docs._apiref._tools import _render
+from great_docs._apiref.api_reference import APIReference
+from great_docs._apiref.spec import ReferenceSpec
+from great_docs._reference.block import configure
+from great_docs.config import ConfigError
+from tests.support import reference_from_options, write_config
 
 MODELS = '''\
 class Model:
@@ -127,3 +133,47 @@ def test_type_links_escape_names_for_quarto_2(monkeypatch: pytest.MonkeyPatch):
     '''
     qmd = render_code_variable(textwrap.dedent(source), "f")
     assert "[list](`list`){.gd-type-link}\\[[\\_Base](`package._Base`){.gd-type-link}\\]" in qmd
+
+
+def test_the_setting_off_writes_types_as_text():
+    files = {"__init__.py": MODELS + "\n\n" + OPS.replace("from .models import Model\n", "")}
+    with gf.temporary_visited_package("tlpkg", files) as package:
+        qmd = _render(package["fit"], Settings(type_links=False))
+    assert "gd-type-link" not in qmd
+    assert _annotation(qmd, "model") == "[Model]{.doc-parameter-annotation}"
+
+
+@pytest.mark.parametrize("value", [None, "true", 0, []])
+def test_type_links_requires_a_boolean(tmp_path: Path, value: object) -> None:
+    with pytest.raises(ConfigError, match=r"reference\.type_links must be true or false"):
+        write_config(tmp_path, {"reference": {"type_links": value}})
+    with pytest.raises(ValueError, match="type_links.*must be true or false"):
+        reference_from_options({"package": "tlpkg", "type_links": value})
+
+
+@pytest.mark.parametrize("enabled", [True, False, None])
+def test_type_links_setting_reaches_the_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool | None
+) -> None:
+    package = tmp_path / "tlsite"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "from .models import Model\nfrom .ops import fit\n\n__all__ = ['Model', 'fit']\n",
+        encoding="utf-8",
+    )
+    (package / "models.py").write_text(MODELS, encoding="utf-8")
+    (package / "ops.py").write_text(OPS, encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    reference = {} if enabled is None else {"type_links": enabled}
+    config = write_config(tmp_path, {"reference": reference})
+    specification = ReferenceSpec("tlsite", config.reference)
+    quarto = {}
+    configure(config, quarto, specification)
+    linked = enabled is not False
+    assert ("type_links" in quarto["api-reference"]) is not linked
+    APIReference(config, specification).build()
+
+    page = (tmp_path / "reference/fit.qmd").read_text(encoding="utf-8")
+    assert ("[Model](`tlsite.models.Model`){.gd-type-link}" in page) is linked
