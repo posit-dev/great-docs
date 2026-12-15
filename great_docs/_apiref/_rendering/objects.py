@@ -57,6 +57,7 @@ from .._format import (
     pretty_code,
     render_formatted_expr,
     repr_obj,
+    type_link,
 )
 from ._context import RenderContext, _RenderingPurpose
 from ._section_dispatch import SECTION_METHOD
@@ -314,6 +315,9 @@ class ObjectRenderer(BaseRenderer):
         """
         Render an annotation as highlighted inline content
 
+        Each name links to the object's documentation, on this site or in a linked
+        project, when the interlinks filter can resolve it, and reads as text otherwise.
+
         Parameters
         ----------
         annotation
@@ -341,7 +345,7 @@ class ObjectRenderer(BaseRenderer):
 
         def _render(ann: Annotation | None) -> str:
             """
-            Render one annotation fragment without resolving cross references
+            Render one annotation fragment, with each name as a type link
 
             Parameters
             ----------
@@ -351,9 +355,8 @@ class ObjectRenderer(BaseRenderer):
             Returns
             -------
             :
-                The fragment as plain text, with names escaped for Markdown.
+                The fragment as Markdown, with names escaped and written as type links.
             """
-            # Recursively render annotation as plain text (no links)
             if ann is None:
                 return ""
             elif isinstance(ann, str):
@@ -361,7 +364,7 @@ class ObjectRenderer(BaseRenderer):
                 # and the brackets of `list[str]`
                 return escape_code_text(repr_obj(ann))
             elif isinstance(ann, gf.ExprName):
-                return markdown_escape(ann.name)
+                return type_link(markdown_escape(ann.name), ann.canonical_path)
             else:
                 assert isinstance(ann, gf.Expr)
                 if isinstance(ann, gf.ExprSubscript) and ann.canonical_name == "InitVar":
@@ -369,7 +372,12 @@ class ObjectRenderer(BaseRenderer):
                 # A type annotation with ~ removes the qualname prefix
                 path_str = ann.canonical_path
                 if path_str[0] == "~":
-                    return ann.canonical_name
+                    return type_link(ann.canonical_name, path_str[1:])
+                # `pd.DataFrame` names one object, `pandas.DataFrame`, so it is one link
+                if isinstance(ann, gf.ExprAttribute) and all(
+                    isinstance(part, (gf.ExprName, str)) for part in ann
+                ):
+                    return type_link(markdown_escape(str(ann)), path_str)
                 return "".join(_render(a) for a in ann)
 
         return pretty_code(str(_render(annotation)))
