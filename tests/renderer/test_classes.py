@@ -51,7 +51,8 @@ def test_dataclass_parameters():
         Ensure that a parameter is rendered
         """
         assert f"<code>[{name}]{{.doc-parameter-name}}" in qmd
-        assert f"[{annotation}]{{.doc-parameter-annotation}}" in qmd
+        link = f"[{annotation}](`{annotation}`){{.gd-type-link}}"
+        assert f"[{link}]{{.doc-parameter-annotation}}" in qmd
         assert f"[[{default}]{{.{co}}}]{{.doc-parameter-default}}</code>" in qmd
 
     assert "## Init Parameters {.doc-init-parameters}" in qmd
