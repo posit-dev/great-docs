@@ -828,9 +828,9 @@ class TestHeroTagline:
         assert cfg.hero_tagline == "A great package"
 
     def test_suppressed(self, tmp_project: Path):
-        """Covers line 602 (hero tagline = false → None)."""
+        """Covers line 602 (hero tagline = false → "")."""
         cfg = write_config(tmp_project, "hero:\n  tagline: false\n")
-        assert cfg.hero_tagline is None
+        assert cfg.hero_tagline == ""
 
 
 class TestHeroBadges:

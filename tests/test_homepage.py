@@ -552,6 +552,18 @@ def test_hero_shows_markup_characters_as_written(tmp_path: Path):
     assert {"alt": badge["alt"], "src": badge["img"]} in markup.attrs
 
 
+def test_hero_tagline_false_hides_the_description(tmp_path: Path):
+    _ = (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "pkg"\ndescription = "The package description"\n', encoding="utf-8"
+    )
+    _ = write_config(tmp_path, {"hero": {"name": "Pkg", "tagline": False}})
+
+    html, _ = homepage_hero(GreatDocs(project_path=tmp_path))
+
+    assert "Pkg" in html
+    assert "gd-hero-tagline" not in html
+
+
 def test_sidebar_shows_markup_characters_as_written(tmp_path: Path):
     _ = (tmp_path / "pyproject.toml").write_text('[project]\nname = "pkg"\n', encoding="utf-8")
     author = {
