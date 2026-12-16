@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
-from .._yaml import split_front_matter
+from .._yaml import YamlMapping, split_front_matter
 from . import notebooks, publish
 from .naming import (
     DEFAULT_USER_GUIDE_OUTPUT,
@@ -39,6 +39,7 @@ __all__ = [
     "find_dir",
     "link_homepage",
     "published",
+    "read_front_matter",
     "read_page",
     "sidebar",
 ]
@@ -359,12 +360,8 @@ def read_page(path: Path) -> GuidePage | None:
         The page, with the section from `guide-section` and a title from page metadata or
         its file name. `None` when the file cannot be read or decoded.
     """
-    try:
-        if path.suffix == notebooks.SUFFIX:
-            front_matter = notebooks.Notebook.read(path).front_matter()
-        else:
-            front_matter, _ = split_front_matter(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError):
+    front_matter = read_front_matter(path)
+    if front_matter is None:
         return None
 
     # Titles omit numeric ordering prefixes even when published file names retain them
@@ -372,6 +369,30 @@ def read_page(path: Path) -> GuidePage | None:
     # Quarto reserves `section`, so guide grouping uses `guide-section`
     section = front_matter.string("guide-section")
     return {"path": path, "section": section, "title": title}
+
+
+def read_front_matter(path: Path) -> YamlMapping | None:
+    """
+    Read a user guide page's front matter
+
+    Parameters
+    ----------
+    path
+        The page's source file, a Markdown page or a notebook.
+
+    Returns
+    -------
+    :
+        The front matter, empty when the page has none. `None` when the file cannot be read
+        or decoded.
+    """
+    try:
+        if path.suffix == notebooks.SUFFIX:
+            return notebooks.Notebook.read(path).front_matter()
+        front_matter, _ = split_front_matter(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+    return front_matter
 
 
 def published(guide: UserGuide, page: GuidePage) -> Path:
