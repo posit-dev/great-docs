@@ -36,6 +36,33 @@ During the build, Great Docs:
    `.well-known/agent-skills/index.json`
 4. Creates a legacy copy at `.well-known/skills/default/SKILL.md`
 
+The manifest follows v0.2.0 of the
+[Agent Skills Discovery RFC](https://github.com/cloudflare/agent-skills-discovery-rfc). Each
+skill is listed with its type, the URL of its artifact and the artifact's SHA-256 digest, which
+installers check before they use a skill:
+
+```json
+{
+  "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+  "skills": [
+    {
+      "name": "my-package",
+      "type": "skill-md",
+      "description": "...",
+      "url": "my-package/SKILL.md",
+      "digest": "sha256:...",
+      "files": ["SKILL.md"]
+    }
+  ]
+}
+```
+
+A skill with [companion files](#extra-reference-files) is listed as an `archive` instead, with
+the URL of `<name>.tar.gz`, which holds all of its files. The URLs are relative to the
+manifest, so they work for a site served under a path (as on GitHub Pages). The `files` list
+isn't part of v0.2.0, so installers ignore it; the site's [WebMCP](47-webmcp.qmd) tools read
+it.
+
 Once deployed, anyone can install the skill using the standard discovery protocol:
 
 ```bash
@@ -137,7 +164,9 @@ Keep the file under 500 lines. Link out to `llms-full.txt` for anything that nee
 ### Extra Reference Files
 
 Place companion files alongside `SKILL.md` or in subdirectories such as `references/`.
-Great Docs copies them to `.well-known/agent-skills/<name>/` so agents can fetch them:
+Great Docs copies them to `.well-known/agent-skills/<name>/` so agents can fetch them, and packs
+the skill's files into `.well-known/agent-skills/<name>.tar.gz` for installers. The archive is
+the same in every build of the same files, so its digest changes only when a file does:
 
 ```
 skills/
@@ -230,7 +259,8 @@ Use `../skills/` for curated skills kept at the package root. During the build:
 
 - the first skill in the list becomes the primary `skill.md` in the docs output
 - all skills are aggregated into a single `.well-known/agent-skills/index.json` manifest
-- each skill gets its own directory under `.well-known/agent-skills/<name>/SKILL.md`
+- each skill gets its own directory under `.well-known/agent-skills/<name>/SKILL.md` (and, with
+  companion files, an archive at `.well-known/agent-skills/<name>.tar.gz`)
 
 Users can then discover and install all skills at once:
 
