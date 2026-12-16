@@ -576,6 +576,30 @@ def test_the_index_resolves_nothing_for_an_ambiguous_name():
     assert index.resolves("T") is False
 
 
+def test_the_index_looks_up_the_target_of_a_name():
+    source = Source(name="numpy", url="https://numpy.org/", aliases=("np",))
+    index = build_index(LOCAL, AliasClaims(claimed=(("Thing", "demo.Thing"),)), [(source, DEMO)])
+
+    thing = index.lookup("Thing")
+    array = index.lookup("np.ndarray")
+
+    assert thing is not None
+    assert (thing.uri, thing.role, thing.is_local) == (
+        "/reference/Thing.html#demo.Thing",
+        "class",
+        True,
+    )
+    assert array is not None
+    assert (array.uri, array.is_local) == ("https://numpy.org/ndarray.html", False)
+    assert index.lookup("demo.Missing") is None
+
+
+def test_the_index_looks_up_nothing_for_an_ambiguous_name():
+    index = build_index(LOCAL, AliasClaims(claimed=(("T", "demo.Thing"), ("T", "demo.go"))), [])
+
+    assert index.lookup("T") is None
+
+
 def test_an_ambiguous_alias_is_absent_and_reported():
     index = build_index(LOCAL, AliasClaims(claimed=(("T", "demo.Thing"), ("T", "demo.go"))), [])
     assert "T" not in index.names

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from .._cliref import click as cli_click
 from .._content import publish
+from .._content.user_guide import SIDEBAR_ID
 from .._website import changelog as changelog_page
 from .._website import page_status
 from .._website import tags as page_tags
@@ -24,6 +25,7 @@ from .steps import Outcome, Skipped
 
 if TYPE_CHECKING:
     from .._cliref.model import CliCommand
+    from .._contribution import SidebarItem
     from .._project.layout import Layout
     from .._project.remote import Remote
     from ..config import Config
@@ -126,6 +128,11 @@ def llms_txt(run: Run, config: Config, layout: Layout) -> Outcome:
             report=print,
             webmcp_tools=webmcp_tools.site_tools(config, _webmcp_features(run, config)),
             webmcp_js_api=config.webmcp_js_api,
+            user_guide=run.user_guide,
+            user_guide_output=config.user_guide_output,
+            guide_sidebar=_guide_sidebar(run),
+            markdown_pages=config.markdown_pages,
+            links=llms_files.reference_index(reference, config),
         )
     if llms_files.FULL not in supplied:
         _ = llms_files.write_full(
@@ -139,6 +146,29 @@ def llms_txt(run: Run, config: Config, layout: Layout) -> Outcome:
         name for name in (llms_files.INDEX, llms_files.FULL) if name not in supplied
     )
     return "; ".join([*copied, f"Created {created}"])
+
+
+def _guide_sidebar(run: Run) -> tuple[SidebarItem, ...] | None:
+    """
+    Find the user guide's sidebar entries as the site shows them
+
+    Parameters
+    ----------
+    run
+        The build state, with the sidebars that preparation recorded.
+
+    Returns
+    -------
+    :
+        The entries of the last recorded user guide sidebar, or `None` when there is none.
+    """
+    sidebars = [
+        sidebar
+        for contribution in run.contributions
+        for sidebar in contribution.sidebars
+        if sidebar.id == SIDEBAR_ID
+    ]
+    return sidebars[-1].contents if sidebars else None
 
 
 def _cli_help(run: Run, config: Config, layout: Layout) -> CliCommand | None:

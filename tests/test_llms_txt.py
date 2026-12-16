@@ -9,10 +9,13 @@ import pytest
 
 from great_docs._build import generated, outputs
 from great_docs._build.steps import Skipped
+from great_docs._content import user_guide
 from great_docs._project.layout import Layout
 from great_docs._website.ai_agents import llms_txt
 from great_docs._website.ai_agents.webmcp_tools import TOOLS
-from great_docs.config import ConfigError
+from great_docs._contribution import Contribution, Sidebar
+from great_docs._interlinks.index import Index, IndexEntry
+from great_docs.config import Config, ConfigError
 from tests.support import prepared_reference, reference_spec, write_config, write_pyproject
 
 # The standard library's `json` always imports; its `dumps` and `JSONDecoder.decode`
@@ -206,6 +209,253 @@ def test_index_links_are_absolute_with_a_site_url(
     )
 
     assert f"- [dumps]({base}reference/dumps.html)" in text
+
+
+def test_index_links_go_to_the_markdown_companions(layout: Layout):
+    with prepared_reference(_api_reference("json", SECTION)) as reference:
+        path = llms_txt.write_index(
+            layout, reference, {}, site_url=None, report=lambda _: None, markdown_pages=True
+        )
+
+    assert f"- [dumps](reference/dumps.md): {DUMPS_SUMMARY}" in path.read_text(encoding="utf-8")
+
+
+def test_index_quotes_each_line_of_a_section_description(layout: Layout):
+    desc = "Write JSON\nto a string.\n\nOr to a file.\n"
+    api_block = _api_reference(
+        "json", {"title": "Encoding", "desc": desc, "contents": ["dumps"]}, SECTION
+    )
+
+    text = _write_index(layout, api_block)
+
+    assert "#### Encoding\n> Write JSON\n> to a string.\n>\n> Or to a file.\n\n- [dumps]" in text
+
+
+def _index_with_links(
+    layout: Layout, tmp_path: Path, desc: str, *, markdown_pages: bool = False, settings: str = ""
+) -> str:
+    """Write `llms.txt` for a section with a description, resolving its references"""
+    config = write_config(tmp_path, settings)
+    api_block = _api_reference(
+        "json",
+        {"title": "Encoding", "desc": desc, "contents": ["dumps", "JSONEncoder"]},
+        {"title": "Decoding", "contents": ["loads"]},
+    )
+    with prepared_reference(api_block) as reference:
+        path = llms_txt.write_index(
+            layout,
+            reference,
+            {},
+            site_url="https://example.com",
+            report=lambda _: None,
+            markdown_pages=markdown_pages,
+            links=llms_txt.reference_index(reference, config),
+        )
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return lines[lines.index("#### Encoding") + 1]
+
+
+# A reference in a section description, and how `llms.txt` writes it
+REFERENCES = {
+    "with text": (
+        "[the encoder](`json.JSONEncoder`)",
+        "[the encoder](https://example.com/reference/JSONEncoder.html#json.JSONEncoder)",
+    ),
+    "without text": (
+        "[](`json.dumps`)",
+        "[`json.dumps()`](https://example.com/reference/dumps.html#json.dumps)",
+    ),
+    "shortened": (
+        "[](`~json.JSONEncoder`)",
+        "[`JSONEncoder`](https://example.com/reference/JSONEncoder.html#json.JSONEncoder)",
+    ),
+    "by an alias": (
+        "[](`dumps`)",
+        "[`dumps()`](https://example.com/reference/dumps.html#json.dumps)",
+    ),
+    "unresolved with text": ("[a function](`json.missing`)", "a function"),
+    "unresolved without text": ("[](`~json.missing`)", "`missing`"),
+    "a shortened code span": ("`~~json.dumps()`", "`dumps()`"),
+    "a shortened member": ("`~~.json.JSONEncoder.encode`", "`.encode`"),
+    "a plain link": ("[JSON](https://json.org)", "[JSON](https://json.org)"),
+}
+
+
+@pytest.mark.parametrize("label", REFERENCES)
+def test_index_resolves_the_references_in_a_description(label: str, layout: Layout, tmp_path: Path):
+    written, expected = REFERENCES[label]
+
+    assert _index_with_links(layout, tmp_path, f"See {written}.") == f"> See {expected}."
+
+
+def test_index_references_follow_the_parentheses_setting_and_markdown_pages(
+    layout: Layout, tmp_path: Path
+):
+    line = _index_with_links(
+        layout,
+        tmp_path,
+        "See [](`json.dumps`).",
+        markdown_pages=True,
+        settings="add_function_parentheses:\n  links: false\n",
+    )
+
+    assert line == "> See [`json.dumps`](https://example.com/reference/dumps.md#json.dumps)."
+
+
+def test_index_keeps_the_address_of_another_projects_object(layout: Layout):
+    entry = IndexEntry("https://docs.pola.rs/api/DataFrame.html", "py", "class", "polars")
+    links = Index(names={"polars.DataFrame": (entry,)})
+    api_block = _api_reference(
+        "json",
+        {"title": "Encoding", "desc": "Write a [](`polars.DataFrame`)", "contents": ["dumps"]},
+        SECTION,
+    )
+
+    with prepared_reference(api_block) as reference:
+        path = llms_txt.write_index(
+            layout, reference, {}, site_url=None, report=lambda _: None, links=links
+        )
+
+    text = path.read_text(encoding="utf-8")
+    assert "> Write a [`polars.DataFrame`](https://docs.pola.rs/api/DataFrame.html)\n" in text
+
+
+def test_index_resolves_the_references_in_a_summary(
+    layout: Layout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    package = tmp_path / "llms_codec"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "def encode():\n"
+        '    """Encode, undone by [](`~llms_codec.decode`) or `~~llms_codec.decode()`"""\n'
+        "\n\n"
+        "def decode():\n"
+        '    """Decode"""\n'
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    config = write_config(tmp_path)
+    api_block = _api_reference("llms_codec", {"title": "Codec", "contents": ["encode", "decode"]})
+
+    with prepared_reference(api_block) as reference:
+        links = llms_txt.reference_index(reference, config)
+        path = llms_txt.write_index(
+            layout, reference, {}, site_url=None, report=lambda _: None, links=links
+        )
+
+    assert (
+        "- [encode](reference/encode.html): Encode, undone by "
+        "[`decode()`](reference/decode.html#llms_codec.decode) or `decode()`"
+    ) in path.read_text(encoding="utf-8")
+
+
+def _guide(tmp_path: Path, pages: dict[str, str], settings: str = "") -> Any:
+    """Write user guide pages and discover the guide"""
+    guide_dir = tmp_path / "user_guide"
+    guide_dir.mkdir()
+    for name, text in pages.items():
+        (guide_dir / name).write_text(text, encoding="utf-8")
+    config = write_config(tmp_path, settings)
+    return user_guide.discover(config, Layout.make(tmp_path), report=lambda _: None)
+
+
+def _guide_section(layout: Layout, guide: Any, **options: Any) -> list[str]:
+    """Write `llms.txt` with a user guide and return the lines of its User Guide section"""
+    with prepared_reference(_api_reference("json", SECTION)) as reference:
+        path = llms_txt.write_index(
+            layout, reference, {}, site_url=None, report=lambda _: None, user_guide=guide, **options
+        )
+    text = path.read_text(encoding="utf-8")
+    return text.split("### User Guide\n")[1].split("### API Reference")[0].split("\n")
+
+
+def test_index_lists_the_user_guide_by_sidebar_section(layout: Layout, tmp_path: Path):
+    guide = _guide(
+        tmp_path,
+        {
+            "00-intro.qmd": "---\ntitle: Intro\nguide-section: Basics\n"
+            "description: >\n  Where to\n  start\n---\n",
+            "01-install.qmd": "---\ntitle: Install\nguide-section: Basics\n---\n",
+            "02-tips.qmd": "---\ntitle: Tips\n---\n",
+            "03-wip.qmd": "---\ntitle: Work in progress\nguide-section: Basics\ndraft: true\n---\n",
+            "04-themes.qmd": "---\ntitle: Themes\nguide-section: Looks\n---\n",
+            "05-soon.qmd": "---\ntitle: Soon\nguide-section: Later\ndraft: true\n---\n",
+        },
+    )
+
+    assert _guide_section(layout, guide) == [
+        "",
+        "- [Tips](user-guide/tips.html)",
+        "",
+        "#### Basics",
+        "",
+        "- [Intro](user-guide/intro.html): Where to start",
+        "- [Install](user-guide/install.html)",
+        "",
+        "#### Looks",
+        "",
+        "- [Themes](user-guide/themes.html)",
+        "",
+        "",
+    ]
+
+
+def test_index_lists_an_explicit_guide_with_its_labels(layout: Layout, tmp_path: Path):
+    settings = (
+        "user_guide:\n"
+        "  - section: Start\n"
+        "    contents:\n"
+        "      - 00-intro.qmd\n"
+        "      - text: Setting up\n"
+        "        href: 01-install.qmd\n"
+    )
+    guide = _guide(
+        tmp_path,
+        {"00-intro.qmd": "---\ntitle: Intro\n---\n", "01-install.qmd": "# Install\n"},
+        settings,
+    )
+
+    lines = _guide_section(layout, guide, user_guide_output="guide", markdown_pages=True)
+
+    assert lines == [
+        "",
+        "#### Start",
+        "",
+        "- [Intro](guide/00-intro.md)",
+        "- [Setting up](guide/01-install.md)",
+        "",
+        "",
+    ]
+
+
+def test_index_lists_the_guide_as_the_site_shows_it(layout: Layout, tmp_path: Path):
+    guide = _guide(
+        tmp_path,
+        {
+            "00-intro.qmd": "---\ntitle: Intro\ndescription: Start here\n---\n",
+            "01-install.qmd": "---\ntitle: Install\n---\n",
+        },
+    )
+    # A blended homepage takes the first page's place in the sidebar.
+    sidebar = ({"text": "Intro", "href": "index.qmd"}, "user-guide/install.qmd")
+
+    assert _guide_section(layout, guide, guide_sidebar=sidebar) == [
+        "",
+        "- [Intro](index.html): Start here",
+        "- [Install](user-guide/install.html)",
+        "",
+        "",
+    ]
+
+
+def test_index_has_no_user_guide_section_when_every_page_is_a_draft(layout: Layout, tmp_path: Path):
+    guide = _guide(tmp_path, {"wip.qmd": "---\ntitle: Draft\ndraft: true\n---\n"})
+
+    with prepared_reference(_api_reference("json", SECTION)) as reference:
+        path = llms_txt.write_index(
+            layout, reference, {}, site_url=None, report=lambda _: None, user_guide=guide
+        )
+
+    assert "User Guide" not in path.read_text(encoding="utf-8")
 
 
 def test_docstring_summary_is_the_first_line_without_its_period():
@@ -484,6 +734,7 @@ def _build_llms_txt(tmp_path: Path, settings: dict[str, Any], *, repository: obj
                 manifest={}, name="json", importable_name=None, repository=repository
             ),
             user_guide=None,
+            contributions=[],
         )
         _ = generated.llms_txt(run, config, layout)  # type: ignore[arg-type]
     return (layout.build_dir / "llms.txt").read_text(encoding="utf-8")
@@ -533,6 +784,32 @@ class TestBuildStep:
         assert "get_changelog" in tools("on", {"webmcp": True})
         off = tools("off", {"webmcp": True, "changelog": {"enabled": False}})
         assert "get_changelog" not in off
+
+    def test_the_guide_is_listed_as_its_recorded_sidebar_shows_it(self, tmp_path: Path):
+        write_pyproject(tmp_path, "json")
+        guide = _guide(tmp_path, {"intro.qmd": "---\ntitle: Intro\n---\n"})
+        layout = Layout.make(tmp_path)
+        layout.build_dir.mkdir(parents=True)
+        sidebars = (
+            Sidebar(user_guide.SIDEBAR_ID, "User Guide", ("user-guide/intro.qmd",)),
+            Sidebar(user_guide.SIDEBAR_ID, "User Guide", ({"text": "Home", "href": "index.qmd"},)),
+        )
+        with (
+            prepared_reference(_api_reference("json", SECTION)) as reference,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            run = SimpleNamespace(
+                api_reference=reference,
+                project=SimpleNamespace(
+                    manifest={}, name="json", importable_name=None, repository=None
+                ),
+                user_guide=guide,
+                contributions=[Contribution(sidebars=(sidebar,)) for sidebar in sidebars],
+            )
+            _ = generated.llms_txt(run, Config(tmp_path), layout)  # type: ignore[arg-type]
+
+        text = (layout.build_dir / "llms.txt").read_text(encoding="utf-8")
+        assert "### User Guide\n\n- [Home](index.md)\n\n### API Reference" in text
 
     def test_published_skills_add_the_skills_tool(self, tmp_path: Path):
         def tools(directory: str, settings: dict[str, Any]) -> list[str]:
@@ -608,6 +885,7 @@ def _run_step(
                 manifest={}, name="json", importable_name=None, repository=None
             ),
             user_guide=None,
+            contributions=[],
         )
         outcome = generated.llms_txt(run, config, layout)  # type: ignore[arg-type]
     return outcome, layout

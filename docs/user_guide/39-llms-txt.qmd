@@ -11,8 +11,8 @@ they're working with. The [llms.txt convention](https://llmstxt.org/) gives LLM-
 machine-friendly summary of your package: what it does, what its API looks like, and where to find
 the full documentation. Great Docs generates two files automatically during every build:
 
-- **`llms.txt`**: a compact index of your API reference with one-line descriptions and links to
-  each documented item
+- **`llms.txt`**: a compact index of your user guide and API reference, with one-line
+  descriptions and links to each page
 - **`llms-full.txt`**: a comprehensive document containing full function/class signatures,
   docstrings, CLI help text, and user guide content
 
@@ -39,29 +39,50 @@ The compact index follows the [llms.txt format](https://llmstxt.org/):
 
 ## Docs
 
+### User Guide
+
+#### Getting Started
+
+- [Installation](https://example.com/user-guide/installation.md): Install the package and its extras
+- [Quickstart](https://example.com/user-guide/quickstart.md)
+
 ### API Reference
 
 #### Data Processing
-> Functions for loading and transforming data
+> Functions for loading and transforming data, starting with
+> [`read_csv()`](https://example.com/reference/read_csv.md#my_package.read_csv)
 
-- [read_csv](https://example.com/reference/read_csv.html): Read a CSV file into a DataFrame
-- [to_parquet](https://example.com/reference/to_parquet.html): Write a DataFrame to Parquet format
+- [read_csv](https://example.com/reference/read_csv.md): Read a CSV file into a DataFrame
+- [to_parquet](https://example.com/reference/to_parquet.md): Write a DataFrame to Parquet format
 
 #### Visualization
 > Plotting and display utilities
 
-- [plot](https://example.com/reference/plot.html): Create a plot from a DataFrame
-- [show](https://example.com/reference/show.html): Display a plot in the browser
+- [plot](https://example.com/reference/plot.md): Create a plot from a DataFrame
+- [show](https://example.com/reference/show.md): Display a plot in the browser
 ```
 
 The content is derived from:
 
 - **Package name and description** from `pyproject.toml`
+- **User guide pages** in the order and with the labels of the guide's sidebar, each with the
+  `description` from its front matter when it has one. Draft pages are left out.
 - **Section titles and descriptions** from the `api-reference.sections` block in `great-docs.yml`
 - **Docstring summaries** (each docstring's first paragraph, joined into one line)
   extracted by importing the package at build time
 - **URLs** constructed from the `site-url` in `great-docs.yml` or the `Documentation` URL in
   `pyproject.toml`
+
+The links go to each page's Markdown companion (the `.md` file beside the page), which is easier
+for an LLM to read than the HTML page. With
+[`markdown_pages: false`](05-configuration.qmd#markdown-pages), the site writes no companions and
+the links go to the HTML pages instead.
+
+[Cross-references](12-cross-referencing.qmd) in section descriptions and docstring summaries are
+written out. A reference such as ``[](`my_package.read_csv`)`` to one of your package's objects
+becomes a link to its reference page, with the text the page shows, and a reference that doesn't
+resolve keeps its text. Inline code stays code (it isn't autolinked), and its `~~` prefix shortens
+the name as it does on the page.
 
 This file is typically small (a few KB) and is designed to give an LLM a quick overview of the
 API surface without overwhelming its context window.

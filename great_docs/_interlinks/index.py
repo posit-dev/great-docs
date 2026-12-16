@@ -172,7 +172,7 @@ class Index:
         :
             Whether the reference resolves in this index.
         """
-        if self._resolves_as_written(name):
+        if self.lookup(name) is not None:
             return True
         path = scope
         while path:
@@ -182,9 +182,13 @@ class Index:
             path = path.rpartition(".")[0]
         return False
 
-    def _resolves_as_written(self, name: str) -> bool:
+    def lookup(self, name: str) -> IndexEntry | None:
         """
-        Report whether a reference resolves without its scope
+        Find the target of an unqualified reference, without its scope
+
+        Match the filter for a reference with no role or source: try the name as
+        written, then the forms expanded from a module alias. A locally ambiguous name
+        does not resolve.
 
         Parameters
         ----------
@@ -194,19 +198,18 @@ class Index:
         Returns
         -------
         :
-            Whether the name, or a form expanded from a module alias, resolves.
+            The first candidate for the name or one of its expanded forms, or `None` when
+            neither resolves.
         """
         if name in self.dropped:
-            return False
-        if name in self.names:
-            return True
+            return None
         head, _, rest = name.partition(".")
-        if not rest:
-            return False
-        return any(
-            f"{root}.{rest}" in self.names and f"{root}.{rest}" not in self.dropped
-            for root in self.prefixes.get(head, ())
-        )
+        expanded = [f"{root}.{rest}" for root in self.prefixes.get(head, ())] if rest else []
+        for form in (name, *expanded):
+            entries = self.names.get(form)
+            if entries and form not in self.dropped:
+                return entries[0]
+        return None
 
 
 def root_modules(inv: Inventory) -> tuple[str, ...]:
