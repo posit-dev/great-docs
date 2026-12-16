@@ -1,9 +1,10 @@
 """
-The `llms.txt` and `llms-full.txt` files that describe the API reference to language models
+The `llms.txt` and `llms-full.txt` files that describe the documentation to language models
 
-`llms.txt` links to each reference page with the summary (the first paragraph) of each
-object's prepared docstring and, when the site has WebMCP tools, lists them.
-`llms-full.txt` contains the prepared API documentation, followed by command-line help
+`llms.txt` links to each user guide page, in the guide's sidebar order, and to each reference
+page with the summary (the first paragraph) of each object's prepared docstring and, when the
+site has WebMCP tools, lists them. The links go to the pages' Markdown companions when the site
+writes them. `llms-full.txt` contains the prepared API documentation, followed by command-line help
 and the user guide. Both files come from the build's prepared reference, unless the project
 supplies its own file through `llms_txt.index` or `llms_txt.full`. The homepage decides from
 the configuration which files to link to, before that reference exists.
@@ -12,9 +13,14 @@ the configuration which files to link to, before that reference exists.
 from __future__ import annotations
 
 import inspect
-from typing import TYPE_CHECKING, Any
+import re
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, cast
 
 from ..._build.steps import USER_CODE_ERRORS
+from ..._content import user_guide as guide_pages
+from ..._content.naming import DEFAULT_USER_GUIDE_OUTPUT, title_from_name
+from ..._interlinks.sphinx_inventory import CALLABLE_ROLES
 from ..._project.manifest import Manifest
 from ..._yaml import locate_front_matter
 from .webmcp_manifest import MANIFEST_FILE
@@ -25,6 +31,9 @@ if TYPE_CHECKING:
 
     from ..._apiref.api_reference import APIReference
     from ..._apiref.spec import ReferenceSpec
+    from ..._content.user_guide import UserGuide
+    from ..._contribution import SidebarItem
+    from ..._interlinks.index import Index, IndexEntry
     from ..._project.layout import Layout
     from ...config import Config
     from .webmcp_tools import WebMCPTool
@@ -36,6 +45,7 @@ __all__ = [
     "docstring_summary",
     "project_files",
     "published",
+    "reference_index",
     "write_full",
     "write_index",
 ]
@@ -50,6 +60,12 @@ _SETTINGS = {INDEX: "llms_txt.index", FULL: "llms_txt.full"}
 """The setting that names the project's own copy of each file"""
 
 _SEPARATOR = "-" * 70
+
+_INTERLINK = re.compile(r"\[([^\]]*)\]\(`([^`\s]+)`\)")
+"""An explicit reference, written as `[text](`pkg.name`)` or `[](`~pkg.name`)`"""
+
+_SHORTENED_CODE = re.compile(r"`~~(\.?)([A-Za-z_][\w.]*?)(\(\))?`")
+"""A code span with a display prefix, written as `~~pkg.name()` or `~~.pkg.name`"""
 
 # Inputs for the example call in the WebMCP section; the first listed tool is used.
 _WEBMCP_EXAMPLES = (
@@ -168,6 +184,37 @@ def _can_generate(spec: ReferenceSpec | None) -> bool:
     return True
 
 
+def reference_index(reference: APIReference, config: Config) -> Index:
+    """
+    Index the reference's objects for the references that `llms.txt` resolves
+
+    Parameters
+    ----------
+    reference
+        The build's prepared reference.
+    config
+        The project's configuration, with its interlinks aliases and whether links to
+        functions show a trailing `()`.
+
+    Returns
+    -------
+    :
+        The index of this project's own objects. Other projects' inventories are left out,
+        so a reference to one of their objects stays as its text.
+    """
+    from ..._apiref.inventory import create_inventory
+    from ..._interlinks.index import AliasClaims, build_index
+
+    items = reference.items
+    return build_index(
+        create_inventory(reference.package, "", items),
+        AliasClaims.make(items),
+        (),
+        aliases=config.interlinks_aliases,
+        add_function_parentheses=config.add_function_parentheses_links,
+    )
+
+
 def write_index(
     layout: Layout,
     reference: APIReference,
@@ -177,15 +224,22 @@ def write_index(
     report: Callable[[str], None],
     webmcp_tools: Sequence[WebMCPTool] = (),
     webmcp_js_api: bool = False,
+    user_guide: UserGuide | None = None,
+    user_guide_output: str = DEFAULT_USER_GUIDE_OUTPUT,
+    guide_sidebar: Sequence[SidebarItem] | None = None,
+    markdown_pages: bool = False,
+    links: Index | None = None,
 ) -> Path:
     """
-    Write `llms.txt` with a link and one-line summary for each API reference page
+    Write `llms.txt` with a link to each user guide page and API reference page
 
     The file follows the llms.txt format: the package name, its description, and a list of
-    links grouped by reference section. Links are absolute when the project has a
-    documentation URL or a site URL. A "WebMCP tools" section follows when the site
-    registers tools, so that an agent reading the file learns what a browser agent on the
-    site can call.
+    links: the user guide's pages, grouped by sidebar section, then the reference pages,
+    grouped by reference section, each with a one-line summary. A guide page's summary is
+    its `description`, and its drafts are left out. Links are absolute when the project
+    has a documentation URL or a site URL, and go to the pages' Markdown companions when
+    the site writes them. A "WebMCP tools" section follows when the site registers tools,
+    so that an agent reading the file learns what a browser agent on the site can call.
 
     Parameters
     ----------
@@ -204,6 +258,19 @@ def write_index(
         The WebMCP tools the site registers, in registration order, or none.
     webmcp_js_api
         Whether pages expose the tools to scripts through `window.greatDocs.tools`.
+    user_guide
+        The discovered user guide, or `None` to leave out the user guide section.
+    user_guide_output
+        The guide's published directory relative to the site root.
+    guide_sidebar
+        The guide's sidebar entries as the site shows them, or `None` for the entries the
+        guide makes. The site's entries link to the homepage instead of the guide page
+        that became it.
+    markdown_pages
+        Whether the site writes a `.md` companion beside each page, for the links to go to.
+    links
+        The index that resolves references such as `[text](`pkg.name`)` in section
+        descriptions and summaries, or `None` to keep only their text.
 
     Returns
     -------
@@ -221,6 +288,7 @@ def write_index(
 
     sections = reference.resolved
     description = metadata.get("description", "")
+    suffix = ".md" if markdown_pages else ".html"
 
     # The `Documentation` URL from `pyproject.toml` takes precedence over the site URL.
     urls = metadata.get("urls", {})
@@ -232,19 +300,35 @@ def write_index(
         if not site_url.endswith("/"):
             site_url += "/"
 
+    def text(value: str) -> str:
+        """Resolve the references in a description or summary"""
+        return _resolve_references(value, links, site_url, markdown_pages=markdown_pages)
+
     lines = [f"# {reference.package}", ""]
     if description:
         lines += [f"> {description}", ""]
-    lines += ["## Docs", "", "### API Reference", ""]
+    lines += ["## Docs", ""]
+
+    if user_guide is not None:
+        contents = (
+            guide_pages.sidebar(user_guide, output=user_guide_output)["contents"]
+            if guide_sidebar is None
+            else guide_sidebar
+        )
+        lines += _user_guide_lines(
+            user_guide, contents, output=user_guide_output, site_url=site_url, suffix=suffix
+        )
+
+    lines += ["### API Reference", ""]
 
     for section in sections:
         section_title = section.title or section.subtitle or ""
-        section_desc = section.desc or ""
+        section_desc = (section.desc or "").strip()
 
         if len(sections) > 1 and section_title:
             lines.append(f"#### {section_title}")
             if section_desc:
-                lines.append(f"> {section_desc}")
+                lines += [f"> {line}".rstrip() for line in text(section_desc).splitlines()]
             lines.append("")
 
         for entry in section.contents:
@@ -255,10 +339,10 @@ def write_index(
                 if entry.summary is not None
                 else [(doc.name, summary(doc.obj)) for doc in entry.contents]
             )
-            url = f"{site_url}{reference.settings.dir}/{entry.path}.html"
+            url = f"{site_url}{reference.settings.dir}/{entry.path}{suffix}"
             for item_name, item_desc in rows:
                 if item_desc:
-                    lines.append(f"- [{item_name}]({url}): {item_desc}")
+                    lines.append(f"- [{item_name}]({url}): {text(item_desc)}")
                 else:
                     lines.append(f"- [{item_name}]({url})")
 
@@ -271,6 +355,156 @@ def write_index(
     _ = path.write_text("\n".join(lines), encoding="utf-8")
     report(f"Created {path}")
     return path
+
+
+def _user_guide_lines(
+    guide: UserGuide, contents: Sequence[SidebarItem], *, output: str, site_url: str, suffix: str
+) -> list[str]:
+    """
+    List the user guide's pages for `llms.txt`, as its sidebar orders and labels them
+
+    Parameters
+    ----------
+    guide
+        The discovered user guide.
+    contents
+        The guide's sidebar entries.
+    output
+        The guide's published directory relative to the site root.
+    site_url
+        The base of the site's links, ending in `/`, or `""` for relative links.
+    suffix
+        The suffix of the linked files, `.md` or `.html`.
+
+    Returns
+    -------
+    :
+        The section's lines, ending with a blank line: the pages outside a sidebar section
+        first, then a heading and the pages of each section. Empty when the guide lists no
+        page that is published.
+    """
+    pages = {
+        f"{output}/{guide_pages.published(guide, page).as_posix()}": page for page in guide["files"]
+    }
+    # A blended homepage is the guide's first page.
+    if guide["files"]:
+        pages["index.qmd"] = guide["files"][0]
+
+    def link(item: Any) -> str | None:
+        """
+        Format a sidebar entry as a list item, or `None` for a draft
+
+        Parameters
+        ----------
+        item
+            The entry: the page's path, or its path and label.
+
+        Returns
+        -------
+        :
+            The list item.
+        """
+        href, label = (item, None) if isinstance(item, str) else (item["href"], item.get("text"))
+        page = pages.get(href)
+        front_matter = guide_pages.read_front_matter(page["path"]) if page else None
+        if front_matter is not None and front_matter.get("draft") is True:
+            return None
+        path = PurePosixPath(href)
+        title = label or (page["title"] if page else "") or title_from_name(path.stem)
+        url = f"{site_url}{path.with_suffix(suffix).as_posix()}"
+        desc = front_matter.string("description") if front_matter is not None else None
+        return f"- [{title}]({url}): {' '.join(desc.split())}" if desc else f"- [{title}]({url})"
+
+    loose: list[str] = []
+    sections: list[str] = []
+    for item in contents:
+        if isinstance(item, dict) and "section" in item:
+            section_contents = cast("list[Any]", item["contents"])
+            entries = [line for entry in section_contents if (line := link(entry))]
+            if entries:
+                sections += [f"#### {item['section']}", "", *entries, ""]
+        elif line := link(item):
+            loose.append(line)
+
+    if not loose and not sections:
+        return []
+    return ["### User Guide", "", *([*loose, ""] if loose else []), *sections]
+
+
+def _resolve_references(
+    text: str, links: Index | None, site_url: str, *, markdown_pages: bool
+) -> str:
+    """
+    Write a description's references as the interlinks filter renders them, in Markdown
+
+    A reference to a documented object becomes a link to its page; one that does not
+    resolve keeps its text, or its name as code. A code span's `~~` display prefix is
+    applied, as on the site.
+
+    Parameters
+    ----------
+    text
+        A section description or a docstring summary.
+    links
+        The index that resolves the references, or `None` to resolve none.
+    site_url
+        The base of the site's links, ending in `/`, or `""` for relative links.
+    markdown_pages
+        Whether links to this site's pages go to their Markdown companions.
+
+    Returns
+    -------
+    :
+        The text with its references written out.
+    """
+
+    def reference(match: re.Match[str]) -> str:
+        """Write one `[text](`name`)` reference"""
+        content, target = match.group(1), match.group(2)
+        name = target.removeprefix("~")
+        shown = name.rpartition(".")[2] if target.startswith("~") else name
+        entry = links.lookup(name) if links is not None else None
+        if entry is None:
+            return content or f"`{shown}`"
+        url = _entry_url(entry, site_url, markdown_pages=markdown_pages)
+        if content:
+            return f"[{content}]({url})"
+        if links is not None and links.add_function_parentheses and entry.role in CALLABLE_ROLES:
+            shown += "()"
+        return f"[`{shown}`]({url})"
+
+    def shortened(match: re.Match[str]) -> str:
+        """Apply a code span's display prefix"""
+        dot, name, parens = match.group(1), match.group(2), match.group(3) or ""
+        return f"`{dot}{name.rpartition('.')[2]}{parens}`"
+
+    return _SHORTENED_CODE.sub(shortened, _INTERLINK.sub(reference, text))
+
+
+def _entry_url(entry: IndexEntry, site_url: str, *, markdown_pages: bool) -> str:
+    """
+    Find where a resolved reference links to
+
+    Parameters
+    ----------
+    entry
+        The reference's target.
+    site_url
+        The base of the site's links, ending in `/`, or `""` for relative links.
+    markdown_pages
+        Whether a link to this site's page goes to its Markdown companion.
+
+    Returns
+    -------
+    :
+        The URL, with the target's anchor. Another project's URL is left as it is.
+    """
+    if not entry.is_local:
+        return entry.uri
+    page, hash_, anchor = entry.uri.lstrip("/").partition("#")
+    if markdown_pages and page.endswith(".html"):
+        page = page.removesuffix(".html") + ".md"
+    return f"{site_url}{page}{hash_}{anchor}"
 
 
 def _webmcp_lines(tools: Sequence[WebMCPTool], site_url: str, *, js_api: bool) -> list[str]:
