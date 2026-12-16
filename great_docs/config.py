@@ -1975,9 +1975,9 @@ class Config:
 
     @property
     def hero_tagline(self) -> str | None:
-        """The hero tagline, or `None` when suppressed"""
+        """The hero tagline, `""` when suppressed, or `None` when unset"""
         val = self["hero.tagline"]
-        return None if val is False else val
+        return "" if val is False else val
 
     @property
     def hero_starfield(self) -> bool:
