@@ -11,6 +11,7 @@ its last use.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -305,7 +306,7 @@ class APIReference:
     @cached_property
     def manifest(self) -> Manifest:
         """The pages to write and the objects to index, computed once per instance"""
-        from .collect import Manifest, build_manifest
+        from .collect import build_manifest
         from .reexports import reexport_items
 
         manifest = build_manifest(self.resolved, dir=self.settings.dir)
@@ -319,7 +320,8 @@ class APIReference:
             # re-exports nothing.
             return manifest
         items = manifest.items
-        return Manifest(pages=manifest.pages, items=[*items, *reexport_items(package, items)])
+        items = [*items, *reexport_items(package, items)]
+        return replace(manifest, items=items)
 
     @property
     def items(self) -> list[InventoryItem]:
@@ -356,6 +358,7 @@ class APIReference:
             self.extension,
             site_toc_depth=self.site_toc_depth,
             show_breadcrumbs=self.show_breadcrumbs,
+            member_parents=self.manifest.member_parents,
         )
         typing_pages = collect_typing_information(s.typing_module_paths, self)
         fingerprint = self.extension.fingerprint()
