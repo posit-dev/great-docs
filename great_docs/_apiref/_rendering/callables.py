@@ -341,9 +341,9 @@ class CallableRendererMixin(ObjectRenderer):
         -------
         :
             One pair per variant: the variant's text, including its return
-            annotation, and the parameters it was built from. A class's
-            variants drop `self` or `cls` and the return annotation, as
-            calling the class returns an instance.
+            annotation, and the parameters it was built from. Variants of
+            classes and methods drop `self` or `cls`. A class's variants also
+            drop the return annotation, as calling the class returns an instance.
         """
         is_class = self.obj.is_class
         is_method = (
@@ -361,11 +361,11 @@ class CallableRendererMixin(ObjectRenderer):
                 ann = repr_obj(p.annotation) if p.annotation else ""
                 default = repr_obj(p.default) if p.default else ""
                 name = p.name
-                if self._callable.excluded_names:
-                    if p.kind == gf.ParameterKind.var_positional:
-                        name = f"*{name}"
-                    elif p.kind == gf.ParameterKind.var_keyword:
-                        name = f"**{name}"
+                # Griffe gives `*args` and `**kwargs` the defaults `()` and `{}`
+                if p.kind == gf.ParameterKind.var_positional:
+                    name, default = f"*{name}", ""
+                elif p.kind == gf.ParameterKind.var_keyword:
+                    name, default = f"**{name}", ""
                 if ann and default:
                     return f"{name}: {ann} = {default}"
                 elif ann:
@@ -375,17 +375,8 @@ class CallableRendererMixin(ObjectRenderer):
                 else:
                     return name
 
-            parameters = (
-                without_receiver(ov.parameters)
-                if is_class or (self._callable.excluded_names and is_method)
-                else ov.parameters
-            )
-            if self._callable.excluded_names or (
-                parameters and parameters[-1].kind == gf.ParameterKind.positional_only
-            ):
-                params = self._signature_parameters(parameters, render_parameter)
-            else:
-                params = [render_parameter(p) for p in parameters]
+            parameters = without_receiver(ov.parameters) if is_class or is_method else ov.parameters
+            params = self._signature_parameters(parameters, render_parameter)
             ret = repr_obj(ov.returns) if ov.returns and not is_class else ""
             text = make_call_signature_text(name, params, self.settings.callable_signatures.wrap)
             if ret:
