@@ -283,13 +283,52 @@ Moving an existing site is mostly a matter of moving its settings, and an agent 
 In every case the API reference needs no hand-written pages: Great Docs discovers it from your
 package.
 
+## Reference for everything your package ships
+
+Great Docs reads your code and writes the reference from it, so the pages keep up with every
+release.
+
+### Python API
+
+Classes, functions, methods, attributes, enums, type aliases and constants, each with a type badge,
+its signature, a parameter table, a link to its source and cross-references that reach into type
+annotations. This is Great Tables' `GT.fmt_number()`:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-api.dark.webp">
+    <img src="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-api.light.webp" width="100%" alt="The source of fmt_number() in great_tables/_formats.py, with its typed signature and the opening of its docstring, in front of the page Great Docs builds from it: GT.fmt_number() with a method badge, the summary 'Format numeric values.', the usage signature with every default, a link to the source and the description below.">
+  </picture>
+</p>
+
+### Command-line interfaces
+
+A page for every command and subcommand of a Click CLI, with its usage line, its options and their
+types and the full `--help` output. Go (Cobra, urfave/cli) and Rust (clap) CLIs are documented as
+well. This is Great Docs' own `great-docs timings`:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-cli.dark.webp">
+    <img src="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-cli.light.webp" width="100%" alt="The Click definition of the timings command in great_docs/_cli/build.py, with its --top and --json options and its docstring, in front of the page Great Docs builds from it: great-docs timings with a cli badge, the usage line 'great-docs timings [OPTIONS]', the description and an Options list giving each option's type and help text.">
+  </picture>
+</p>
+
+### MCP servers
+
+Every tool, resource, resource template and prompt of an MCP server, read from the server itself.
+The index counts what the server offers and groups its tools into the categories you choose, and
+each tool gets a page with its parameters and an example call. This is Pointblank's MCP server:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-mcp.dark.webp">
+    <img src="https://raw.githubusercontent.com/posit-dev/great-docs/main/assets/readme/surface-mcp.light.webp" width="100%" alt="Two @mcp.tool definitions from pointblank/mcp/server.py, load_dataframe and create_validator, each with a name, a description and tags, in front of the MCP Reference page Great Docs builds from the server: tiles counting 19 tools and 5 prompts, then the tools grouped under Data Management, Data Analysis and other headings, each with its description.">
+  </picture>
+</p>
+
 ## What's in the box
 
-- **API reference.** Classes, functions, methods, attributes, enums, type aliases and constants,
-  sorted into sections with type badges, signatures, parameter tables, source links and
-  cross-references, including links from type annotations to the pages of those types.
-- **CLI and MCP reference.** Pages for Click CLIs (and Go and Rust CLIs), and for every tool,
-  resource and prompt of an MCP server.
 - **Prose of every kind.** User guides, recipes, a blog, custom HTML pages, executable code, Mermaid
   and D2 diagrams, interactive Marimo notebooks and table previews.
 - **Termshow.** Terminal recordings that play in the page, made by hand or from a script of steps
