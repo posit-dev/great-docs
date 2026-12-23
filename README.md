@@ -100,7 +100,7 @@
   <a href="https://github.com/posit-dev/great-docs/graphs/contributors"><img
     src="https://img.shields.io/github/contributors/posit-dev/great-docs" alt="Contributors"></a>
   <a href="https://deepwiki.com/posit-dev/great-docs"><img
-    src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+    src="https://img.shields.io/badge/Ask-DeepWiki-blue.svg" alt="Ask DeepWiki"></a>
   <a href="https://github.com/posit-dev/great-docs/blob/main/.github/CODE_OF_CONDUCT.md"><img
     src="https://img.shields.io/badge/Contributor%20Covenant-v3.0%20adopted-ff69b4.svg"
     alt="Contributor Covenant 3.0"></a>
