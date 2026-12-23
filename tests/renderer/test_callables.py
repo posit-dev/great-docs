@@ -232,6 +232,75 @@ def test_overload_untyped_and_no_return() -> None:
     assert "func(x: int) -> int\nfunc(\n    x=5,\n    /,\n)\nfunc(x)" in qmd
 
 
+def test_overloads_show_variadic_prefixes_without_defaults() -> None:
+    """Overloads show `*args` and `**kwargs` with their stars and no `()` or `{}` default."""
+    code = '''
+    from typing import overload
+
+    @overload
+    def func(*args: int, **kwargs: str) -> int: ...
+
+    @overload
+    def func(*args, **kwargs): ...
+
+    def func(*args, **kwargs):
+        """An overloaded function."""
+    '''
+    qmd = render_code_variable(code, "func")
+
+    assert (
+        "func(\n    *args: int,\n    **kwargs: str,\n) -> int\n"
+        "func(\n    *args,\n    **kwargs,\n)" in qmd
+    )
+
+
+def test_overloads_show_parameter_kind_separators() -> None:
+    """Overloads mark positional-only and keyword-only parameters, except after `*args`."""
+    code = '''
+    from typing import overload
+
+    @overload
+    def func(x: int, /, *, flag: bool) -> int: ...
+
+    @overload
+    def func(x: str, /, *args: str, flag: bool = ...) -> str: ...
+
+    def func(x, /, *args, flag=False):
+        """An overloaded function."""
+    '''
+    qmd = render_code_variable(code, "func")
+
+    assert (
+        "func(\n    x: int,\n    /,\n    *,\n    flag: bool,\n) -> int\n"
+        "func(\n    x: str,\n    /,\n    *args: str,\n    flag: bool = ...,\n) -> str" in qmd
+    )
+
+
+@pytest.mark.parametrize(
+    ("decorator", "receiver"),
+    [("", "self, "), ("@classmethod", "cls, "), ("@staticmethod", "")],
+)
+def test_overloaded_methods_omit_only_the_receiver(decorator: str, receiver: str) -> None:
+    """Overloads of a method omit `self` or `cls`, and a static method keeps every parameter."""
+    code = f'''
+from typing import overload
+
+class C:
+    {decorator}
+    @overload
+    def f({receiver}value: int) -> int: ...
+    {decorator}
+    @overload
+    def f({receiver}value: str) -> str: ...
+    {decorator}
+    def f({receiver}value):
+        """An overloaded method."""
+'''
+    qmd = render_code_variable(code, "C.f")
+
+    assert "f(value: int) -> int\nf(value: str) -> str" in qmd
+
+
 def test_var_keyword_in_signature():
     """**kwargs rendered correctly with double-star prefix."""
     code = '''
