@@ -21,6 +21,7 @@ DEST_DIR defaults to `assets/readme`; the script writes `logo.light.svg` and
 from __future__ import annotations
 
 import argparse
+import math
 from pathlib import Path
 
 # Colors of `docs/assets/logo.svg` and `docs/assets/logo-dark.svg`
@@ -36,9 +37,12 @@ R_OUT = 82.0  # outer corner radius
 R_IN = 32.0  # inner (counter) corner radius
 GAP = 17.0  # space between letters, as between the G and the D of the mark
 WORD_GAP = 74.0  # space between GREAT and DOCS
-WIDTH = 232.0  # width of the new letters
 MARK_WIDTH = 272.5  # width of the G and the D of the mark
 PAD = 15.5  # side margin, as in the mark
+# Widths of the new letters: the O matches the D, and the open E and S are a little
+# narrower so the word has an even rhythm
+WIDTHS = {"R": 250.0, "E": 224.0, "A": 250.0, "T": 244.0, "O": MARK_WIDTH, "C": 250.0, "S": 240.0}
+LEG_END = 18.0  # height of the R's leg where it stands upright at the bottom right
 
 # The G and the D of the mark, shifted so each starts at x = 0
 G_PATH = (
@@ -101,7 +105,39 @@ def corner(x: float, y: float, where: str, bar: float) -> str:
     )
 
 
-def glyph_paths(letter: str, w: float = WIDTH) -> list[str]:
+def r_glyph(w: float) -> str:
+    """The R as one path: a rounded bowl with a diagonal leg.
+
+    The bowl's lower corner takes the largest radius that fits under the upper one. The
+    leg leaves the bowl where that corner's arc begins and runs down to the right,
+    `STEM` thick (measured square to the stroke), until it meets the right edge and
+    stands upright for the last `LEG_END`. The counter is traced the other way round,
+    so it cuts out of the bowl.
+    """
+    r_low = Y3 - Y0 - R_OUT
+    leg_top = w - r_low
+    rise = Y5 - Y3
+    run = r_low / (rise - LEG_END)  # horizontal travel of the leg per unit of height
+    leg_left = leg_top - STEM * math.hypot(1, run)
+    foot = leg_left + run * rise
+    outer = (
+        f"M0,{_n(Y0)}H{_n(w - R_OUT)}"
+        f"A{_n(R_OUT)},{_n(R_OUT)} 0 0 1 {_n(w)},{_n(Y0 + R_OUT)}"
+        f"A{_n(r_low)},{_n(r_low)} 0 0 1 {_n(leg_top)},{_n(Y3)}"
+        f"L{_n(w)},{_n(Y5 - LEG_END)}V{_n(Y5)}H{_n(foot)}L{_n(leg_left)},{_n(Y3)}"
+        f"H{_n(STEM)}V{_n(Y5)}H0Z"
+    )
+    # The counter is shorter than the inner radius, so its rounded corner is cut off
+    # by the bar under it, just as in the counters of the A and the E
+    cx = w - STEM - R_IN
+    cut = cx + math.sqrt(R_IN**2 - (Y1 + R_IN - Y2) ** 2)
+    counter = (
+        f"M{_n(STEM)},{_n(Y1)}V{_n(Y2)}H{_n(cut)}A{_n(R_IN)},{_n(R_IN)} 0 0 0 {_n(cx)},{_n(Y1)}Z"
+    )
+    return outer + counter
+
+
+def glyph_paths(letter: str, w: float) -> list[str]:
     """The pieces of one letter, in a box from x = 0 to `w` and y = Y0 to Y5."""
     top = Y1 - Y0
     bottom = Y5 - Y4
@@ -110,19 +146,7 @@ def glyph_paths(letter: str, w: float = WIDTH) -> list[str]:
     right_stem = rect(w - STEM, Y0 + R_OUT - o, w, Y5 - R_OUT + o)
 
     if letter == "R":
-        # P-shaped bowl over a straight leg; the notch where the bowl's rounded
-        # lower-right corner meets the leg sets it apart from the A
-        notch = 40.0
-        return [
-            rect(0, Y0, STEM, Y5),
-            rect(0, Y0, w - R_OUT + o, Y1),
-            corner(w, Y0, "tr", top),
-            rect(w - STEM, Y0 + R_OUT - o, w, Y3 - notch + o),
-            rect(0, Y2, w - notch + o, Y3),
-            f"M{_n(w - notch)},{_n(Y3 - notch)}H{_n(w)}"
-            f"A{_n(notch)},{_n(notch)} 0 0 1 {_n(w - notch)},{_n(Y3)}Z",
-            rect(w - STEM, Y3 - o, w, Y5),
-        ]
+        return [r_glyph(w)]
     if letter == "E":
         return [
             corner(0, Y0, "tl", top),
@@ -187,7 +211,7 @@ def layout() -> tuple[list[tuple[str, float, float]], float]:
         if word_i:
             x += WORD_GAP - GAP
         for letter in word:
-            w = MARK_WIDTH if letter in "GD" else WIDTH
+            w = MARK_WIDTH if letter in "GD" else WIDTHS[letter]
             placed.append((letter, x, w))
             x += w + GAP
     total = x - GAP + PAD
