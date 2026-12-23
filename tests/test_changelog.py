@@ -190,6 +190,99 @@ def test_write_page_shows_note_shortcodes_as_written(tmp_path: Path, layout: Lay
     ) in _page(layout)
 
 
+def test_write_page_reads_notes_with_crlf_line_endings(tmp_path: Path, layout: Layout):
+    """Close a fence at a CRLF line end, so that the notes after it are still linked"""
+    config = write_config(tmp_path)
+    body = "```sh\r\necho #1\r\n```\r\n\r\nFixed #2 by @ada.\r\n"
+    remote = StubRemote(releases=[_release("v1.0.0", body)])
+
+    _ = changelog.write_page(config, layout, REPO, remote, report=print)
+
+    page = _page(layout)
+    assert "\r" not in page
+    assert (
+        "```sh\necho #1\n```\n\n"
+        "Fixed [#2](https://github.com/owner/repo/issues/2) by [@ada](https://github.com/ada).\n"
+    ) in page
+
+
+def test_write_page_escapes_note_dollar_signs_for_quarto_2(
+    tmp_path: Path, layout: Layout, monkeypatch: pytest.MonkeyPatch
+):
+    """Escape a `$` that isn't math, which Quarto 2 can't parse, and keep math and code"""
+    monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+    config = write_config(tmp_path)
+    body = (
+        'Read "$1,234.50" as a number (#12), as $x^2$ is math.\n\n'
+        "### $5 plans\n\n"
+        "```sh\necho $HOME\n```"
+    )
+    remote = StubRemote(releases=[_release("v1.0.0", body)])
+
+    _ = changelog.write_page(config, layout, REPO, remote, report=print)
+
+    assert (
+        r'Read "\$1,234.50" as a number ([#12](https://github.com/owner/repo/issues/12)), '
+        "as $x^2$ is math.\n\n"
+        "#### \\$5 plans\n\n"
+        "```sh\necho $HOME\n```\n"
+    ) in _page(layout)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        pytest.param('Read "$1,234.50" as a number', r'Read "\$1,234.50" as a number', id="price"),
+        pytest.param("From $5 to $10, or US$3", r"From \$5 to \$10, or US\$3", id="prices"),
+        pytest.param("Set $HOME and $PATH", r"Set \$HOME and \$PATH", id="variables"),
+        pytest.param("A $ sign, 4$ and a $", r"A \$ sign, 4\$ and a \$", id="lone"),
+        pytest.param("Odd $x$5", r"Odd \$x\$5", id="closed-before-a-digit"),
+        pytest.param("Over $a\n\nb$", "Over \\$a\n\nb\\$", id="over-a-blank-line"),
+        pytest.param("$$ unclosed", r"\$\$ unclosed", id="unclosed-display"),
+        pytest.param(r"Costs \$5 or C:\\$5", r"Costs \$5 or C:\\\$5", id="escapes"),
+        pytest.param("$5 or $x$", r"\$5 or $x$", id="price-then-math"),
+        pytest.param(
+            "[Save $5](https://example.org/$5)",
+            r"[Save \$5](https://example.org/$5)",
+            id="link-text",
+        ),
+        pytest.param(
+            '<https://example.org/$5> <!-- $5 --> <img alt="$5"> $6',
+            r'<https://example.org/$5> <!-- $5 --> <img alt="$5"> \$6',
+            id="html-and-autolinks",
+        ),
+        pytest.param(
+            "[a]: https://example.org/$5\n$6", "[a]: https://example.org/$5\n\\$6", id="definition"
+        ),
+    ],
+)
+def test_escape_dollar_signs_outside_math_for_quarto_2(
+    monkeypatch: pytest.MonkeyPatch, text: str, expected: str
+):
+    monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+    assert changelog.escape_dollar_signs(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Both $x$ and $y^2$, $a\\$b$ and $a +\nb$", id="inline-math"),
+        pytest.param("$$x = 1$$ and\n\n$$\nx = 1\n$$", id="display-math"),
+        pytest.param("Set `$HOME` and ``a ` $b``", id="code-spans"),
+        pytest.param("```sh\necho $HOME\n```\n\n~~~\n$5\n~~~", id="fenced-code"),
+        pytest.param("Notes\n\n```\n$5", id="unclosed-fence"),
+    ],
+)
+def test_escape_dollar_signs_leaves_math_and_code(monkeypatch: pytest.MonkeyPatch, text: str):
+    monkeypatch.setenv("GREAT_DOCS_QUARTO", "q2")
+    assert changelog.escape_dollar_signs(text) == text
+
+
+def test_escape_dollar_signs_leaves_notes_unchanged_for_quarto_1(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+    assert changelog.escape_dollar_signs('Read "$1,234.50" as $x$') == 'Read "$1,234.50" as $x$'
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [

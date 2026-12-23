@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from yaml12 import format_yaml
 
+from .._build import quarto
 from .._contribution import Contribution, NavbarLink
 from .._translations import translate
 from . import page_dates
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
     from .._project.repository import Repository
     from ..config import Config
 
-__all__ = ["FILENAME", "linkify_references", "write_page"]
+__all__ = ["FILENAME", "escape_dollar_signs", "linkify_references", "write_page"]
 
 FILENAME = "changelog.qmd"
 
@@ -47,6 +48,24 @@ _LINK = re.compile(
 # A shortcode not already escaped as `{{{< ... >}}}` or `{{</* ... */>}}`
 _SHORTCODE = re.compile(r"(?<!\{)\{\{<(?!/\*)(.*?)>\}\}(?!\})", re.DOTALL)
 
+# Text that keeps its `$` as written (code, backslash escapes, TeX math as Pandoc reads it,
+# HTML comments and tags, autolinks, link destinations and link reference definitions), or
+# else a `$`. Neither kind of math spans a blank line. Inline math opens before a non-space
+# character, closes after one and isn't followed by a digit, so `$5 to $10` isn't math.
+_DOLLAR = re.compile(
+    rf"(?P<keep>{_CODE.pattern}"
+    r"|\\."
+    r"|\$\$(?:(?!\n[ \t]*\n).)+?\$\$"
+    r"|\$(?![\s$])(?:\\.|[^\\$\n]|\n(?![ \t]*\n))*?(?<!\s)\$(?!\d)"
+    r"|<!--.*?-->"
+    r"|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>"
+    r"|<https?://[^>]+>"
+    r"|(?<=\])\((?:\\.|[^()\\]|\([^()]*\))*\)"
+    r"|^[ ]{0,3}\[[^\]]+\]:[^\n]*$)"
+    r"|\$",
+    re.MULTILINE | re.DOTALL,
+)
+
 
 def write_page(
     config: Config,
@@ -63,7 +82,7 @@ def write_page(
     The page lists releases newest first, with one section per release. Each section shows
     its date, a pre-release mark and a link to the release. Repository references in
     the notes become links, note headings move down one level to nest under the release
-    heading, and shortcodes in the notes show as written.
+    heading, and shortcodes and dollar signs that aren't math in the notes show as written.
 
     Parameters
     ----------
@@ -157,9 +176,14 @@ def _release_lines(release: ReleaseData, repo: Repository) -> list[str]:
 
     lines = [f"## {name}  {{.changelog-version}}", "", " · ".join(details), ""]
 
-    body = (release.get("body") or "").strip()
+    # Notes written in the host's web editor can end their lines with CRLF. `_CODE` and
+    # `_DOLLAR` find line ends and blank lines by LF alone, so use LF throughout.
+    body = re.sub(r"\r\n?", "\n", release.get("body") or "").strip()
     if body:
         body = linkify_references(body, repo)
+        # Quarto 2 can't parse a `$` that isn't math. Escape it after linking: linking turns
+        # `\\` into `\`, which would undo the escape of the `$` in `\\$`
+        body = escape_dollar_signs(body)
         # Nest the notes' headings under the release's `##` heading
         body = re.sub(r"^(#{2,6})\s", lambda m: m.group(1) + "# ", body, flags=re.MULTILINE)
         # Notes are written for the repository host, so show their shortcodes as written
@@ -251,3 +275,28 @@ def _linkify_prose(text: str, repo: Repository) -> str:
     compare_route = "/-/compare/" if repo.provider == "gitlab" else "/compare/"
     compare_url = re.escape(base + compare_route) + r"[^\s)]+"
     return re.sub(rf"(?<!\[)(?<!\(){compare_url}", lambda m: f"[{m.group(0)}]({m.group(0)})", text)
+
+
+def escape_dollar_signs(text: str) -> str:
+    """
+    Escape the dollar signs in release notes that aren't math, for Quarto 2 (experimental)
+
+    Quarto 2 reports a `$` that doesn't open or close math as an error, as in `$1,234.50`
+    or `$HOME`, and leaves the page out of the site. Pandoc reads such a `$` as text, as the
+    repository host does. Leave code, TeX math such as `$x^2$` or `$$x = 1$$`, escaped
+    dollar signs, HTML, autolinks and link destinations as written.
+
+    Parameters
+    ----------
+    text
+        The Markdown text of a release's notes.
+
+    Returns
+    -------
+    :
+        The text with a backslash before each `$` outside math, code, HTML, autolinks and
+        link destinations for Quarto 2, or the unchanged text for Quarto 1.
+    """
+    if "$" not in text or not quarto.is_q2():
+        return text
+    return _DOLLAR.sub(lambda m: m.group() if m.group("keep") is not None else r"\$", text)
