@@ -10,7 +10,9 @@ an `<img>` in a GitHub or GitLab README. It's built from a version 2 manifest:
 - annotations, the window chrome, chapter labels, and (optionally) chapter
   title cards are drawn over it and faded in and out with their own keyframes
 
-Highlights and copy buttons need the player, so they aren't exported.
+Highlights, copy buttons, and the keycast need the player, so they aren't
+exported (a GIF or video can show the keycast). Code and keys marked up in
+annotations and chapter labels are drawn as plain text.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
+from .keys import plain_text
 from .manifest import Manifest
 from .renderer import BG_RENDERING, Line
 
@@ -247,7 +250,8 @@ def export_svg(
                 f'<rect y="{bar_h:.1f}" width="{term_w:.1f}" height="{term_h:.1f}" fill="{bg}"/>'
                 f'<text x="{term_w / 2:.1f}" y="{bar_h + term_h / 2:.1f}" class="ui" '
                 f'font-size="20" font-weight="600" text-anchor="middle" '
-                f'dominant-baseline="central" fill="{fg}">{xml_escape(ch.label)}</text></g>'
+                f'dominant-baseline="central" fill="{fg}">'
+                f"{xml_escape(plain_text(ch.label))}</text></g>"
             )
 
     # Title bar: window chrome and the current chapter's label
@@ -280,7 +284,7 @@ def export_svg(
                 f'<text x="{width / 2:.1f}" y="{bar_h / 2:.1f}" class="ui" font-size="13" '
                 f'font-weight="500" text-anchor="middle" dominant-baseline="central" '
                 f'fill="{fg}" fill-opacity="0.85" opacity="{1 if is_last else 0}" '
-                f'style="{animation(name, "step-end")}">{xml_escape(ch.label)}</text>'
+                f'style="{animation(name, "step-end")}">{xml_escape(plain_text(ch.label))}</text>'
             )
 
     # Without motion, everything falls back to its attributes: the last screen
@@ -398,12 +402,15 @@ def _annotation(
     fg: str,
     bg: str,
 ) -> str:
-    """An annotation box, laid out like the player's (hidden until animated)."""
+    """An annotation box, laid out like the player's (hidden until animated).
+
+    Code and keys marked up in the text are drawn as plain text.
+    """
     font_size = _ANN_FONT_SIZE.get(style, 13)
     char_w = font_size * _UI_CHAR_WIDTH
     max_w = term_w * _ANN_MAX_WIDTH.get(width, 0.5)
     max_chars = max(1, math.floor((max_w - 2 * _ANN_PAD_X) / char_w))
-    lines = _wrap(text, max_chars)
+    lines = _wrap(plain_text(text), max_chars)
     line_h = font_size * _ANN_LINE_HEIGHT
     box_w = max(len(line) for line in lines) * char_w + 2 * _ANN_PAD_X
     box_h = len(lines) * line_h + 2 * _ANN_PAD_Y
