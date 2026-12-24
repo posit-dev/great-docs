@@ -215,10 +215,17 @@ def _from_polars(
 def _from_pandas(
     df: Any,
 ) -> tuple[list[str], list[str], list[list[Any]], int, str]:
+    import pandas as pd
+
     col_names = list(df.columns)
     col_dtypes = [_pandas_dtype_short(str(df[c].dtype)) for c in col_names]
     n_rows = len(df)
-    rows = df.values.tolist()
+    # `df.values` alone would give all columns one common dtype: integers next to floats would become
+    # floats, and datetimes would become numbers of nanoseconds
+    rows = [
+        [None if v is pd.NA or v is pd.NaT else v for v in row]
+        for row in df.astype(object).values.tolist()
+    ]
     return col_names, col_dtypes, rows, n_rows, "pandas"
 
 

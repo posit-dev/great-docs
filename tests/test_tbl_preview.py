@@ -171,6 +171,40 @@ class TestPandasIntegration:
         assert n == 3
         assert tbl_type == "pandas"
 
+    def test_integers_next_to_floats_stay_integers(self):
+        import pandas as pd
+        from great_docs._tables.preview import tbl_preview
+
+        df = pd.DataFrame({"id": [1234567890123, 2], "price": [9.5, 12.25]})
+        assert _extract_data_cells(tbl_preview(df).as_html()) == [
+            ["1234567890123", "9.5"],
+            ["2", "12.25"],
+        ]
+
+    @pytest.mark.parametrize("unit", ["ns", "us"])
+    def test_datetime_and_duration_columns_on_their_own(self, unit):
+        import pandas as pd
+        from great_docs._tables.preview import tbl_preview
+
+        when = pd.Series(pd.to_datetime(["2024-01-05", None])).astype(f"datetime64[{unit}]")
+        took = pd.Series(pd.to_timedelta(["90min", None])).astype(f"timedelta64[{unit}]")
+        assert _extract_data_cells(tbl_preview(when.to_frame("when")).as_html()) == [
+            ["2024-01-05 00:00:00"],
+            ["None"],
+        ]
+        assert _extract_data_cells(tbl_preview(took.to_frame("took")).as_html()) == [
+            ["0 days 01:30:00"],
+            ["None"],
+        ]
+
+    def test_missing_values_of_nullable_columns(self):
+        import pandas as pd
+        from great_docs._tables.preview import _normalize_data
+
+        df = pd.DataFrame({"i": [1, None], "b": [None, True], "s": ["x", None]}).convert_dtypes()
+        _, _, rows, _, _ = _normalize_data(df)
+        assert rows == [[1, None, "x"], [None, True, None]]
+
 
 # ---------------------------------------------------------------------------
 # Column subsetting
