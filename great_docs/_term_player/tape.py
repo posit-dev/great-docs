@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .steps import key_sequence
+from .steps import MODIFIERS, key_sequence
 
 # VHS's prompt, and the pattern its bare `Wait` uses (adjusted for the trailing space, which
 # Termshow keeps on the cursor's line)
@@ -227,11 +227,18 @@ class _Converter:
 
     def combo(self, word: str) -> None:
         *modifiers, key = word.split("+")
-        name = f"{modifiers[0].lower()}+{key.lower()}" if len(modifiers) == 1 else ""
-        if len(key) == 1 and key.isalpha() and key_sequence(name):
+        # Termshow writes the modifiers in one order: ctrl, alt, shift
+        order = list(MODIFIERS)
+        modifiers = sorted(
+            (m.lower() for m in modifiers),
+            key=lambda m: order.index(m) if m in order else len(order),
+        )
+        key = KEYS.get(key, key.lower() if len(key) == 1 else "")
+        name = "+".join([*modifiers, key])
+        if key and key_sequence(name):
             self.script.steps.append({"key": name})
         else:
-            self.skip("Termshow only presses Ctrl or Alt with a letter")
+            self.skip("not a key combination Termshow can press")
 
     def cmd_sleep(self, rest: str) -> None:
         if not rest:

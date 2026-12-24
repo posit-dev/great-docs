@@ -1,7 +1,7 @@
 """GIF, MP4, and WebM export: a recording as an animated image or a video.
 
 Each stretch of the playback timeline where nothing visible changes (the same
-screen, chapter label, and annotations) becomes one still, drawn by
+screen, chapter label, annotations, and keycast) becomes one still, drawn by
 `snap_svg()` and rasterized like a screenshot's PNG. `ffmpeg` then joins the
 stills, each shown for its stretch's length:
 
@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from .keys import key_times
 from .manifest import Manifest
 from .snap import SnapError, rasterize, snap_svg
 
@@ -74,6 +75,7 @@ def video_stills(
     end_pause: float = DEFAULT_END_PAUSE,
     annotations: bool = True,
     max_idle: float | None = None,
+    keycast: bool | None = None,
 ) -> list[Still]:
     """
     Split the playback timeline into the stretches a GIF or video shows
@@ -91,6 +93,9 @@ def video_stills(
     max_idle
         The longest any stretch can be (before `end_pause` is added), in seconds, so long
         pauses play faster. `None` keeps them.
+    keycast
+        Start a new stretch where a key's chip shows or goes. `None` follows the script's
+        `settings.keycast`.
 
     Returns
     -------
@@ -106,6 +111,8 @@ def video_stills(
     if annotations:
         for ann in manifest.annotations:
             times.update((ann.time, ann.time + ann.duration))
+    if manifest.keycast if keycast is None else keycast:
+        times.update(key_times(manifest.keys))
     starts = sorted({round(t, 6) for t in times if 0 <= t <= end})
 
     # Lengths on the playback timeline, with long ones capped
@@ -150,6 +157,7 @@ def export_video(
     end_pause: float = DEFAULT_END_PAUSE,
     annotations: bool = True,
     max_idle: float | None = None,
+    keycast: bool | None = None,
 ) -> VideoResult:
     """
     Write a rendered recording as a GIF, MP4, or WebM file
@@ -176,6 +184,8 @@ def export_video(
         Draw the script's annotations.
     max_idle
         Shorten pauses longer than this many seconds to this length.
+    keycast
+        Draw the keycast below the window. `None` follows the script's `settings.keycast`.
 
     Returns
     -------
@@ -200,7 +210,12 @@ def export_video(
         raise VideoError(f"{fmt.upper()} export needs ffmpeg. {_INSTALL_FFMPEG}")
 
     stills = video_stills(
-        manifest, fps=fps, end_pause=end_pause, annotations=annotations, max_idle=max_idle
+        manifest,
+        fps=fps,
+        end_pause=end_pause,
+        annotations=annotations,
+        max_idle=max_idle,
+        keycast=keycast,
     )
     # Every frame is drawn at the size of the largest screen
     cells = (
@@ -210,7 +225,9 @@ def export_video(
     kept: list[Still] = []
     svgs: list[str] = []
     for still in stills:
-        svg = snap_svg(manifest, still.time, dark=dark, annotations=annotations, cells=cells)
+        svg = snap_svg(
+            manifest, still.time, dark=dark, annotations=annotations, cells=cells, keycast=keycast
+        )
         if svgs and svg == svgs[-1]:
             # Nothing visible changed (a chapter starts, but there's no title bar to show it)
             kept[-1].duration += still.duration

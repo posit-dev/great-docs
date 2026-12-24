@@ -10,6 +10,10 @@ A script's chapters split the text into sections, its annotations become notes
 where they show, and its prompt replacement is applied. Cuts and speed changes
 only change timing, so the text is the same with or without them.
 
+With the keycast on (`settings.keycast`), the keys pressed while a full-screen
+program runs are listed after its screen, as in "Presses `Ctrl+P`, `Enter`."
+(On the main screen, the text already shows what was typed.)
+
 Captions are written as WebVTT: the annotations as caption cues, or the
 chapters as a chapters track, on the playback timeline.
 """
@@ -22,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .emulator import Cell, ScreenState, TerminalEmulator
+from .keys import code_span, inline_parts, keys_sentence, plain_text
 from .manifest import (
     _PROMPT_CHARS,
     _apply_prompt_pattern_substitution,
@@ -29,16 +34,16 @@ from .manifest import (
     _detect_prompt_prefix,
 )
 from .parser import Recording
-from .script import Script, apply_script
+from .script import KeyPress, Script, apply_script
 
 Row = list[Cell]
 
 
 @dataclass
 class _Item:
-    """Something placed between the lines: a chapter label, a note, or a full screen."""
+    """Something placed between the lines: a chapter label, a note, a key, or a full screen."""
 
-    kind: str  # "chapter", "note", or "screen"
+    kind: str  # "chapter", "note", "key", or "screen"
     line: int  # it goes just before this line of the transcript
     text: str = ""
     rows: list[Row] = field(default_factory=list)
@@ -68,6 +73,8 @@ class _TranscriptEmulator(TerminalEmulator):
         # While a full-screen program runs, everything goes after its screen
         if self._full_screen:
             line = self._full_screen.line
+        elif kind == "key":
+            return
         else:
             line = max(self.cursor_line(), self._furthest)
         self.items.append(_Item(kind, line, text))
@@ -170,8 +177,8 @@ def _is_bare_prompt(line: str, recording: Recording) -> bool:
 
 
 def _blocks(recording: Recording, script: Script | None) -> list[tuple[str, object]]:
-    """The transcript as a list of `("chapter", label)`, `("note", text)` and
-    `("code", lines)` blocks, in order."""
+    """The transcript as a list of `("chapter", label)`, `("note", text)`, `("keys", labels)`
+    and `("code", lines)` blocks, in order."""
     script = script or Script()
     played = apply_script(recording, script)
     emu = _TranscriptEmulator(recording.term.cols, recording.term.rows)
@@ -183,11 +190,17 @@ def _blocks(recording: Recording, script: Script | None) -> list[tuple[str, obje
 
     chapters = sorted(script.chapters, key=lambda c: c.time)
     notes = sorted(script.annotations, key=lambda a: a.time)
+    keys: list[KeyPress] = []
+    if script.keycast:
+        keys = [KeyPress(e.time, e.data) for e in played.events if e.code == "k"]
+        keys = sorted(keys + script.keys, key=lambda k: k.time)
     for event in played.events:
         while chapters and due(chapters[0].time, event.time, before=True):
             emu.add("chapter", chapters.pop(0).label)
         while notes and due(notes[0].time, event.time, before=False):
             emu.add("note", notes.pop(0).text)
+        while keys and due(keys[0].time, event.time, before=False):
+            emu.add("key", keys.pop(0).label)
         if event.code == "o":
             emu.feed(event.data)
         elif event.code == "r":
@@ -200,6 +213,8 @@ def _blocks(recording: Recording, script: Script | None) -> list[tuple[str, obje
         emu.add("chapter", chapter.label)
     for note in notes:
         emu.add("note", note.text)
+    for key in keys:
+        emu.add("key", key.label)
     emu.finish()
 
     rows = emu.history + emu.main_rows()
@@ -232,6 +247,13 @@ def _blocks(recording: Recording, script: Script | None) -> list[tuple[str, obje
                     end_code()
                     code.extend(_text(r) for r in item.rows)
                     end_code()
+            elif item.kind == "key":
+                end_code()
+                # Keys pressed one after another make one sentence
+                if blocks and blocks[-1][0] == "keys":
+                    blocks[-1][1].append(item.text)
+                else:
+                    blocks.append(("keys", [item.text]))
             elif item.text.strip():
                 end_code()
                 blocks.append((item.kind, item.text.strip()))
@@ -256,15 +278,19 @@ def transcript_markdown(recording: Recording, script: Script | None = None) -> s
     Returns
     -------
     :
-        Each chapter's label in bold, the terminal text in fenced `console` blocks, and each
-        annotation as a block quote. Empty when the recording shows no text.
+        Each chapter's label in bold, the terminal text in fenced `console` blocks, each
+        annotation as a block quote, and the keys pressed (with the keycast on) as sentences.
+        Code and keys in labels and annotations are code. Empty when the recording shows no
+        text.
     """
     parts = []
     for kind, value in _blocks(recording, script):
         if kind == "chapter":
-            parts.append(f"**{_escape_md(value)}**")
+            parts.append(f"**{_inline_md(value)}**")
         elif kind == "note":
-            parts.append("\n".join(f"> {_escape_md(line)}".rstrip() for line in value.split("\n")))
+            parts.append("\n".join(f"> {_inline_md(line)}".rstrip() for line in value.split("\n")))
+        elif kind == "keys":
+            parts.append(keys_sentence(value))
         else:
             text = "\n".join(value)
             fence = "`" * max(3, _longest_backtick_run(text) + 1)
@@ -305,6 +331,14 @@ _MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
 def _escape_md(text: str) -> str:
     """Show Markdown's special characters as themselves."""
     return re.sub(r"^#", r"\#", _MD_SPECIAL.sub(r"\\\1", text))
+
+
+def _inline_md(text: str) -> str:
+    """A label or annotation as Markdown: its code and keys as code, the rest as written."""
+    return "".join(
+        _escape_md(value) if kind == "text" else code_span(value)
+        for kind, value in inline_parts(text)
+    )
 
 
 def _longest_backtick_run(text: str) -> int:
@@ -352,6 +386,8 @@ def transcript_vtt(
             (a.time, a.time + a.duration, a.text)
             for a in sorted(script.annotations, key=lambda a: a.time)
         ]
+    # Captions are plain text
+    cues = [(start, end, plain_text(text)) for start, end, text in cues]
 
     out = ["WEBVTT", ""]
     number = 0

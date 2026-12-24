@@ -13,7 +13,7 @@ Two kinds of problem are reported:
   pattern never appears on screen while it's active.
 
 Cuts and speed segments are on the recording's own timeline. Everything else
-(chapters, annotations, highlights, snippets) is on the playback timeline,
+(chapters, annotations, highlights, snippets, keys) is on the playback timeline,
 after the cuts and speed changes, so those are checked against the length of
 the played recording.
 """
@@ -64,6 +64,7 @@ _SECTIONS = {
     "annotations": "annotation",
     "highlights": "highlight",
     "snippets": "snippet",
+    "keys": "keyPress",
 }
 
 # Python regex syntax the player's JavaScript `RegExp` rejects or reads differently
@@ -229,6 +230,8 @@ def _check_event(event: Any, where: str, error: Report) -> None:
         error(where, f"a resize event's data must look like '80x24', got {data!r}")
     elif code == "x" and not re.fullmatch(r"-?[0-9]+", data):
         error(where, f"an exit event's data must be a whole number, got {data!r}")
+    elif code == "k" and not data.strip():
+        error(where, "a key event's data must be the key's label, like 'Ctrl+P'")
 
 
 def _check_asciicast(text: str, name: str, problems: list[Problem]) -> Recording | None:
@@ -633,7 +636,7 @@ def _check_value(
             if label == "hexColor":
                 error(where, f"must be a hex color like '#1e1e2e', got {value!r}")
             elif label == "keyName":
-                message = f"must be a key like 'enter', 'up', or 'ctrl+c', got {value!r}"
+                message = f"must be a key like 'enter', 'shift+up', or 'ctrl+c', got {value!r}"
                 if re.search(schema["pattern"], value.lower()):
                     message += f" (keys are written in lower case: {value.lower()!r})"
                 error(where, message)
@@ -882,6 +885,10 @@ def check_timeline(
         else:
             labels[label] = i
         previous = (i, ch)
+
+    for i, key in sections["keys"]:
+        if key["at"] >= end and end > 0:
+            warn(f"keys[{i}]", f"at {_t(key['at'])}, after the end of the recording ({_t(end)})")
 
     # Annotations, highlights, and snippets: each shows for a stretch of playback
     defaults = {"annotations": 3.0, "highlights": 2.0, "snippets": 5.0}
