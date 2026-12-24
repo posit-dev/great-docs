@@ -17,6 +17,7 @@ from great_docs._build import reference
 from great_docs._build.log import BuildLog
 from great_docs._interlinks.sphinx_inventory import decode
 from great_docs._reference import sections
+from great_docs._yaml import split_front_matter
 from tests.support import (
     StubRemote,
     make_run,
@@ -197,3 +198,56 @@ def test_authored_yaml_places_synthetic_methods_on_requested_pages(
         )
         assert load_entry.uri == f"reference/{load_page}.html"
     assert "DataProcessor Methods" not in (reference_dir / "index.qmd").read_text(encoding="utf-8")
+
+
+def test_member_pages_name_the_sidebar_page_they_belong_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Point each member page at the page the sidebar lists for its class
+    """
+    _ = (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "nested_api"\n', encoding="utf-8"
+    )
+    _ = (tmp_path / "nested_api.py").write_text(
+        '''"""A package."""
+
+class Outer:
+    """An outer class."""
+
+    def run(self):
+        """Run."""
+
+    class Inner:
+        """An inner class."""
+''',
+        encoding="utf-8",
+    )
+    _ = write_config(
+        tmp_path,
+        {
+            "module": "nested_api",
+            "dynamic": False,
+            "members_on_same_page": False,
+            "reference": [{"title": "API", "contents": ["Outer"]}],
+        },
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    docs = GreatDocs(project_path=str(tmp_path))
+    docs._remote = StubRemote()
+    run = make_run(docs)
+    prepare_build_directory(docs, run)
+    monkeypatch.chdir(docs.layout.build_dir)
+    _ = reference.api(run, docs._config, docs.layout, BuildLog(stream=io.StringIO()))
+
+    named = {}
+    for path in Path("reference").glob("*.qmd"):
+        meta = split_front_matter(path.read_text(encoding="utf-8"))[0]
+        named[path.stem] = (meta.get("sidebar"), meta.get("gd-sidebar-page"))
+    member = ("reference", "reference/Outer.qmd")
+    assert named == {
+        "index": (None, None),
+        "Outer": (None, None),
+        "nested_api.Outer.run": member,
+        "nested_api.Outer.Inner": member,
+    }
