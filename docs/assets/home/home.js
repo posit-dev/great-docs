@@ -364,8 +364,13 @@
     panels.forEach(function (panel, i) {
       var tool = panel.getAttribute("data-tool");
       var guide = panel.getAttribute("data-guide");
-      var made =
-        tool === "mermaid" ? "a <code>{mermaid}</code> code block" : "<code>{{&lt; " + esc(tool) + " &gt;}}</code>";
+      // Tools that aren't shortcodes say how they're written with a `made` attribute
+      var custom = panel.getAttribute("data-made");
+      var made = custom
+        ? "<code>" + esc(custom) + "</code>"
+        : tool === "mermaid"
+          ? "a <code>{mermaid}</code> code block"
+          : "<code>{{&lt; " + esc(tool) + " &gt;}}</code>";
       panel.insertBefore(
         el(
           "div",
