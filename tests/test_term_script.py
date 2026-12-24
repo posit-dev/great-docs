@@ -12,6 +12,7 @@ from great_docs._term_player.script import (
     Chapter,
     Cut,
     Highlight,
+    KeyPress,
     Script,
     Snippet,
     SpeedSegment,
@@ -85,6 +86,27 @@ class TestCuts:
         )
         assert [e.time for e in result.events] == pytest.approx([0.0, 1.0, 2.0])
         assert result.events[-1].data == "data_2"
+
+    def test_keys_in_a_cut_are_dropped(self):
+        # Rather than all showing at the cut, in the keycast
+        events = [
+            Event(time=0.5, code="k", data="a"),
+            Event(time=1.0, code="k", data="b"),
+            Event(time=2.5, code="k", data="c"),
+            Event(time=3.0, code="k", data="d"),
+            Event(time=2.5, code="o", data="x"),
+        ]
+        result = apply_script(_recording(events), Script(cuts=[Cut(start=1.0, end=3.0)]))
+        assert [(e.code, e.data, e.time) for e in result.events] == [
+            ("k", "a", pytest.approx(0.5)),
+            ("k", "d", pytest.approx(1.0)),
+            ("o", "x", pytest.approx(1.0)),
+        ]
+
+    def test_keys_are_retimed(self):
+        events = [Event(time=4.0, code="k", data="q")]
+        result = apply_script(_recording(events), Script(speed=2.0))
+        assert result.events[0].time == pytest.approx(2.0)
 
 
 # ---------------------------------------------------------------------------
@@ -490,6 +512,34 @@ highlights:
         hl = script.highlights[0]
         assert hl.target.region is None
         assert hl.target.match is None
+
+
+class TestKeys:
+    def test_load(self, tmp_path: Path):
+        f = tmp_path / "test.yml"
+        f.write_text(
+            "settings:\n  keycast: true\n"
+            "keys:\n  - at: 2\n    label: Ctrl+P\n  - at: 1.5\n    label: Esc\n",
+            encoding="utf-8",
+        )
+        script = load_script(f)
+        assert script.keycast is True
+        assert script.keys == [KeyPress(time=2.0, label="Ctrl+P"), KeyPress(time=1.5, label="Esc")]
+
+    def test_keycast_is_off_by_default(self, tmp_path: Path):
+        f = tmp_path / "test.yml"
+        f.write_text("settings:\n  speed: 2\n", encoding="utf-8")
+        script = load_script(f)
+        assert script.keycast is False
+        assert script.keys == []
+
+    def test_keys_without_a_time_or_label_are_skipped(self, tmp_path: Path):
+        f = tmp_path / "test.yml"
+        f.write_text(
+            "keys:\n  - at: 1\n  - label: q\n  - at: 2\n    label: ''\n  - nope\n",
+            encoding="utf-8",
+        )
+        assert load_script(f).keys == []
 
 
 class TestApplyScriptSpeedMap:

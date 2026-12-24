@@ -93,6 +93,15 @@ class TestStructure:
         assert svg.count("<circle") == 3
         assert 'fill="#f38ba8"' in svg
 
+    def test_no_keycast(self):
+        # The keycast needs the player (or a GIF or video)
+        events = [*EVENTS, [0.1, "k", "Ctrl+P"]]
+        m = _manifest({"settings": {"keycast": True}}, events=events)
+        assert m.keys
+        root = ET.fromstring(export_svg(m))
+        assert "Ctrl" not in export_svg(m)
+        assert root.get("height") == ET.fromstring(export_svg(_manifest())).get("height")
+
     def test_each_row_defined_once(self):
         m = _manifest()
         svg = export_svg(m)
@@ -259,6 +268,12 @@ class TestAnnotations:
         )
         assert "Too late" not in svg
 
+    def test_markup_drawn_as_plain_text(self):
+        text = "Press `q`{.key} to quit `less`"
+        svg = export_svg(_manifest({"annotations": [{"at": 1, "duration": 1, "text": text}]}))
+        assert ">Press q to quit less<" in svg
+        assert "{.key}" not in svg and "`" not in svg
+
     def test_wrap(self):
         assert _wrap("one two three four", 9) == ["one two", "three", "four"]
         assert _wrap("abcdefghij", 4) == ["abcd", "efgh", "ij"]
@@ -293,6 +308,13 @@ class TestChapters:
         assert k1[1][0] * total / 100 == pytest.approx(1 + card, abs=0.001)
         assert k1[4][0] * total / 100 == pytest.approx(1 + 2 * card, abs=0.001)
         assert 'font-size="20"' in svg
+
+    def test_labels_without_their_markup(self):
+        chapters = {"chapters": [{"at": 0, "label": "Run `ls`"}, {"at": 1, "label": "`q`{.key}"}]}
+        svg = export_svg(_manifest(chapters), chapter_cards=True)
+        # In the title bar and on the cards
+        assert svg.count(">Run ls</text>") == 2 and svg.count(">q</text>") == 2
+        assert "`" not in svg
 
     def test_no_cards_by_default(self):
         svg = export_svg(_manifest(CHAPTERED))

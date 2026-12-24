@@ -88,6 +88,31 @@ class TestText:
         ]
         assert _code(_md(events)) == ["$ less notes.txt", "page two", "$ done"]
 
+    def test_keys_in_a_full_screen_program(self):
+        # The keys pressed in `less`, after its screen; the main screen shows what was typed
+        events = [
+            [0, "o", "$ less notes.txt\r\n"],
+            [0.1, "k", "Enter"],
+            [1, "o", "\x1b[?1049hpage one"],
+            [0.5, "k", "↓"],
+            [0.1, "k", "↓"],
+            [0.1, "k", "↓"],
+            [0.3, "o", "\x1b[2J\x1b[Hpage two"],
+            [0.5, "k", "q"],
+            [0.1, "o", "\x1b[2J\x1b[?1049l$ done\r\n"],
+            [0.5, "k", "Ctrl+L"],
+        ]
+        script = {"settings": {"keycast": True}, "keys": [{"at": 2, "label": "Space"}]}
+        assert _md(events, script) == (
+            "```console\n$ less notes.txt\n```\n\n"
+            "```console\npage two\n```\n\n"
+            "Presses `↓` (3 times), `Space`, `q`.\n\n"
+            "```console\n$ done\n```\n"
+        )
+        # Only with the keycast on
+        assert "Presses" not in _md(events, {"keys": script["keys"]})
+        assert "Presses" not in _md(events)
+
     def test_full_screen_program_still_running_at_the_end(self):
         events = [[0, "o", "$ top\r\n"], [1, "o", "\x1b[?1049hPID 1"]]
         assert _code(_md(events)) == ["$ top", "PID 1"]
@@ -145,12 +170,25 @@ class TestScript:
 
     def test_markdown_in_labels_and_notes_is_shown_as_text(self):
         script = {
-            "chapters": [{"at": 0, "label": "Run *all* the `tests`"}],
+            "chapters": [{"at": 0, "label": "Run *all* the [tests]"}],
             "annotations": [{"at": 1, "duration": 1, "text": "# not a heading\n<b>"}],
         }
         md = _md(script=script)
-        assert "**Run \\*all\\* the \\`tests\\`**" in md
+        assert "**Run \\*all\\* the \\[tests\\]**" in md
         assert "> \\# not a heading\n> \\<b\\>" in md
+
+    def test_code_and_keys_in_labels_and_notes_are_code(self):
+        script = {
+            "chapters": [{"at": 0, "label": "Run `pytest *`, then `Ctrl+C`{.key}"}],
+            "annotations": [{"at": 1, "duration": 1, "text": "Press `q`{.key} or \\`quit\\`"}],
+        }
+        md = _md(script=script)
+        assert "**Run `pytest *`, then `Ctrl+C`**" in md
+        assert "> Press `q` or \\`quit\\`" in md
+
+    def test_code_with_backticks_in_a_label(self):
+        md = _md(script={"chapters": [{"at": 0, "label": "Use `` a`b ``"}]})
+        assert md.startswith("**Use ``a`b``**")
 
     def test_cuts_place_chapters_on_the_playback_timeline(self):
         chapters = [{"at": 3.5, "label": "Later"}]
@@ -193,6 +231,12 @@ class TestVtt:
             "1\n00:00:01.000 --> 00:00:03.250\nFirst\nline two\n\n"
             "2\n00:01:01.500 --> 00:01:03.500\nSecond &lt;b&gt; &amp; co\n"
         )
+
+    def test_captions_are_plain_text(self):
+        script = _parse_script_data(
+            {"annotations": [{"at": 1, "duration": 1, "text": "Press `q`{.key} to quit `less`"}]}
+        )
+        assert "\nPress q to quit less\n" in transcript_vtt(_recording(), script)
 
     def test_chapters_track(self):
         script = _parse_script_data(

@@ -25,6 +25,7 @@ from great_docs._term_player.script import (
     Chapter,
     Highlight,
     HighlightTarget,
+    KeyPress,
     Script,
     Snippet,
     _parse_script_data,
@@ -258,12 +259,15 @@ def test_rendered_manifest_with_every_feature_validates():
             Event(time=1.0, code="r", data="30x6"),
             Event(time=1.5, code="o", data="\r\n</script> ✓ wide"),
             Event(time=2.0, code="o", data="\x1b[?25l"),
+            Event(time=2.5, code="k", data="Ctrl+P"),
             Event(time=3.0, code="o", data="\r\ndone"),
         ]
     )
     script = Script(
         window_chrome="colorful",
         show_cursor=True,
+        keycast=True,
+        keys=[KeyPress(time=1.0, label="Esc")],
         chapters=[Chapter(time=0.0, label="Intro")],
         annotations=[Annotation(time=0.5, duration=1.0, text="Hi", position="top")],
         highlights=[
@@ -289,6 +293,8 @@ def test_rendered_manifest_with_every_feature_validates():
     data = _manifest_dict(rec, script)
 
     assert _errors("manifest", data) == []
+    assert data["keycast"] is True
+    assert data["keys"] == [{"time": 1.0, "label": "Esc"}, {"time": 2.5, "label": "Ctrl+P"}]
     # The fixture exercises the optional parts of a frame
     assert any("size" in fr for fr in data["frames"])
     assert any("cursor" not in fr for fr in data["frames"])
@@ -379,6 +385,13 @@ def test_recording_rejects_bad_events(event: list):
         {"settings": {"theme": {"light": "nord", "dark": "dracula", "bg": "#000000"}}},
         {"settings": {"theme": {"light": "auto", "dark": "dracula"}}},
         {"chapter": [{"at": 0, "label": "typo in key"}]},
+        {"settings": {"keycast": "yes"}},
+        {"keys": [{"at": 1}]},
+        {"keys": [{"at": 1, "label": ""}]},
+        {"keys": [{"at": -1, "label": "q"}]},
+        {"steps": [{"key": "up", "label": ""}]},
+        {"steps": [{"key": "f13"}]},
+        {"steps": [{"key": "shift+a"}]},
     ],
 )
 def test_script_rejects_mistakes(script: dict):
