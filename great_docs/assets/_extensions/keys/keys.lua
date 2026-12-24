@@ -7,6 +7,10 @@
 --   {{< keys shortcut="Ctrl+Shift+P" >}}
 --   {{< keys shortcut="Ctrl+Shift+P" platform="mac" >}}
 --   {{< keys shortcut="Cmd+K" platform="win" >}}
+--   {{< keys "s" case="keep" >}}
+--
+-- A single letter shows in upper case, as on a key cap, unless `case="keep"`
+-- or the page's or site's `keys-case: keep` keeps it as written.
 --
 -- Pure Lua implementation — no Python helper needed.
 -- All styling is handled via CSS classes in great-docs.scss.
@@ -104,8 +108,9 @@ end
 --- Translate a single key name for a given platform.
 --- @param key string   Raw key name (e.g. "Ctrl", "Cmd")
 --- @param platform string  "mac" | "win" | ""
+--- @param keep boolean  Keep a single letter's case
 --- @return string  Display label for the key
-local function translate_key(key, platform)
+local function translate_key(key, platform, keep)
     local lower = key:lower()
 
     if platform == "mac" then
@@ -117,11 +122,23 @@ local function translate_key(key, platform)
     end
 
     -- For keys that aren't platform-special, title-case single-char keys
-    -- and preserve the original casing for multi-char keys
-    if #key == 1 then
+    -- (unless keeping their case) and preserve the original casing for
+    -- multi-char keys
+    if #key == 1 and not keep then
         return key:upper()
     end
     return key
+end
+
+--- Whether to keep single letters as written: the shortcode's `case`, or else
+--- the `keys-case` metadata of the page or site.
+--- @return boolean
+local function keep_case(kwargs, meta)
+    local case = kwarg_str(kwargs, "case")
+    if case == "" and meta and meta["keys-case"] ~= nil then
+        case = pandoc.utils.stringify(meta["keys-case"])
+    end
+    return case:lower() == "keep"
 end
 
 --- Split a shortcut string on "+" while respecting a literal "+" key.
@@ -160,9 +177,10 @@ local function split_shortcut(shortcut)
 end
 
 return {
-    ["keys"] = function(args, kwargs)
+    ["keys"] = function(args, kwargs, meta)
         local shortcut = kwarg_str(kwargs, "shortcut")
         local platform = kwarg_str(kwargs, "platform")
+        local keep = keep_case(kwargs, meta)
 
         -- Normalise platform
         if platform ~= "" then
@@ -186,7 +204,7 @@ return {
                 )
             end
 
-            local label = translate_key(key, platform)
+            local label = translate_key(key, platform, keep)
             return pandoc.RawInline("html", render_key(label))
         end
 
@@ -194,7 +212,7 @@ return {
         local keys = split_shortcut(shortcut)
         local parts = {}
         for _, k in ipairs(keys) do
-            local label = translate_key(k, platform)
+            local label = translate_key(k, platform, keep)
             table.insert(parts, render_key(label))
         end
 

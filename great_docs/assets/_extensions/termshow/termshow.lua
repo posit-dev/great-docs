@@ -16,6 +16,8 @@
 --   poster           number - time (s) of the frame shown before playback
 --   controls         "true"/"false" - show control bar
 --   theme            "auto"/"dark"/"light" - player theme override
+--   keycast          "true"/"false" - show the keys pressed below the screen
+--                    (default: the script's `settings.keycast`)
 --   id               id of the player, for deep links (#player=<id>&t=12.5)
 --
 -- Rendered output is looked up at termshow/<file>/ first (how Great Docs
@@ -218,6 +220,7 @@ return {
         if controls == "" then controls = "true" end
         local theme = kwarg_str(kwargs, "theme")
         if theme == "" then theme = "auto" end
+        local keycast = kwarg_str(kwargs, "keycast")
         local player_id = kwarg_str(kwargs, "id")
 
         -- Version 1 manifests only reference SVG files; read them in so they
@@ -269,6 +272,9 @@ return {
         table.insert(parts, 'data-pause-on-chapters="' .. escape_attr(pause_on_chapters) .. '" ')
         table.insert(parts, 'data-poster="' .. escape_attr(poster) .. '" ')
         table.insert(parts, 'data-controls="' .. escape_attr(controls) .. '" ')
+        if keycast ~= "" then
+            table.insert(parts, 'data-keycast="' .. escape_attr(keycast) .. '" ')
+        end
         table.insert(parts, 'data-theme="' .. escape_attr(theme) .. '">')
 
         -- Embed manifest as inline JSON script
