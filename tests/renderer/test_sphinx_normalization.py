@@ -106,6 +106,26 @@ def test_callable_role_does_not_double_parens(role: str):
     assert obj.docstring.value == "See `thing()`."
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("See :class:`~pkg.mod.Frame`.", "See `~~pkg.mod.Frame`."),
+        ("See :py:meth:`~pkg.Frame.write`.", "See `~~pkg.Frame.write()`."),
+        ("See :class:`the frame <pkg.Frame>`.", "See [the frame](`pkg.Frame`)."),
+        ("See :func:`run <pkg.run>`.", "See [run](`pkg.run`)."),
+        ("See :func:`run it\n<~pkg.run()>`.", "See [run it](`pkg.run`)."),
+    ],
+)
+@pytest.mark.parametrize("parser", ["sphinx", "numpy", "google"])
+def test_sphinx_role_keeps_its_title_or_short_name(parser: str, source: str, expected: str):
+    obj = _function(source, parser)
+
+    normalize_rst_inline_markup(obj)
+    normalize_sphinx_markup(obj)
+
+    assert obj.docstring.value == expected
+
+
 def test_non_role_text_is_unchanged():
     source = "This is regular text with `code`."
     obj = _function(source, "sphinx")
