@@ -1241,6 +1241,21 @@ html[data-bs-theme="dark"] .gd-fw-card-art {
   font-weight: 600;
   color: var(--gd-home-accent);
 }
+.gd-fw-card .gd-fw-card-go a {
+  color: inherit;
+  text-decoration: none;
+}
+/* Opened by a tap, the card takes touches so its link can be followed */
+.gd-fw-card.is-tapped {
+  pointer-events: auto;
+}
+.gd-fw-card.is-tapped .gd-fw-card-go {
+  font-size: 0.8rem;
+}
+.gd-fw-card.is-tapped .gd-fw-card-go a {
+  display: inline-block;
+  padding: 0.3rem 0;
+}
 
 /* ── Vignette parts ── */
 
