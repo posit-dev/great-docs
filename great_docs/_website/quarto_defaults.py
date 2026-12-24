@@ -31,8 +31,11 @@ if TYPE_CHECKING:
 
     from .._project.layout import Layout
 
-_FILTERS = ("output-title", "details", "gd-lightbox", "interlinks")
-"""Great Docs' Lua filters, in the order Quarto runs them"""
+_FILTERS = ("output-title", "details", "gd-lightbox", "keys", "interlinks")
+"""Great Docs' Lua filters, in the order Quarto runs them
+
+`keys` draws `` `Ctrl+P`{.key} `` as key caps before `interlinks` can link the code span.
+"""
 
 _INCLUDES = ("include-in-header", "include-before-body", "include-after-body")
 """`format.html` keys whose user entries join the build's entries"""
