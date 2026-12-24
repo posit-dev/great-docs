@@ -87,6 +87,26 @@
       "type": "array",
       "items": { "$ref": "#/$defs/snippet" }
     },
+    "keys": {
+      "description": "Keys pressed, in time order, for the keycast below the screen.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["time", "label"],
+        "properties": {
+          "time": { "$ref": "#/$defs/time" },
+          "label": {
+            "description": "What the keycast shows, like `Ctrl+P` or `↓`. Keys joined by `+` are drawn as separate keycaps.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "keycast": {
+      "description": "Whether the player shows `keys` unless its `keycast` option says otherwise (the script's `settings.keycast`). Omitted when false.",
+      "type": "boolean"
+    },
     "transcript": {
       "description": "The recording's text as Markdown, for screen readers. Written in bundles (`.termshow.json`); a render directory has it in `_transcript.md` instead.",
       "type": "string"
