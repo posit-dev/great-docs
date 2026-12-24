@@ -324,6 +324,12 @@ def term_play(source: str, speed: float, script: str | None, no_script: bool) ->
     default=None,
     help="Shorten pauses longer than this many seconds in a GIF or video",
 )
+@click.option(
+    "--keycast/--no-keycast",
+    default=None,
+    help="Show the keys pressed below the window in a GIF or video  "
+    "[default: the script's settings.keycast]",
+)
 @click.pass_context
 def term_export(
     ctx: click.Context,
@@ -341,6 +347,7 @@ def term_export(
     fps: int | None,
     scale: float | None,
     max_idle: float | None,
+    keycast: bool | None,
 ) -> None:
     """Export a recording as an animated SVG, a GIF or video, an asciicast file, or a bundle.
 
@@ -351,7 +358,9 @@ def term_export(
     With --gif, --mp4, or --webm, each screen is drawn like a screenshot
     and ffmpeg joins them, for places that can't show an animated SVG, such
     as pull request comments, chat, and slides. This needs ffmpeg and
-    rsvg-convert (or resvg).
+    rsvg-convert (or resvg). With --keycast (or the script's
+    settings.keycast), the keys pressed show below the window, as in the
+    player.
 
     With a light/dark theme pair, two files are written (NAME-light and
     NAME-dark), along with a <picture> snippet that picks one by the
@@ -404,6 +413,7 @@ def term_export(
         "--fps": (fps is not None, VIDEO_FORMATS),
         "--scale": (scale is not None, VIDEO_FORMATS),
         "--max-idle": (max_idle is not None, VIDEO_FORMATS),
+        "--keycast" if keycast else "--no-keycast": (keycast is not None, VIDEO_FORMATS),
         "--v2": (v2, ("cast",)),
     }
     for name, (given, formats) in applies.items():
@@ -443,6 +453,7 @@ def term_export(
             end_pause=end_pause,
             annotations=not no_annotations,
             max_idle=max_idle,
+            keycast=keycast,
         )
         _export_video(manifest, out_path, fmt, options)
         return
@@ -598,6 +609,12 @@ def _export_cast(recording, script, source_path: Path, out_path: Path, *, versio
     help="Embed this .woff2/.woff/.ttf/.otf font for the terminal text (SVG only)",
 )
 @click.option(
+    "--keycast/--no-keycast",
+    default=None,
+    help="Show the keys pressed just before that moment below the window  "
+    "[default: the script's settings.keycast]",
+)
+@click.option(
     "--script", type=click.Path(exists=True), default=None, help="Path to .termshow.yml script"
 )
 @click.option("--no-script", is_flag=True, help="Ignore any companion .termshow.yml script")
@@ -611,6 +628,7 @@ def term_snap(
     scale: float | None,
     annotations: bool,
     font_file: str | None,
+    keycast: bool | None,
     script: str | None,
     no_script: bool,
 ) -> None:
@@ -679,7 +697,14 @@ def term_snap(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     for path, dark in sides:
         try:
-            svg = snap_svg(manifest, time, dark=dark, annotations=annotations, font_file=font_file)
+            svg = snap_svg(
+                manifest,
+                time,
+                dark=dark,
+                annotations=annotations,
+                font_file=font_file,
+                keycast=keycast,
+            )
             if png:
                 rasterize(svg, path, scale=2.0 if scale is None else scale)
             else:
