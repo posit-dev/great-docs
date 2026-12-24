@@ -1,44 +1,236 @@
-# Great Docs
+Great Docs builds documentation sites for Python packages, and it's made to work with agents. Your coding agent sets up the site, writes the guides and moves your old docs over. Every site it builds is just as easy for agents to read.
 
-Give your Python package the documentation site it deserves. Great Docs turns your docstrings, README, and CLI into a polished documentation site. When you're ready to go further, there's a world of features waiting. Start simple, go deep.
+```{=html}
+<link rel="stylesheet" href="assets/home/home.css">
+<div class="gd-home-stats" aria-label="Great Docs in numbers">
+  <a class="gd-home-stat" href="user-guide/agent-skills.html"><b data-count="5">5</b><span>Agent Skills for your agent</span></a>
+  <a class="gd-home-stat" href="reference/cli/index.html"><b data-count="39">39</b><span>commands it can run</span></a>
+  <a class="gd-home-stat" href="user-guide/introduction.html"><b data-count="49">49</b><span>User Guide chapters</span></a>
+  <a class="gd-home-stat" href="user-guide/internationalization.html"><b data-count="23">23</b><span>interface languages</span></a>
+  <a class="gd-home-stat" href="user-guide/theming.html"><b data-count="1941">1,941</b><span>icons built in</span></a>
+  <a class="gd-home-stat" href="https://posit-dev.github.io/gdg/"><b data-count="300" data-suffix="+">300+</b><span>test sites in the Gauntlet</span></a>
+</div>
+```
 
-## Three Commands. One Beautiful Site.
+## Show Your Agent a Site You Like.
+
+Give your agent the Great Docs skills and it knows every command, every setting and every authoring tool. Then point it at any Great Docs site and ask for something like it. The sites below are all built with Great Docs and their source is public, so your agent can read exactly how each one is done.
+
+```{=html}
+<div class="gd-home-install">
+  <span class="gd-home-install-label">Install the skills</span>
+  <code class="gd-home-install-cmd"><span class="gd-home-prompt">$</span> npx skills add https://posit-dev.github.io/great-docs/</code>
+  <button type="button" class="gd-home-copy" data-copy="npx skills add https://posit-dev.github.io/great-docs/">Copy</button>
+  <span class="gd-home-install-note">Works with Claude Code, Codex, GitHub Copilot, Cursor, Gemini CLI and many more.</span>
+</div>
+
+<div class="gd-home-gallery" id="gd-home-gallery">
+  <div class="gd-home-sites" role="tablist" aria-label="Sites built with Great Docs"></div>
+  <div class="gd-home-brief">
+    <div class="gd-home-brief-shot">
+      <img class="gd-only-light" alt="" loading="lazy">
+      <img class="gd-only-dark" alt="" loading="lazy">
+    </div>
+    <div class="gd-home-brief-body">
+      <p class="gd-home-brief-name"></p>
+      <p class="gd-home-brief-desc"></p>
+      <p class="gd-home-brief-label">Bring over</p>
+      <div class="gd-home-chips" role="group" aria-label="Pieces to bring over"></div>
+      <label class="gd-home-pkg">Your package <input type="text" value="" placeholder="our package" spellcheck="false"></label>
+    </div>
+  </div>
+  <div class="gd-home-chat">
+    <div class="gd-home-chat-head">
+      <span class="gd-home-chat-you">You</span>
+      <button type="button" class="gd-home-copy" data-copy-from="#gd-home-prompt">Copy prompt</button>
+    </div>
+    <p class="gd-home-chat-text" id="gd-home-prompt" aria-live="polite"></p>
+    <p class="gd-home-chat-links"></p>
+  </div>
+</div>
+```
+
+## Ask for Anything in the Toolbox.
+
+Great Docs comes with a toolbox for writing pages, and your agent knows how to use all of it. Ask in plain words and you get the real thing. Each request below shows what it made, right here on this page.
+
+::: {.gd-home-asks}
+
+::: {.gd-ask ask="Show Toronto by day and by night, with a slider to compare them." label="Compare two images" tool="compare" guide="lightbox"}
+{{< compare before="assets/city-toronto-daytime.png" after="assets/city-toronto-nighttime.png" label-before="Day" label-after="Night" >}}
+:::
+
+::: {.gd-ask ask="Let readers sort and filter the employee table." label="Explore a table" tool="tbl-explorer" guide="table-explorer"}
+{{< tbl-explorer file="assets/data/employees.csv" page_size="6" >}}
+:::
+
+::: {.gd-ask ask="Put our brand colors on the page so people can copy them." label="Show brand colors" tool="color-swatch" guide="color-swatches"}
+{{< color-swatch file="assets/color-data/demo-brand.yml" mode="rectangles" >}}
+:::
+
+::: {.gd-ask ask="Draw how a build works, and make it look right in dark mode too." label="Draw a diagram" tool="mermaid" guide="diagrams"}
+```{mermaid}
+graph LR
+    A[Your package] --> B[great-docs build]
+    C[great-docs.yml] --> B
+    B --> D[Reference pages]
+    B --> E[User Guide]
+    B --> F[llms.txt and skills]
+```
+:::
+
+::: {.gd-ask ask="Record the install so readers can watch it run, with a chapter for each step." label="Record a terminal" tool="termshow" guide="terminal-recordings"}
+{{< termshow file="assets/termshow-demo" >}}
+:::
+
+::: {.gd-ask ask="Tell readers how to get around the site with the keyboard." label="Show keyboard keys" tool="keys" guide="keyboard-keys"}
+::: {.callout-tip}
+## Getting around by keyboard
+
+Press {{< keys "/" >}} to jump to the search box and {{< keys "?" >}} to see every shortcut. Close any dialog with {{< keys "Esc" >}}.
+:::
+:::
+
+:::
+
+## Write a Docstring, Get a Page.
+
+Great Docs reads your docstrings in NumPy, Google or Sphinx style and turns each one into a reference page. Edit the docstring below and watch the page follow along. The `revise-docstrings` skill teaches your agent to write ones like this across your whole package.
+
+```{=html}
+<div class="gd-home-docpage" id="gd-home-docpage">
+  <div class="gd-home-editor">
+    <div class="gd-home-editor-tabs" role="tablist" aria-label="Docstring style">
+      <button type="button" role="tab" data-style="numpy" aria-selected="true">NumPy</button>
+      <button type="button" role="tab" data-style="google" aria-selected="false">Google</button>
+      <button type="button" role="tab" data-style="sphinx" aria-selected="false">Sphinx</button>
+      <span class="gd-home-editor-file">weathervault/forecast.py</span>
+    </div>
+    <div class="gd-home-editor-area">
+      <pre class="gd-home-editor-hl" aria-hidden="true"><code></code></pre>
+      <textarea spellcheck="false" aria-label="Python source with a docstring"></textarea>
+    </div>
+  </div>
+  <div class="gd-home-pagecard">
+    <div class="gd-home-pagecard-bar"><span></span><span></span><span></span><code>reference/forecast.html</code></div>
+    <div class="gd-home-pagecard-body"></div>
+  </div>
+</div>
+```
+
+## Reference for Everything You Ship.
+
+Great Docs reads your code and writes the reference from it, so the pages keep up with every release. Classes, functions and methods get pages, and so do command-line interfaces and MCP servers.
+
+```{=html}
+<div class="gd-home-surfaces" id="gd-home-surfaces">
+  <div class="gd-home-seg" role="tablist" aria-label="Kind of reference">
+    <button type="button" role="tab" aria-selected="true" data-surface="api">Python API</button>
+    <button type="button" role="tab" aria-selected="false" data-surface="cli">Command line</button>
+    <button type="button" role="tab" aria-selected="false" data-surface="mcp">MCP server</button>
+  </div>
+  <div class="gd-home-surface is-active" data-surface="api">
+    <p>Classes, functions, methods, attributes, enums, type aliases and constants, each with a type badge, its signature, a parameter table, a link to its source and cross-references that reach into type annotations. This is <a href="https://posit-dev.github.io/great-tables/reference/GT.fmt_number.html">Great Tables' <code>GT.fmt_number()</code></a>.</p>
+    <img class="gd-only-light" src="assets/home/surface-api.light.webp" loading="lazy" alt="The source of fmt_number() from Great Tables beside the reference page Great Docs builds from it, with a method badge, the usage signature, a link to the source and the description.">
+    <img class="gd-only-dark" src="assets/home/surface-api.dark.webp" loading="lazy" alt="The source of fmt_number() from Great Tables beside the reference page Great Docs builds from it, with a method badge, the usage signature, a link to the source and the description.">
+  </div>
+  <div class="gd-home-surface" data-surface="cli">
+    <p>A page for every command and subcommand of a Click CLI, with its usage line, its options and their types and the full <code>--help</code> output. Go (Cobra, urfave/cli) and Rust (clap) CLIs work too. This is our own <a href="reference/cli/timings.html"><code>great-docs timings</code></a>.</p>
+    <img class="gd-only-light" src="assets/home/surface-cli.light.webp" loading="lazy" alt="The Click definition of the timings command beside its CLI reference page, with the usage line, the description and a list of options with their types.">
+    <img class="gd-only-dark" src="assets/home/surface-cli.dark.webp" loading="lazy" alt="The Click definition of the timings command beside its CLI reference page, with the usage line, the description and a list of options with their types.">
+  </div>
+  <div class="gd-home-surface" data-surface="mcp">
+    <p>Every tool, resource, resource template and prompt of an MCP server, read from the server itself and grouped into the categories you choose. This is <a href="https://posit-dev.github.io/pointblank/reference/mcp/index.html">Pointblank's MCP server</a>; ours is <a href="reference/mcp/index.html">here</a>.</p>
+    <img class="gd-only-light" src="assets/home/surface-mcp.light.webp" loading="lazy" alt="Two MCP tool definitions from Pointblank beside the MCP Reference page Great Docs builds from the server, with tiles counting its tools and prompts and the tools grouped by category.">
+    <img class="gd-only-dark" src="assets/home/surface-mcp.dark.webp" loading="lazy" alt="Two MCP tool definitions from Pointblank beside the MCP Reference page Great Docs builds from the server, with tiles counting its tools and prompts and the tools grouped by category.">
+  </div>
+</div>
+```
+
+## Make It Yours in a Line.
+
+The look of a site comes from a few lines of `great-docs.yml`. Pick a navbar, a glow and a banner and the settings write themselves. To see it full size, try it on this page, and flip the dark mode switch in the navbar while you're there.
+
+```{=html}
+<div class="gd-home-theme" id="gd-home-theme">
+  <div class="gd-home-theme-controls">
+    <p class="gd-home-theme-label">Navbar</p>
+    <div class="gd-home-swatches" data-key="navbar"></div>
+    <p class="gd-home-theme-label">Glow</p>
+    <div class="gd-home-swatches" data-key="glow"></div>
+    <p class="gd-home-theme-label">Banner</p>
+    <div class="gd-home-swatches" data-key="banner"></div>
+    <div class="gd-home-theme-actions">
+      <button type="button" class="gd-home-btn" data-apply>Try it on this page</button>
+      <button type="button" class="gd-home-btn gd-home-btn-quiet" data-reset hidden>Put it back</button>
+    </div>
+  </div>
+  <div class="gd-home-theme-preview">
+    <div class="gd-home-mock">
+      <div class="gd-home-mock-banner" hidden>Version 2.0 is out. See what's new &rarr;</div>
+      <div class="gd-home-mock-nav"><b>yourpackage</b><span>User Guide</span><span>Reference</span><span>Changelog</span></div>
+      <div class="gd-home-mock-page">
+        <div class="gd-home-mock-glow"></div>
+        <p class="gd-home-mock-title">yourpackage</p>
+        <p class="gd-home-mock-tag">A tagline for your package</p>
+        <i></i><i></i><i class="short"></i>
+      </div>
+    </div>
+    <pre class="gd-home-yaml" aria-live="polite"><code></code></pre>
+  </div>
+</div>
+```
+
+## One Site, Two Kinds of Reader.
+
+Your readers use agents too. Every page that Great Docs builds is also published as Markdown, next to an `llms.txt` index, the full text in `llms-full.txt` and the site's own skills. Switch views below: each one is fetched live from this site.
+
+```{=html}
+<div class="gd-home-readers" id="gd-home-readers">
+  <div class="gd-home-seg" role="tablist" aria-label="View">
+    <button type="button" role="tab" aria-selected="true" data-view="page">Page</button>
+    <button type="button" role="tab" aria-selected="false" data-view="md">Markdown</button>
+    <button type="button" role="tab" aria-selected="false" data-view="llms">llms.txt</button>
+    <button type="button" role="tab" aria-selected="false" data-view="skill">skill.md</button>
+  </div>
+  <div class="gd-home-window">
+    <div class="gd-home-window-bar"><span></span><span></span><span></span><code class="gd-home-window-url">reference/cli/timings.html</code></div>
+    <div class="gd-home-window-body">
+      <div class="gd-home-view is-active" data-view="page"><iframe title="The great-docs timings reference page" data-src="reference/cli/timings.html" loading="lazy" tabindex="-1"></iframe></div>
+      <pre class="gd-home-view" data-view="md" data-src="reference/cli/timings.md"><code></code></pre>
+      <pre class="gd-home-view" data-view="llms" data-src="llms.txt"><code></code></pre>
+      <pre class="gd-home-view" data-view="skill" data-src="skill.md"><code></code></pre>
+    </div>
+  </div>
+</div>
+```
+
+## Checks Before You Ship.
+
+Your agent can check its own work before you see it. Below is what each check printed when we ran it on this site's own source.
+
+```{=html}
+<div class="gd-home-checks" id="gd-home-checks">
+  <div class="gd-home-checks-buttons" role="tablist" aria-label="Checks"></div>
+  <div class="gd-home-term">
+    <div class="gd-home-term-bar"><span></span><span></span><span></span></div>
+    <pre class="gd-home-term-body" aria-live="polite"><code></code></pre>
+  </div>
+  <p class="gd-home-checks-note"></p>
+</div>
+```
+
+## Or Run It Yourself.
+
+Your agent runs three commands to build a site, and you can run them too:
 
 {{< termshow file="assets/landing-demo" autoplay="true" loop="true" >}}
 
-That's it. Your API reference, CLI docs, and landing page are ready to go. Push to GitHub and you're live.
+When it looks right, `great-docs setup-github-pages` writes the GitHub Actions workflow that publishes the site on every push.
 
-## Your Docstrings, Finally Doing Their Job
-
-Every class, function, method, and attribute in your public API gets its own structured page with parameter tables, return types, source links, and rendered examples. Numpy, Google, and Sphinx docstring styles all work out of the box.
-
-If your package has a Click CLI, that's documented as well (complete with terminal-style help output and subcommand trees).
-
-Want to *show* your CLI in action? Termshow lets you record terminal sessions, edit them visually in a browser-based editor, and embed the results as animated SVG players directly in your documentation. No screen recordings, no GIFs, no JavaScript... just lightweight, theme-aware terminal playback that lives alongside your reference pages.
-
-## Looks Good Without Trying
-
-Dark mode with a persistent toggle. Responsive on every screen. Sidebar search for large APIs. GitHub star counts in the corner. Screenshots and diagrams expand into a full-screen lightbox with zoom, galleries, annotations, and before/after comparison.
-
-With a line or two of configuration you can add animated gradient navbars, announcement banners, custom logos, and more.
-
-Your package gets a site that matches the quality of the code behind it.
-
-## AI-Native from Day One
-
-Great Docs generates `llms.txt` and `llms-full.txt` so AI coding agents can understand your library without scraping HTML. It also produces Agent Skills files: structured metadata that tells tools like Copilot, Cursor, and Claude Code *how* to use your package (not just what it exports).
-
-If your package ships an MCP server, Great Docs auto-generates reference pages for every tool, resource, and prompt it exposes, giving agents structured documentation they can discover through the [Model Context Protocol](https://modelcontextprotocol.io/).
-
-You can also write your own custom skills and publish them with your site. Your users install them with a single command.
-
-## Deploy in One Step
-
-```bash
-great-docs setup-github-pages
+```{=html}
+<script src="assets/home/home.js" defer></script>
 ```
-
-Creates a GitHub Actions workflow. Every push to `main` rebuilds and publishes your site automatically.
 
 ## Go Further
 
