@@ -51,6 +51,30 @@ def test_sphinx_markup_is_normalized(source: str, expected: str):
     assert expected in obj.docstring.value
 
 
+def test_literal_block_continues_after_blank_lines():
+    obj = _function(
+        "Example::\n\n    a = 1\n\n    if a:\n        b = 2\n\n\n    c = 3\n\nDone.", "sphinx"
+    )
+
+    normalize_sphinx_markup(obj)
+
+    assert obj.docstring.value == (
+        "Example:\n\n```python\na = 1\n\nif a:\n    b = 2\n\n\nc = 3\n```\n\nDone."
+    )
+
+
+def test_literal_block_ends_at_less_indented_text():
+    obj = _function(
+        ":param x: Example::\n\n        a = 1\n\n        b = 2\n\n    More about it.", "sphinx"
+    )
+
+    normalize_sphinx_markup(obj)
+
+    assert obj.docstring.value == (
+        ":param x: Example:\n\n```python\na = 1\n\nb = 2\n```\n\n    More about it."
+    )
+
+
 @pytest.mark.parametrize("parser", ["numpy", "google"])
 def test_sphinx_markup_is_unchanged_for_other_parsers(parser: str):
     source = "Use :func:`run` with :math:`x^2`."
