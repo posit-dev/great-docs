@@ -65,6 +65,40 @@
     file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    bell: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+    zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+    rain: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+    thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+    wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
+    umbrella: '<path d="M22 12a10.06 10.06 1 0 0-20 0Z"/><path d="M12 12v8a2 2 0 0 0 4 0"/><path d="M12 2v1"/>',
+    snow: '<path d="m10 20-1.25-2.5L6 18"/><path d="M10 4 8.75 6.5 6 6"/><path d="m14 20 1.25-2.5L18 18"/><path d="m14 4 1.25 2.5L18 6"/><path d="m17 21-3-6h-4"/><path d="m17 3-3 6 1.5 3"/><path d="M2 12h6.5L10 9"/><path d="m20 10-1.5 2 1.5 2"/><path d="M22 12h-6.5L14 15"/><path d="m4 10 1.5 2L4 14"/><path d="m7 21 3-6-1.5-3"/><path d="m7 3 3 6h4"/>',
+    code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+    package: '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/><path d="m7.5 4.27 9 5.15"/>',
+    bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+    up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+    menu: '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
+    mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/>',
+  };
+
+  // GitHub's own octicons, as the repository widget draws them
+  function oct(d, evenodd) {
+    return (
+      '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path' + (evenodd ? ' fill-rule="evenodd"' : "") +
+      ' d="' + d + '"/></svg>'
+    );
+  }
+  var OCT = {
+    mark: "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z",
+    star: "M8 .25a.75.75 0 01.673.418l1.882 3.815 4.21.612a.75.75 0 01.416 1.279l-3.046 2.97.719 4.192a.75.75 0 01-1.088.791L8 12.347l-3.766 1.98a.75.75 0 01-1.088-.79l.72-4.194L.818 6.374a.75.75 0 01.416-1.28l4.21-.611L7.327.668A.75.75 0 018 .25z",
+    fork: "M5 3.25a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm0 2.122a2.25 2.25 0 10-1.5 0v.878A2.25 2.25 0 005.75 8.5h1.5v2.128a2.251 2.251 0 101.5 0V8.5h1.5a2.25 2.25 0 002.25-2.25v-.878a2.25 2.25 0 10-1.5 0v.878a.75.75 0 01-.75.75h-4.5A.75.75 0 015 6.25v-.878zm3.75 7.378a.75.75 0 11-1.5 0 .75.75 0 011.5 0zm3-8.75a.75.75 0 100-1.5.75.75 0 000 1.5z",
+    repo: "M2 2.5A2.5 2.5 0 014.5 0h8.75a.75.75 0 01.75.75v12.5a.75.75 0 01-.75.75h-2.5a.75.75 0 110-1.5h1.75v-2h-8a1 1 0 00-.714 1.7.75.75 0 01-1.072 1.05A2.495 2.495 0 012 11.5v-9zm10.5-1V9h-8c-.356 0-.694.074-1 .208V2.5a1 1 0 011-1h8zM5 12.25v3.25a.25.25 0 00.4.2l1.45-1.087a.25.25 0 01.3 0L8.6 15.7a.25.25 0 00.4-.2v-3.25a.25.25 0 00-.25-.25h-3.5a.25.25 0 00-.25.25z",
+    issue: "M8 9.5a1.5 1.5 0 100-3 1.5 1.5 0 000 3zM8 0a8 8 0 100 16A8 8 0 008 0zM1.5 8a6.5 6.5 0 1113 0 6.5 6.5 0 01-13 0z",
+    pr: "M7.177 3.073L9.573.677A.25.25 0 0110 .854v4.792a.25.25 0 01-.427.177L7.177 3.427a.25.25 0 010-.354zM3.75 2.5a.75.75 0 100 1.5.75.75 0 000-1.5zm-2.25.75a2.25 2.25 0 113 2.122v5.256a2.251 2.251 0 11-1.5 0V5.372A2.25 2.25 0 011.5 3.25zM11 2.5h-1V4h1a1 1 0 011 1v5.628a2.251 2.251 0 101.5 0V5A2.5 2.5 0 0011 2.5zm1 10.25a.75.75 0 111.5 0 .75.75 0 01-1.5 0zM3.75 12a.75.75 0 100 1.5.75.75 0 000-1.5z",
   };
 
   // The photos the asks panels above already load
@@ -735,6 +769,231 @@
           s("dim", "[ 0.9s]") + " Wrote 42 reference pages\n" +
           s("dim", "[ 1.2s]") + " Copied 12 user guide pages\n" +
           s("dim", "[ 1.4s]") + " Rendering with Quarto…\n"
+      );
+    },
+
+    hero: function () {
+      function shield(k, v, c) {
+        return '<span class="gd-v-shield"><i>' + k + '</i><b style="background:' + c + '">' + v + "</b></span>";
+      }
+      return win(
+        '<div class="gd-v-herob"><span class="gd-v-logo">' + icon(IC.cloud) + "</span><b>WeatherVault</b>" +
+          "<em>Weather data for Python, in one call.</em><div>" +
+          shield("pypi", "v1.0.2", "#007ec6") + shield("python", "3.10+", "#3776ab") +
+          shield("license", "MIT", "#97ca00") + shield("tests", "passing", "#44cc11") +
+          "</div></div>" + ln(84),
+        "weathervault.dev"
+      );
+    },
+
+    sidebar: function () {
+      function m(rest, head) { return "<code><mark>" + (head || "fore") + "</mark>" + rest + "</code>"; }
+      return win(
+        '<div class="gd-v-sbf"><div class="gd-v-sbf-side">' +
+          '<div class="gd-v-search">' + icon(IC.search) + "fore<i></i><em>3 of 42</em></div>" +
+          '<span class="gd-v-sub">Functions</span>' + m("cast()") +
+          '<span class="gd-v-sub">Classes</span>' + m("cast", "Fore") + m("castDay", "Fore") +
+          '</div><div class="gd-v-sbf-main"><div class="gd-v-h">Reference</div>' + lns([90, 76, 84, 58, 70]) + "</div></div>",
+        "reference/index.html",
+        "is-flush"
+      );
+    },
+
+    responsive: function () {
+      function dev(cls, side, lines, label) {
+        return (
+          '<div class="gd-v-dev ' + cls + '"><div class="gd-v-dev-screen"><span class="gd-v-dev-nav">' +
+          (side ? "<b></b><i></i><i></i><i></i>" : "<b></b>" + icon(IC.menu)) + "</span>" +
+          '<div class="gd-v-dev-body">' + (side ? '<div class="gd-v-dev-sb">' + lns([80, 60, 70, 50]) + "</div>" : "") +
+          "<div>" + lns(lines) + "</div></div></div><em>" + label + "</em></div>"
+        );
+      }
+      return (
+        '<div class="gd-v-resp">' +
+        dev("is-desk", true, [70, 95, 88, 60, 92, 75], "1440px") +
+        dev("is-tab", false, [80, 96, 70, 90, 64], "768px") +
+        dev("is-phone", false, [90, 70, 96, 60], "390px") +
+        "</div>"
+      );
+    },
+
+    stars: function () {
+      function item(o, label, n, evenodd) {
+        return "<span>" + (o ? oct(OCT[o], evenodd) : "") + label + (n ? "<em>" + n + "</em>" : "") + "</span>";
+      }
+      return win(
+        '<div class="gd-v-navrow is-page"><b>WeatherVault</b><span>Guide</span><span>Reference</span>' +
+          '<span class="gd-v-repo">' + oct(OCT.mark) + oct(OCT.star) + "1.2k" + oct(OCT.fork) + "86<i></i></span></div>" +
+          lns([60, 88, 72, 80]) +
+          '<div class="gd-v-repodrop">' +
+          item("repo", "Repository") + item("issue", "Issues", "14", true) + item("pr", "Pull Requests", "5", true) +
+          "<hr>" + item("star", "Add a Star", "1.2k") + item("fork", "Create a Fork", "86") +
+          "</div>",
+        "weathervault.dev",
+        "is-flush"
+      );
+    },
+
+    tooltips: function () {
+      return (
+        '<div class="gd-v-prose"><p>Daily highs follow a seasonal cycle <u class="gd-v-cite">(Wilks 2011)</u>, ' +
+        "as the station records in Figure 2 show.</p>" +
+        '<div class="gd-v-tippy">Wilks, D. S. 2011. <i>Statistical Methods in the Atmospheric Sciences</i>. ' +
+        "3rd ed. Academic Press.</div></div>"
+      );
+    },
+
+    metadata: function () {
+      function sec(title, body) { return '<div><span class="gd-v-sub">' + title + "</span>" + body + "</div>"; }
+      return (
+        '<div class="gd-v-meta">' +
+        sec("Links", "<a>View on PyPI</a><a>Browse source code</a><a>Report a bug</a>") +
+        sec("Developers",
+          '<div class="gd-v-dev-person"><span>AB</span><div><b>Ada Byrne</b><em>Author, maintainer</em>' +
+          '<i class="gd-v-dev-links">' + oct(OCT.mark) + '<b class="gd-v-orcid">iD</b>' + icon(IC.mail) + "</i></div></div>") +
+        sec("License", "MIT License<a>Full license</a>") +
+        sec("Meta", "<span><em>Requires:</em> Python &gt;=3.10</span>") +
+        "</div>"
+      );
+    },
+
+    apca: function () {
+      // Lc values from great_docs/contrast.py for each colour against white and black text
+      var rows = [["#e8590c", "#fff", "white", 68, "black", 42], ["#f4b400", "#000", "black", 70, "white", 39],
+        ["#38bdf8", "#000", "black", 62, "white", 46], ["#7c3aed", "#fff", "white", 83, "black", 27]];
+      return (
+        '<div class="gd-v-apca">' +
+        rows.map(function (r) {
+          return (
+            '<div><span class="gd-v-apca-bar" style="background:' + r[0] + ";color:" + r[1] + '"><b>WeatherVault</b>Guide<span>API</span></span>' +
+            "<code>" + r[0] + "</code><span><b>" + r[2] + " text, Lc " + r[3] + "</b><em>" + r[4] + " would be Lc " + r[5] + "</em></span></div>"
+          );
+        }).join("") +
+        "</div>"
+      );
+    },
+
+    favicon: function () {
+      function fi(size, name) {
+        return '<div><span class="gd-v-fav" style="--s:' + size + 'px">' + icon(IC.cloud) + "</span><code>" + name + "</code></div>";
+      }
+      return (
+        '<div class="gd-v-tabstrip"><span class="on"><span class="gd-v-fav" style="--s:12px">' + icon(IC.cloud) + "</span>WeatherVault<i>×</i></span>" +
+        "<span>" + icon(IC.file) + "New Tab</span></div>" +
+        '<div class="gd-v-favs">' +
+        fi(16, "favicon.ico") + fi(16, "16px PNG") + fi(24, "32px PNG") + fi(28, "favicon.svg") + fi(38, "Apple touch") +
+        "</div>"
+      );
+    },
+
+    copycode: function () {
+      return (
+        '<div class="gd-v-copywrap">' +
+        code(
+          s("k", "from") + " weathervault " + s("k", "import") + " forecast\n\n" +
+            "week = " + s("f", "forecast") + "(" + s("s", '"Toronto"') + ", days=" + s("n", "7") + ")\n" +
+            "week." + s("f", "plot") + "()"
+        ) +
+        '<span class="gd-v-copybtn">' + icon(IC.check) + '</span><span class="gd-v-copytip">Copied!</span></div>'
+      );
+    },
+
+    inlineicons: function () {
+      return (
+        code(s("dim", "{{&lt; icon umbrella &gt;}}") + " Rain from 3 pm, so pack an umbrella.", "forecast.qmd") +
+        '<p class="gd-v-iline">' + icon(IC.umbrella) + " Rain from 3 pm, so pack an umbrella.</p>" +
+        '<div class="gd-v-isizes">' +
+        [12, 16, 24, 32].map(function (n) { return '<span style="--s:' + n + 'px">' + icon(IC.star) + "<em>" + n + "</em></span>"; }).join("") +
+        "</div>"
+      );
+    },
+
+    lucide: function () {
+      var names = ["cloud", "sun", "moon", "rain", "snow", "wind", "thermo", "umbrella", "zap", "map",
+        "house", "book", "rocket", "heart", "star", "bell", "search", "code", "package", "bulb"];
+      return (
+        '<div class="gd-v-lucide">' +
+        names.map(function (n) { return "<span" + (n === "rain" ? ' class="on"' : "") + ">" + icon(IC[n]) + "</span>"; }).join("") +
+        '</div><div class="gd-v-lucide-foot"><code>cloud-rain</code><span class="gd-v-chip is-accent">1,941 icons, by name</span></div>'
+      );
+    },
+
+    spdx: function () {
+      function col(cls, title, items) {
+        return '<div class="' + cls + '"><span class="gd-v-sub">' + title + "</span>" +
+          items.map(function (i) { return "<span>" + i + "</span>"; }).join("") + "</div>";
+      }
+      return win(
+        '<div class="gd-v-h">MIT License<span class="gd-v-chip">SPDX: MIT</span></div>' +
+          '<div class="gd-v-lic">' +
+          col("is-ok", "Permissions", ["Commercial use", "Modification", "Distribution", "Private use"]) +
+          col("is-info", "Conditions", ["License and copyright notice"]) +
+          col("is-er", "Limitations", ["Liability", "Warranty"]) +
+          "</div>",
+        "license.html"
+      );
+    },
+
+    typelabels: function () {
+      var items = [["Station", "class"], ["forecast()", "function"], ["Station.fetch()", "method"], ["StationError", "exception"],
+        ["Units", "enum"], ["DEFAULT_DAYS", "constant"], ["Reading", "typealias"], ["Station.elevation", "property"]];
+      return (
+        '<div class="gd-v-tls">' +
+        items.map(function (it) {
+          return "<div><code>" + it[0] + '</code><span class="gd-v-olabel is-' + it[1] + '">' + it[1] + "</span></div>";
+        }).join("") +
+        "</div>"
+      );
+    },
+
+    signatures: function () {
+      function t(name) { return '<span class="gd-v-type">' + name + "</span>"; }
+      return win(
+        '<div class="gd-v-h">forecast()<span class="gd-v-olabel is-function">function</span></div>' +
+          '<pre class="gd-v-sigblock">' + s("f", "forecast") + "(\n    " +
+          "<b>station</b>: " + t("str") + ",\n    " +
+          "<b>days</b>: " + t("int") + " = " + s("n", "7") + ",\n    " +
+          "<b>units</b>: " + t("str") + " = " + s("s", '"metric"') + ",\n" +
+          ") -&gt; " + t("Forecast") + "</pre>",
+        "reference/forecast.html"
+      );
+    },
+
+    head: function () {
+      function tag(t) { return s("f", t); }
+      return (
+        code(
+          "&lt;" + tag("head") + "&gt;\n  " +
+            "&lt;" + tag("meta") + ' charset=' + s("s", '"utf-8"') + "&gt;\n  " +
+            "&lt;" + tag("title") + "&gt;WeatherVault&lt;/" + tag("title") + "&gt;\n  " +
+            "&lt;" + tag("link") + " rel=" + s("s", '"stylesheet"') + " href=" + s("s", '"styles.css"') + "&gt;\n" +
+            s("add", "+ &lt;script defer src=\"https://plausible.io/js/script.js\"&gt;") + "\n" +
+            s("add", "+ &lt;meta name=\"theme-color\" content=\"#2f6fde\"&gt;") + "\n" +
+            "&lt;/" + tag("head") + "&gt;",
+          "reference/forecast.html"
+        ) + '<span class="gd-v-chip is-ok gd-v-float">+ include_in_header</span>'
+      );
+    },
+
+    backtotop: function () {
+      return win(
+        lns([88, 72, 94, 60, 84, 78, 90, 52]) +
+          '<div class="gd-v-pager is-nav"><span>← Quickstart</span><span>Configuration →</span></div>' +
+          '<span class="gd-v-scroll"><i></i></span><span class="gd-v-totop">' + icon(IC.up) + "</span>",
+        "user-guide/install.html"
+      );
+    },
+
+    fast: function () {
+      var lanes = [78, 64, 91, 70, 84, 58, 96, 73];
+      return (
+        '<div class="gd-v-term is-fast">' + bar() + "<pre>" + cmd("great-docs build --jobs auto") +
+        dim("Rendering 960 pages in 16 groups with 8 Quarto processes") + "</pre>" +
+        '<div class="gd-v-lanes">' +
+        lanes.map(function (w, i) {
+          return "<span><em>" + (i + 1) + '</em><i><b style="width:' + w + "%;animation-duration:" + (1.6 + (i % 4) * 0.45) + 's"></b></i></span>';
+        }).join("") +
+        "</div></div>"
       );
     },
   };
