@@ -28,6 +28,8 @@ _DIRECTIVE_RE = re.compile(
     rf"^(?P<indent>[ \t]*)\.\.[ \t]+(?P<name>{_DIRECTIVE_NAME_PATTERN})::"
     r"(?:[ \t]+(?P<inline>.*?))?[ \t]*$"
 )
+# An option of a directive, such as `:linenos:` or `:label: euler`, but not a role, `:func:`x``
+_OPTION_RE = re.compile(r"^[ \t]+:[\w-]+:(?:[ \t]|$)")
 
 
 @on_object_resolved(priority=0)  # pyright: ignore[reportArgumentType]
@@ -108,7 +110,7 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
             index = directive_index + 1
             continue
 
-        body = "\n".join(dedent_lines(body_lines))
+        body = "\n".join(dedent_lines(_without_options(body_lines)))
         content = join_content(inline, body)
         name = match.group("name")
         if name == "math":
@@ -136,3 +138,23 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
         converted.extend(indent + part if part else part for part in replacement.splitlines())
 
     return "\n".join(converted)
+
+
+def _without_options(body_lines: list[str]) -> list[str]:
+    """
+    Drop the options that open a directive's body
+
+    Parameters
+    ----------
+    body_lines
+        The indented lines that follow the directive line.
+
+    Returns
+    -------
+    :
+        The lines after the options, which have no counterpart in Quarto markup.
+    """
+    count = 0
+    while count < len(body_lines) and _OPTION_RE.match(body_lines[count]):
+        count += 1
+    return body_lines[count:]

@@ -200,6 +200,33 @@ def test_code_block_directive_renders_a_fenced_block():
     assert convert_rst_directives(text) == ("```python\nimport holidays\n\nh = 1\n```\n\nAfter.")
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            ".. code-block:: python\n    :linenos:\n    :caption: Example\n\n    x = 1\n\n    y = 2",
+            "```python\nx = 1\n\ny = 2\n```",
+        ),
+        (".. math::\n   :label: euler\n\n   e^x", "$$\ne^x\n$$"),
+        (".. math:: e^x\n   :label: euler", "$$\ne^x\n$$"),
+        (".. note::\n    :class: dropdown\n\n    Body.", "::: {.callout-note}\nBody.\n:::"),
+    ],
+)
+def test_directive_options_are_not_part_of_the_content(source: str, expected: str):
+    assert convert_rst_directives(source) == expected
+
+
+@pytest.mark.parametrize(
+    "line", [":func:`run` is slow.", ":param x: A field.", "Text.\n    :linenos: is an option."]
+)
+def test_directive_body_keeps_lines_that_are_not_options(line: str):
+    expected = line.replace("\n    ", "\n")
+
+    assert convert_rst_directives(f".. note::\n    {line}") == (
+        f"::: {{.callout-note}}\n{expected}\n:::"
+    )
+
+
 def test_nested_directive_stays_inside_its_parameter_description():
     text = "x\n    Desc.\n\n    .. warning::\n        Careful.\n\n    .. math:: O(n)\ny\n    Other."
 
