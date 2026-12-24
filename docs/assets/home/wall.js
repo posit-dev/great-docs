@@ -1008,13 +1008,18 @@
   card.innerHTML =
     '<div class="gd-fw-card-art" aria-hidden="true"></div>' +
     '<div class="gd-fw-card-body"><p class="gd-fw-card-title"></p><p class="gd-fw-card-desc"></p>' +
-    '<p class="gd-fw-card-go" aria-hidden="true">Click to read the guide <span>→</span></p></div>';
+    '<p class="gd-fw-card-go" aria-hidden="true"><a tabindex="-1"><span class="gd-fw-card-verb">Click</span>' +
+    " to read the guide <span>→</span></a></p></div>";
   wall.appendChild(card);
   var art = card.querySelector(".gd-fw-card-art");
   var titleEl = card.querySelector(".gd-fw-card-title");
   var descEl = card.querySelector(".gd-fw-card-desc");
+  var goEl = card.querySelector(".gd-fw-card-go a");
+  var verbEl = card.querySelector(".gd-fw-card-verb");
   var current = null;
   var cache = {};
+  // Touch has no hover, so a tap opens the card and the card's own link navigates
+  var touch = false;
 
   function show(link, x, y) {
     if (current && current !== link) current.removeAttribute("aria-describedby");
@@ -1025,6 +1030,11 @@
     art.setAttribute("data-v", key);
     titleEl.textContent = link.textContent.replace(/\u00AD/g, "");
     descEl.textContent = link.getAttribute("data-d") || "";
+    goEl.href = link.getAttribute("href");
+    goEl.tabIndex = touch ? 0 : -1;
+    goEl.parentNode.setAttribute("aria-hidden", touch ? "false" : "true");
+    verbEl.textContent = touch ? "Tap" : "Click";
+    card.classList.toggle("is-tapped", touch);
     link.setAttribute("aria-describedby", card.id);
     card.hidden = false;
     place(link, x, y);
@@ -1034,6 +1044,7 @@
     if (current) current.removeAttribute("aria-describedby");
     current = null;
     card.hidden = true;
+    card.classList.remove("is-tapped");
   }
 
   // Put the card above the line of the link under the pointer (a link can wrap onto two
@@ -1064,23 +1075,53 @@
     card.style.setProperty("--gd-fw-caret", Math.max(18, Math.min(cw - 18, mid - box.left - left)) + "px");
   }
 
+  // A tap sends pointer events first, then emulated mouse and focus events, so the pointer
+  // type is known before any of those arrive
+  function note(e) {
+    touch = e.pointerType !== "mouse";
+  }
+  wall.addEventListener("pointerover", note);
+  document.addEventListener("pointerdown", note, true);
+
   wall.addEventListener("mouseover", function (e) {
+    if (touch) return;
     var link = e.target.closest(".gd-fw-link");
     if (link && link !== current) show(link, e.clientX, e.clientY);
   });
   wall.addEventListener("mouseout", function (e) {
+    if (touch) return;
     var link = e.target.closest(".gd-fw-link");
     if (link && link === current && !link.contains(e.relatedTarget)) hide();
   });
   wall.addEventListener("focusin", function (e) {
+    if (touch) return;
     var link = e.target.closest(".gd-fw-link");
     if (link) show(link);
   });
   wall.addEventListener("focusout", function (e) {
+    if (touch) return;
     if (e.target === current) hide();
+  });
+  // Tapping an item opens its card (or closes it, on a second tap) instead of navigating
+  wall.addEventListener("click", function (e) {
+    if (!touch) return;
+    var link = e.target.closest(".gd-fw-link");
+    if (!link) return;
+    e.preventDefault();
+    if (link === current) hide();
+    else show(link, e.clientX, e.clientY);
+  });
+  document.addEventListener("click", function (e) {
+    if (current && touch && !e.target.closest(".gd-fw-link, .gd-fw-card")) hide();
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && current) hide();
   });
-  window.addEventListener("resize", hide);
+  // Phones fire resize as the address bar slides away on scroll, so only a width change counts
+  var lastWidth = window.innerWidth;
+  window.addEventListener("resize", function () {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    hide();
+  });
 })();
