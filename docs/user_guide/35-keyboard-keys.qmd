@@ -12,7 +12,8 @@ save" or "hit {{< keys "Esc" >}} to close the dialog". The `{{{< keys >}}}` shor
 as styled key caps with a subtle 3D border effect, monospace font, and automatic dark-mode support.
 
 It handles single keys, multi-key combos, and platform-aware rendering so that macOS readers see
-`⌘` while Windows readers see `Ctrl`.
+`⌘` while Windows readers see `Ctrl`. Keys can also be written in Markdown, as
+`` `Ctrl+S`{.key} ``, or as `<kbd>` elements.
 
 ## Quick Start
 
@@ -92,6 +93,28 @@ You can also build combos manually by placing individual keys next to each other
 Both approaches are valid. Use `shortcut=` for convenience, or manual placement when you want
 different separators or spacing between keys.
 
+## Keys in Markdown
+
+A key can also be written as inline code with the `key` class. It's drawn with the same key caps,
+split on `+` in the same way:
+
+````markdown
+Press `Ctrl+Shift+P`{.key} to open the palette, then `Esc`{.key} to close it.
+````
+
+Press `Ctrl+Shift+P`{.key} to open the palette, then `Esc`{.key} to close it.
+
+The markup is shorter than the shortcode, which helps in tables and lists of many keys. It keeps
+each key as written, so `` `s`{.key} `` draws `s`{.key} and `` `S`{.key} `` draws `S`{.key}. A
+`+` with nothing before it is the plus key itself, as in `` `Ctrl++`{.key} `` (`Ctrl++`{.key}).
+There's no `platform` option, so write the symbols themselves, as in `` `⌘+K`{.key} ``
+(`⌘+K`{.key}).
+
+The page's Markdown version has the keys as code, `` `Ctrl+Shift+P` ``. Formats other than HTML
+keep the inline code as it is.
+
+A `<kbd>` element written in a page gets the same look, so `<kbd>Esc</kbd>` draws <kbd>Esc</kbd>.
+
 ## Platform-Aware Rendering
 
 Different operating systems use different key names. macOS has Command (⌘) and Option (⌥), while
@@ -143,12 +166,37 @@ unchanged.
 
 ### Default (No Platform)
 
-Without a `platform` parameter, key names are rendered exactly as written. This is the right choice
-when your audience uses multiple platforms or when the shortcut is platform-neutral:
+Without a `platform` parameter, key names aren't translated. This is the right choice when your
+audience uses multiple platforms or when the shortcut is platform-neutral:
 
 {{< keys shortcut="Ctrl+Shift+P" >}}
 
 For most documentation, leaving `platform` unset is the simplest and most portable option.
+
+## Letter Case
+
+A single letter shows in upper case, as printed on a key cap, so `{{{< keys "a" >}}}` draws
+{{< keys "a" >}}. When the case matters, as in an app where `s` and `S` do different things, keep
+the letter as written with `case="keep"`:
+
+````markdown
+{{{< keys "s" case="keep" >}}} saves, and {{{< keys "S" case="keep" >}}} saves a copy.
+````
+
+{{< keys "s" case="keep" >}} saves, and {{< keys "S" case="keep" >}} saves a copy.
+
+To keep the case in every shortcode on the site, set `keys-case: keep` under
+`quarto.format.html`. A page's front matter can set it for that page alone, and `case="upper"`
+brings back the upper case for one shortcode:
+
+```{.yaml filename="docs/great-docs.yml"}
+quarto:
+  format:
+    html:
+      keys-case: keep
+```
+
+[Keys in Markdown](#keys-in-markdown) always keep the case they're written in.
 
 ## In Context
 
@@ -206,9 +254,11 @@ The table below summarizes all available parameters for the `{{{< keys >}}}` sho
 | _(positional)_ | Any key name | (none) | Single key to render |
 | `shortcut` | Key combo string | (none) | Multi-key shortcut, split on `+` |
 | `platform` | `mac`, `win` | (none) | Translate keys for a specific OS |
+| `case` | `upper`, `keep` | `upper` | Show a single letter in upper case, or as written |
 
-Either the positional argument or `shortcut` is required. The `platform` parameter is always
-optional.
+Either the positional argument or `shortcut` is required. The `platform` and `case` parameters are
+always optional, and `case` defaults to the `keys-case` setting when there is one (see
+[Letter Case](#letter-case)).
 
 ## Function Keys
 
@@ -233,8 +283,8 @@ The compact styling is applied automatically and is not platform-specific.
 ## Dark Mode
 
 Key caps automatically adapt in dark mode. The background shifts to a dark gradient, borders become
-more subtle, and text brightens for readability. No extra configuration is needed; the shortcode
-works identically in both light and dark themes.
+more subtle, and text brightens for readability. No extra configuration is needed; the shortcode,
+the Markdown markup, and `<kbd>` elements work identically in both light and dark themes.
 
 ## Copy/Paste Friendly
 
