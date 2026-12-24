@@ -7501,7 +7501,11 @@ td > p:has(> svg.gd-icon) {
 
 /* ── Keyboard Keys Shortcode ──────────────────────────────────── */
 
-.gd-keys {
+/* Key caps from the shortcode, from `Ctrl+P`{.key}, and from a bare <kbd> in
+   a page (the termshow player's key caps have a class, and the keyboard
+   shortcuts overlay sits outside `main`) */
+.gd-keys,
+main kbd:not([class]) {
     display: inline-block;
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
         "Liberation Mono", monospace;
@@ -7542,10 +7546,25 @@ td > p:has(> svg.gd-icon) {
     top: -1.1px;
 }
 
+/* The <code> around the key caps of `Ctrl+P`{.key} has none of code's own
+   look. `body` and `:not(.sourceCode)` outrank the chip rules for `p code`
+   and dark-mode `code` */
+body code.gd-keys-combo:not(.sourceCode) {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    white-space: nowrap;
+}
+
 /* Dark mode */
 body.quarto-dark .gd-keys,
 html.quarto-dark .gd-keys,
-:root[data-bs-theme="dark"] .gd-keys {
+:root[data-bs-theme="dark"] .gd-keys,
+body.quarto-dark main kbd:not([class]),
+html.quarto-dark main kbd:not([class]),
+:root[data-bs-theme="dark"] main kbd:not([class]) {
     color: #e6edf3;
     background: linear-gradient(180deg, #2d333b 0%, #22272e 100%);
     border-color: #444c56;
