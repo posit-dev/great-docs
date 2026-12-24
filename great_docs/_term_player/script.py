@@ -62,6 +62,14 @@ class Snippet:
 
 
 @dataclass
+class KeyPress:
+    """A key shown in the keycast, below the screen."""
+
+    time: float
+    label: str
+
+
+@dataclass
 class HighlightTarget:
     """Targeting information for a highlight."""
 
@@ -141,12 +149,14 @@ class Script:
     window_chrome: str = "none"
     prompt: str | None = None
     prompt_pattern: str | None = None
+    keycast: bool = False
     chapters: list[Chapter] = field(default_factory=list)
     cuts: list[Cut] = field(default_factory=list)
     annotations: list[Annotation] = field(default_factory=list)
     speed_map: list[SpeedSegment] = field(default_factory=list)
     highlights: list[Highlight] = field(default_factory=list)
     snippets: list[Snippet] = field(default_factory=list)
+    keys: list[KeyPress] = field(default_factory=list)
 
 
 def load_script(path: str | Path) -> Script:
@@ -208,6 +218,7 @@ def _parse_script_data(data: dict[str, Any]) -> Script:
             script.prompt_pattern = (
                 str(settings["prompt_pattern"]) if settings["prompt_pattern"] is not None else None
             )
+        script.keycast = bool(settings.get("keycast", False))
 
     # Chapters
     for ch in data.get("chapters", []):
@@ -302,6 +313,11 @@ def _parse_script_data(data: dict[str, Any]) -> Script:
                 )
             )
 
+    # Keys for the keycast, besides the ones the recording pressed
+    for key in data.get("keys", []):
+        if isinstance(key, dict) and "at" in key and key.get("label"):
+            script.keys.append(KeyPress(time=float(key["at"]), label=str(key["label"])))
+
     return script
 
 
@@ -312,7 +328,8 @@ def apply_script(recording: Recording, script: Script) -> Recording:
     This retimes every event from the recording's own timeline onto the playback timeline (see
     `playback_time()`): cut ranges are skipped, speed-map ranges are scaled, and the global speed
     multiplier is applied last. Events inside a cut are kept and moved to the cut's start, so the
-    screen jumps straight to its state at the end of the cut.
+    screen jumps straight to its state at the end of the cut. Keys pressed inside a cut (`k`
+    events) are dropped instead, so the keycast doesn't show them all at once.
 
     Annotations/highlights are not applied to the recording itself —
     they go into the manifest for the player to handle at runtime.
@@ -330,6 +347,12 @@ def apply_script(recording: Recording, script: Script) -> Recording:
         A new Recording with modified timing.
     """
     events = list(recording.events)
+
+    cuts = [c for c in script.cuts if c.end > c.start]
+    if cuts:
+        events = [
+            e for e in events if e.code != "k" or not any(c.start <= e.time < c.end for c in cuts)
+        ]
 
     if script.cuts or script.speed_map or script.speed != 1.0:
         to_playback = playback_time(script)

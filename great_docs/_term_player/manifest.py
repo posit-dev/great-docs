@@ -17,7 +17,7 @@ from .renderer import (
     line_model,
     render_svg,
 )
-from .script import Annotation, Chapter, Highlight, Script, Snippet
+from .script import Annotation, Chapter, Highlight, KeyPress, Script, Snippet
 
 MANIFEST_VERSION = 2
 
@@ -100,6 +100,8 @@ class Manifest:
     annotations: list[Annotation] = field(default_factory=list)
     highlights: list[Highlight] = field(default_factory=list)
     snippets: list[Snippet] = field(default_factory=list)
+    keys: list[KeyPress] = field(default_factory=list)
+    keycast: bool = False
     window_chrome: str = "none"
     stats: ManifestStats = field(default_factory=ManifestStats)
 
@@ -148,6 +150,10 @@ class Manifest:
                 for c in self.snippets
             ],
         }
+        if self.keys:
+            data["keys"] = [{"time": round(k.time, 3), "label": k.label} for k in self.keys]
+        if self.keycast:
+            data["keycast"] = True
         if self.window_chrome != "none":
             data["window_chrome"] = self.window_chrome
         if self.screen is not None:
@@ -279,6 +285,12 @@ def generate_manifest(
         for event in recording.events:
             if event.code == "m":
                 chapters.append(Chapter(time=event.time, label=event.data))
+
+    # The keys for the keycast: the ones the recording pressed, and the script's
+    keys = [KeyPress(time=e.time, label=e.data) for e in recording.events if e.code == "k"]
+    if script:
+        keys.extend(script.keys)
+    keys.sort(key=lambda k: k.time)
 
     # Detect prompt prefix for substitution (if prompt setting is configured)
     prompt_prefix: str | None = None
@@ -430,6 +442,8 @@ def generate_manifest(
         annotations=script.annotations if script else [],
         highlights=script.highlights if script else [],
         snippets=script.snippets if script else [],
+        keys=keys,
+        keycast=script.keycast if script else False,
         window_chrome=window_chrome,
         stats=stats,
     )

@@ -2,8 +2,10 @@
 
 The SVG is drawn like a frame of the animated export (the same rows, window
 chrome, chapter label, and annotations), without any animation, so it works
-as a poster image or a social card. A PNG is made from the SVG by an external
-rasterizer, `rsvg-convert` or `resvg`, whichever is installed.
+as a poster image or a social card. It can also show the keycast, the keys
+just pressed, in a strip below the window as the player does. A PNG is made
+from the SVG by an external rasterizer, `rsvg-convert` or `resvg`, whichever
+is installed.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from xml.sax.saxutils import escape as xml_escape
 from .export import (
     _BAR_HEIGHT,
     _EMBEDDED_FONT,
+    _UI_CHAR_WIDTH,
     _annotation,
     _dots,
     _font_face,
@@ -25,10 +28,17 @@ from .export import (
     _row_def,
     _text_styles,
 )
+from .keys import Chip, key_caps, plain_text, visible_keys
 from .manifest import FrameEntry, Manifest
 
 # Tried in this order
 RASTERIZERS = ("rsvg-convert", "resvg")
+
+# The keycast strip, following the player's CSS
+_KEYCAST_HEIGHT = 40.0
+_KEY_FONT_SIZE = 13
+_KEY_GAP = 10.0
+_KEY_MARGIN = 12.0
 
 
 class SnapError(Exception):
@@ -48,7 +58,8 @@ def snap_time(manifest: Manifest, *, at: float | None = None, chapter: str | Non
     chapter
         A chapter's label. The screenshot is the chapter's last screen, just before the next
         chapter starts (or the end of the recording, for the last chapter). Labels are matched
-        exactly first, then ignoring case.
+        exactly first, then ignoring case, and the code and keys in a label can be written
+        without their backticks.
 
     Returns
     -------
@@ -70,17 +81,22 @@ def snap_time(manifest: Manifest, *, at: float | None = None, chapter: str | Non
         return at
     if chapter is not None:
         chapters = sorted(manifest.chapters, key=lambda c: c.time)
-        n = next((i for i, c in enumerate(chapters) if c.label == chapter), None)
+        names = [(c.label, plain_text(c.label)) for c in chapters]
+        n = next((i for i, name in enumerate(names) if chapter in name), None)
         if n is None:
             folded = chapter.casefold()
-            n = next((i for i, c in enumerate(chapters) if c.label.casefold() == folded), None)
+            n = next(
+                (i for i, name in enumerate(names) if folded in {x.casefold() for x in name}),
+                None,
+            )
         if n is None:
             labels = ", ".join(repr(c.label) for c in chapters) or "none"
             raise SnapError(f"no chapter is labeled {chapter!r} (the chapters are: {labels})")
         if n + 1 == len(chapters):
             return manifest.duration
-        # The last keyframe before the next chapter starts
-        end = chapters[n + 1].time
+        # The last keyframe before the next chapter starts (a keyframe a hair before it, from
+        # rounding, is the next chapter's)
+        end = chapters[n + 1].time - 1e-9
         times = [k.time for k in manifest.keyframes if chapters[n].time <= k.time < end]
         return max(times, default=chapters[n].time)
     return manifest.duration
@@ -109,6 +125,7 @@ def snap_svg(
     annotations: bool = False,
     font_file: str | Path | None = None,
     cells: tuple[int, int] | None = None,
+    keycast: bool | None = None,
 ) -> str:
     """
     Draw the screen at one moment as a still SVG
@@ -129,6 +146,10 @@ def snap_svg(
     cells
         The terminal's size as `(cols, rows)`, instead of the screen's own size, so screens of
         different sizes can be drawn in one size of window (as a video's frames must be).
+    keycast
+        Draw the keycast below the window: the keys pressed in the moments before `time`.
+        `None` follows the script's `settings.keycast`. The strip is drawn whenever the
+        recording presses keys, even if none are showing, so every still is the same size.
 
     Returns
     -------
@@ -160,7 +181,9 @@ def snap_svg(
     chapter = _chapter_at(manifest, time)
     # The same title bar as the animated export, so stills match it
     bar_h = _BAR_HEIGHT if manifest.window_chrome != "none" or manifest.chapters else 0.0
-    width, height = term_w, bar_h + term_h
+    keycast = manifest.keycast if keycast is None else keycast
+    strip_h = _KEYCAST_HEIGHT if keycast and manifest.keys else 0.0
+    width, height = term_w, bar_h + term_h + strip_h
 
     font_family = screen.font_family
     styles = []
@@ -205,8 +228,11 @@ def snap_svg(
             bar.append(
                 f'<text x="{width / 2:.1f}" y="{bar_h / 2:.1f}" class="ui" font-size="13" '
                 f'font-weight="500" text-anchor="middle" dominant-baseline="central" '
-                f'fill="{fg}" fill-opacity="0.85">{xml_escape(chapter)}</text>'
+                f'fill="{fg}" fill-opacity="0.85">{xml_escape(plain_text(chapter))}</text>'
             )
+    if strip_h:
+        chips = visible_keys(manifest.keys, time, fade=False)
+        body.extend(_keycast(chips, bar_h + term_h, width, fg, bg))
 
     title = manifest.title or "Terminal recording"
     # `xml:space` keeps leading and repeated spaces in rasterizers that ignore `white-space:pre`
@@ -241,6 +267,76 @@ def _chapter_at(manifest: Manifest, time: float) -> str:
             break
         label = ch.label
     return label
+
+
+def _keycast(chips: list[Chip], top: float, width: float, fg: str, bg: str) -> list[str]:
+    """The keycast strip at `top`, with its chips centered. Chips that don't fit are left out,
+    oldest first."""
+    size = _KEY_FONT_SIZE
+    # Keycaps are bold, so err wider than the UI font's usual glyphs
+    char_w = size * (_UI_CHAR_WIDTH + 0.06)
+    cap_h = size * 1.7
+    sep_w = char_w + 0.3 * size
+
+    def cap_w(text: str) -> float:
+        return max(1.7 * size, len(text) * char_w + 0.8 * size)
+
+    def count_text(chip: Chip) -> str:
+        return f"×{chip.count}" if chip.count > 1 else ""
+
+    def chip_w(chip: Chip) -> float:
+        caps = key_caps(chip.label)
+        count = count_text(chip)
+        return (
+            sum(cap_w(c) for c in caps)
+            + sep_w * (len(caps) - 1)
+            + (0.4 * size + len(count) * char_w if count else 0.0)
+        )
+
+    while len(chips) > 1 and (
+        sum(chip_w(c) for c in chips) + _KEY_GAP * (len(chips) - 1) > width - 2 * _KEY_MARGIN
+    ):
+        chips = chips[1:]
+
+    out = [
+        f'<rect y="{top:.1f}" width="{width:.1f}" height="{_KEYCAST_HEIGHT:.1f}" fill="{fg}" '
+        f'fill-opacity="0.04"/>',
+        f'<line x1="0" y1="{top:.1f}" x2="{width:.1f}" y2="{top:.1f}" '
+        f'stroke="{fg}" stroke-opacity="0.12"/>',
+    ]
+    total = sum(chip_w(c) for c in chips) + _KEY_GAP * max(0, len(chips) - 1)
+    x = (width - total) / 2
+    mid = top + _KEYCAST_HEIGHT / 2
+    text = f'class="ui" font-size="{size}" font-weight="600" dominant-baseline="central"'
+    for chip in chips:
+        for i, cap in enumerate(key_caps(chip.label)):
+            if i:
+                out.append(
+                    f'<text x="{x + sep_w / 2:.1f}" y="{mid:.1f}" {text} text-anchor="middle" '
+                    f'fill="{fg}" fill-opacity="0.6">+</text>'
+                )
+                x += sep_w
+            w, y = cap_w(cap), mid - cap_h / 2
+            # A 1px border, and 2px along the bottom
+            out.append(
+                f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{cap_h:.1f}" rx="4" '
+                f'fill="{fg}" fill-opacity="0.3"/>'
+                f'<rect x="{x + 1:.1f}" y="{y + 1:.1f}" width="{w - 2:.1f}" '
+                f'height="{cap_h - 3:.1f}" rx="3" fill="{bg}"/>'
+                f'<text x="{x + w / 2:.1f}" y="{mid - 0.5:.1f}" {text} text-anchor="middle" '
+                f'fill="{fg}">{xml_escape(cap)}</text>'
+            )
+            x += w
+        count = count_text(chip)
+        if count:
+            x += 0.4 * size
+            out.append(
+                f'<text x="{x:.1f}" y="{mid:.1f}" {text} fill="{fg}" fill-opacity="0.6">'
+                f"{count}</text>"
+            )
+            x += len(count) * char_w
+        x += _KEY_GAP
+    return out
 
 
 def find_rasterizer() -> str | None:

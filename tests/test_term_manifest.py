@@ -24,6 +24,7 @@ from great_docs._term_player.script import (
     Cut,
     Highlight,
     HighlightTarget,
+    KeyPress,
     Script,
 )
 
@@ -101,6 +102,17 @@ class TestManifest:
         )
         j = json.loads(m.to_json())
         assert j["highlights"][0]["target"]["region"]["row"] == 5
+
+    def test_to_json_keys_and_keycast(self):
+        m = Manifest(keys=[KeyPress(time=1.23456, label="Ctrl+P")], keycast=True)
+        j = json.loads(m.to_json())
+        assert j["keys"] == [{"time": 1.235, "label": "Ctrl+P"}]
+        assert j["keycast"] is True
+
+    def test_to_json_leaves_out_keys_and_keycast(self):
+        j = json.loads(Manifest().to_json())
+        assert "keys" not in j
+        assert "keycast" not in j
 
     def test_to_json_rounds_times(self):
         m = Manifest(duration=5.123456789)
@@ -192,6 +204,21 @@ class TestGenerateManifest:
         assert len(manifest.chapters) == 2
         assert manifest.chapters[0].label == "Begin"
         assert manifest.chapters[1].label == "Done"
+
+    def test_keys_from_recording_and_script(self):
+        rec = _minimal_recording(5.0)
+        rec.events.insert(2, Event(time=1.5, code="k", data="↓"))
+        script = Script(keycast=True, keys=[KeyPress(time=3.0, label="Esc"), KeyPress(1.0, "q")])
+        manifest = generate_manifest(rec, script)
+        assert [(k.time, k.label) for k in manifest.keys] == [(1.0, "q"), (1.5, "↓"), (3.0, "Esc")]
+        assert manifest.keycast is True
+
+    def test_keycast_is_off_without_a_script(self):
+        rec = _minimal_recording(5.0)
+        rec.events.insert(2, Event(time=1.5, code="k", data="↓"))
+        manifest = generate_manifest(rec)
+        assert [k.label for k in manifest.keys] == ["↓"]
+        assert manifest.keycast is False
 
     def test_annotations_from_script(self):
         rec = _minimal_recording()

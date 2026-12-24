@@ -318,6 +318,7 @@ class TestRegisterExtensions:
             "output-title",
             "details",
             "gd-lightbox",
+            "keys",
             "interlinks",
         ]
         assert quarto_config["project"]["resources"] == ["data.csv", "objects.inv"]
@@ -329,6 +330,7 @@ class TestRegisterExtensions:
             "output-title",
             "details",
             "gd-lightbox",
+            "keys",
             "interlinks",
         ]
         assert quarto_config["project"]["resources"] == ["data.csv"]

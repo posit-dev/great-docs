@@ -89,7 +89,7 @@
           "minimum": 0
         },
         {
-          "description": "Event code: `o` output, `i` input, `m` marker, `r` resize, `x` exit. Readers must ignore codes they don't recognize.",
+          "description": "Event code: `o` output, `i` input, `m` marker, `r` resize, `x` exit, `k` a key to show in the keycast (its data is the label, like `Ctrl+P`). Readers must ignore codes they don't recognize.",
           "type": "string",
           "minLength": 1
         },
@@ -111,6 +111,12 @@
           "if": { "prefixItems": [true, { "const": "x" }] },
           "then": {
             "prefixItems": [true, true, { "pattern": "^-?[0-9]+$" }]
+          }
+        },
+        {
+          "if": { "prefixItems": [true, { "const": "k" }] },
+          "then": {
+            "prefixItems": [true, true, { "pattern": "\\S" }]
           }
         }
       ]

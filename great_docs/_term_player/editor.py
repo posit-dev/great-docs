@@ -1,7 +1,7 @@
 """Termshow Editor: browser-based NLE for .termshow recordings.
 
 Serves a local web page with a timeline editor for adding chapters,
-annotations, and cuts to termshow recordings.
+annotations, cuts, and keys to termshow recordings.
 """
 
 from __future__ import annotations
@@ -51,10 +51,12 @@ def _build_editor_data(recording: Recording, script: Script | None) -> dict[str,
                 "theme": script.theme_spec if script else None,
                 "line_height": script.line_height if script else None,
                 "show_cursor": script.show_cursor if script else True,
+                "keycast": script.keycast if script else False,
             },
             "chapters": [
                 {"time": ch.time, "label": ch.label} for ch in (script.chapters if script else [])
             ],
+            "keys": [{"time": k.time, "label": k.label} for k in (script.keys if script else [])],
             "annotations": [
                 {
                     "time": ann.time,
@@ -180,6 +182,8 @@ def _serialize_script(script_data: dict[str, Any], source_path: str, kept: str =
         setting_lines.append(f"  line_height: {settings['line_height']}")
     if settings.get("show_cursor") is False:
         setting_lines.append("  show_cursor: false")
+    if settings.get("keycast"):
+        setting_lines.append("  keycast: true")
     if setting_lines:
         lines.append("settings:")
         lines.extend(setting_lines)
@@ -191,6 +195,14 @@ def _serialize_script(script_data: dict[str, Any], source_path: str, kept: str =
         for ch in sorted(chapters, key=lambda c: c["time"]):
             lines.append(f"  - at: {_num(ch['time'])}")
             lines.append(f"    label: {_dq(ch['label'])}")
+        lines.append("")
+
+    keys = script_data.get("keys", [])
+    if keys:
+        lines.append("keys:")
+        for key in sorted(keys, key=lambda k: k["time"]):
+            lines.append(f"  - at: {_num(key['time'])}")
+            lines.append(f"    label: {_dq(key['label'])}")
         lines.append("")
 
     annotations = script_data.get("annotations", [])
@@ -582,6 +594,7 @@ _EDITOR_HTML = """\
   --cut: #f38ba8;
   --snippet: #89b4fa;
   --highlight: #cba6f7;
+  --key: #fab387;
   --playhead: #cba6f7;
   --radius: 6px;
 }
@@ -1208,6 +1221,65 @@ body {
 #track-chapters {
   cursor: crosshair;
 }
+#track-keys {
+  cursor: crosshair;
+}
+
+/* Keys: the recording's own presses (dim, fixed) and the script's (movable) */
+.track-key-recorded {
+  position: absolute;
+  top: 11px;
+  bottom: 11px;
+  width: 2px;
+  background: var(--key);
+  opacity: 0.4;
+  border-radius: 1px;
+  cursor: default;
+}
+
+.track-item-key {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  background: var(--key);
+  border-radius: 2px;
+  cursor: grab;
+  z-index: 2;
+}
+
+.track-item-key::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -4px;
+  bottom: -4px;
+}
+
+.track-item-key:hover,
+.track-item-key.selected {
+  width: 5px;
+  transform: translateX(-1px);
+}
+
+.track-item-key.selected {
+  box-shadow: 0 0 10px 2px rgba(250, 179, 135, 0.7);
+}
+
+.track-item-key .item-label {
+  position: absolute;
+  top: -2px;
+  left: 8px;
+  font-size: 10px;
+  color: var(--key);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.track-item-key.selected .item-label {
+  font-weight: 700;
+}
 #track-annotations {
   cursor: crosshair;
 }
@@ -1644,12 +1716,12 @@ body {
 }
 .track-item-highlight.hl-style-bracket .hl-text { color: #bd93f9; }
 
-/* Playhead — single line spanning ruler + 5 tracks */
+/* Playhead — single line spanning ruler + 6 tracks */
 .playhead {
   position: absolute;
   top: 0;
   left: 0;
-  height: 213px; /* ruler 29px + 5 tracks × 36px + 4px overshoot */
+  height: 249px; /* ruler 29px + 6 tracks × 36px + 4px overshoot */
   width: 2px;
   background: var(--playhead);
   z-index: 10;
@@ -2450,6 +2522,7 @@ body {
     <button class="btn" id="btn-add-cut" title="Mark cut region (X)">+ Cut</button>
     <button class="btn" id="btn-add-snippet" title="Add snippet at playhead (D)"> + Snippet</button>
     <button class="btn" id="btn-add-highlight" title="Add highlight at playhead (H)"> + Highlight</button>
+    <button class="btn" id="btn-add-key" title="Add key at playhead (K)">+ Key</button>
     <div class="layout-presets" id="layout-presets" style="margin-left: 8px;">
       <button data-split="75" title="Maximize preview">Preview</button>
       <button data-split="50" class="active" title="Equal split">Balanced</button>
@@ -2494,6 +2567,13 @@ body {
       <div class="setting-row">
         <span class="setting-label">Font family</span>
         <input type="text" id="setting-font-family" placeholder="Font1, Font2, monospace">
+      </div>
+      <div class="setting-row">
+        <span class="setting-label">Keycast</span>
+        <select id="setting-keycast" title="Show the keys pressed below the screen">
+          <option value="false">off</option>
+          <option value="true">on</option>
+        </select>
       </div>
       <div class="setting-divider"></div>
       <div class="setting-row">
@@ -2570,6 +2650,10 @@ body {
       <div class="track-label" style="color: var(--highlight);">HLGTS.</div>
       <div class="track-content" id="track-highlights"></div>
     </div>
+    <div class="timeline-track">
+      <div class="track-label" style="color: var(--key);">Keys</div>
+      <div class="track-content" id="track-keys"></div>
+    </div>
   </div>
 </div>
 
@@ -2580,6 +2664,7 @@ body {
   <span><kbd>X</kbd> Add cut</span>
   <span><kbd>D</kbd> Add snippet</span>
   <span><kbd>H</kbd> Add highlight</span>
+  <span><kbd>K</kbd> Add key</span>
   <span><kbd>&larr;</kbd><kbd>&rarr;</kbd> Seek</span>
   <span><kbd>[</kbd><kbd>]</kbd> Prev/Next chapter</span>
   <span><kbd>I</kbd> Show Info</span>
@@ -2653,6 +2738,7 @@ body {
   const trackCuts = document.getElementById('track-cuts');
   const trackSnippets = document.getElementById('track-snippets');
   const trackHighlights = document.getElementById('track-highlights');
+  const trackKeys = document.getElementById('track-keys');
   const highlightOverlay = document.getElementById('highlight-overlay');
   const highlightUnderlay = document.getElementById('highlight-underlay');
   const propsPanel = document.getElementById('properties-panel');
@@ -2674,6 +2760,7 @@ body {
     if (!data.script.snippets) data.script.snippets = [];
     // Ensure highlights array exists
     if (!data.script.highlights) data.script.highlights = [];
+    if (!data.script.keys) data.script.keys = [];
     renderStats();
 
     // Set terminal viewport to captured dimensions
@@ -2803,6 +2890,27 @@ body {
       el.innerHTML = '<span class="item-label">' + escHtml(ch.label) + '</span>';
       el.addEventListener('mousedown', (e) => { e.stopPropagation(); startChapterDrag(i, e); });
       trackChapters.appendChild(el);
+    });
+
+    // Keys: the recording's own presses can't be moved; the script's can
+    trackKeys.innerHTML = '';
+
+    data.recording.events.forEach((ev) => {
+      if (ev.code !== 'k') return;
+      const el = document.createElement('div');
+      el.className = 'track-key-recorded';
+      el.style.left = timeToPct(ev.time);
+      el.title = ev.data + ' (recorded)';
+      trackKeys.appendChild(el);
+    });
+
+    data.script.keys.forEach((key, i) => {
+      const el = document.createElement('div');
+      el.className = 'track-item-key';
+      el.style.left = timeToPct(key.time);
+      el.innerHTML = '<span class="item-label">' + escHtml(key.label) + '</span>';
+      el.addEventListener('mousedown', (e) => { e.stopPropagation(); startKeyDrag(i, e); });
+      trackKeys.appendChild(el);
     });
 
     // Annotations
@@ -3803,6 +3911,31 @@ body {
     attachLiveListeners();
   }
 
+  function selectKey(idx) {
+    selectedItem = { type: 'key', index: idx };
+    clearAllHighlights();
+    const keyEls = trackKeys.querySelectorAll('.track-item-key');
+    if (keyEls[idx]) keyEls[idx].classList.add('selected');
+    const key = data.script.keys[idx];
+    propsPanel.innerHTML = `
+      <div class="prop-title">Key</div>
+      <div class="prop-field">
+        <div class="prop-label">Time (s)</div>
+        <input class="prop-input" type="number" step="0.01" value="${key.time.toFixed(2)}" id="prop-time">
+      </div>
+      <div class="prop-field">
+        <div class="prop-label">Label</div>
+        <input class="prop-input" type="text" value="${escAttr(key.label)}" id="prop-label" placeholder="Ctrl+P">
+      </div>
+      <div class="prop-actions">
+        <button class="btn" onclick="undoSelected()">Undo</button>
+        <button class="btn" style="color:var(--cut)" onclick="deleteSelected()">Delete</button>
+      </div>
+    `;
+    propsPanel.classList.add('open');
+    attachLiveListeners();
+  }
+
   function selectAnnotation(idx) {
     selectedItem = { type: 'annotation', index: idx };
     clearAllHighlights();
@@ -4179,6 +4312,7 @@ body {
     if (selectedItem) {
       const { type, index } = selectedItem;
       if (type === 'chapter') undoSnapshot = { ...data.script.chapters[index] };
+      else if (type === 'key') undoSnapshot = { ...data.script.keys[index] };
       else if (type === 'annotation') undoSnapshot = { ...data.script.annotations[index] };
       else if (type === 'cut') undoSnapshot = { ...data.script.cuts[index] };
       else if (type === 'snippet') undoSnapshot = { ...(data.script.snippets || [])[index] };
@@ -4286,6 +4420,9 @@ body {
     if (type === 'chapter') {
       data.script.chapters[index].time = parseFloat(document.getElementById('prop-time').value) || 0;
       data.script.chapters[index].label = document.getElementById('prop-label').value;
+    } else if (type === 'key') {
+      data.script.keys[index].time = parseFloat(document.getElementById('prop-time').value) || 0;
+      data.script.keys[index].label = document.getElementById('prop-label').value;
     } else if (type === 'annotation') {
       data.script.annotations[index].time = parseFloat(document.getElementById('prop-time').value) || 0;
       data.script.annotations[index].duration = parseFloat(document.getElementById('prop-duration').value) || 1;
@@ -4391,6 +4528,7 @@ body {
     if (!selectedItem || !undoSnapshot) return;
     const { type, index } = selectedItem;
     if (type === 'chapter') data.script.chapters[index] = { ...undoSnapshot };
+    else if (type === 'key') data.script.keys[index] = { ...undoSnapshot };
     else if (type === 'annotation') data.script.annotations[index] = { ...undoSnapshot };
     else if (type === 'cut') data.script.cuts[index] = { ...undoSnapshot };
     else if (type === 'snippet') data.script.snippets[index] = { ...undoSnapshot };
@@ -4399,6 +4537,7 @@ body {
     updatePlayhead();
     // Re-open panel with restored values
     if (type === 'chapter') selectChapter(index);
+    else if (type === 'key') selectKey(index);
     else if (type === 'annotation') selectAnnotation(index);
     else if (type === 'cut') selectCut(index);
     else if (type === 'snippet') selectSnippet(index);
@@ -4432,6 +4571,7 @@ body {
     const { type, index } = selectedItem;
 
     if (type === 'chapter') data.script.chapters.splice(index, 1);
+    else if (type === 'key') data.script.keys.splice(index, 1);
     else if (type === 'annotation') data.script.annotations.splice(index, 1);
     else if (type === 'cut') data.script.cuts.splice(index, 1);
     else if (type === 'snippet') data.script.snippets.splice(index, 1);
@@ -4481,6 +4621,62 @@ body {
 
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
+  }
+
+  // --- Key drag-to-move ---
+  function startKeyDrag(idx, e) {
+    e.preventDefault();
+    let moved = false;
+    selectKey(idx);
+    seek(data.script.keys[idx].time);
+    const rect = trackKeys.getBoundingClientRect();
+
+    function onMove(ev) {
+      moved = true;
+      const ratio = (ev.clientX - rect.left) / rect.width;
+      const t = roundTime(Math.max(0, Math.min(ratio * data.recording.duration, data.recording.duration)));
+      data.script.keys[idx].time = t;
+      renderTracks();
+      const keyEls = trackKeys.querySelectorAll('.track-item-key');
+      if (keyEls[idx]) keyEls[idx].classList.add('selected');
+      seek(t);
+      const timeInput = document.getElementById('prop-time');
+      if (timeInput) timeInput.value = t.toFixed(2);
+    }
+
+    function onUp() {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (moved) {
+        markDirty();
+        showToast('Key moved to ' + formatTimePrecise(data.script.keys[idx].time));
+      }
+    }
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+
+  // --- Double-click on the keys track to add a key ---
+  trackKeys.addEventListener('dblclick', (e) => {
+    if (e.target !== trackKeys) return;
+    e.preventDefault();
+    const rect = trackKeys.getBoundingClientRect();
+    addKeyAt(((e.clientX - rect.left) / rect.width) * data.recording.duration);
+  });
+
+  function addKey() {
+    addKeyAt(currentTime);
+  }
+
+  function addKeyAt(time) {
+    const t = roundTime(time);
+    data.script.keys.push({ time: t, label: 'Key' });
+    renderTracks();
+    markDirty();
+    selectKey(data.script.keys.length - 1);
+    seek(t);
+    showToast('Key added at ' + formatTimePrecise(t));
   }
 
   // --- Double-click on chapters track to create ---
@@ -5458,6 +5654,7 @@ body {
   const settingSpeed = document.getElementById('setting-speed');
   const settingChrome = document.getElementById('setting-chrome');
   const settingFontFamily = document.getElementById('setting-font-family');
+  const settingKeycast = document.getElementById('setting-keycast');
   const settingPrompt = document.getElementById('setting-prompt');
   const settingPromptPattern = document.getElementById('setting-prompt-pattern');
 
@@ -5499,6 +5696,7 @@ body {
     settingSpeed.value = s.speed != null ? s.speed : 1.0;
     settingChrome.value = s.window_chrome || 'colorful';
     settingFontFamily.value = s.font_family || '';
+    settingKeycast.value = s.keycast ? 'true' : 'false';
     settingPrompt.value = s.prompt || '';
     settingPromptPattern.value = s.prompt_pattern || '';
     updatePromptPresets();
@@ -5537,6 +5735,11 @@ body {
     data.script.settings.font_family = v || null;
     markDirty();
     applySettingsPreview();
+  });
+
+  settingKeycast.addEventListener('change', () => {
+    data.script.settings.keycast = settingKeycast.value === 'true';
+    markDirty();
   });
 
   settingPrompt.addEventListener('input', () => {
@@ -5718,6 +5921,7 @@ body {
   document.getElementById('btn-add-cut').addEventListener('click', addCut);
   document.getElementById('btn-add-snippet').addEventListener('click', addSnippet);
   document.getElementById('btn-add-highlight').addEventListener('click', addHighlight);
+  document.getElementById('btn-add-key').addEventListener('click', addKey);
   document.getElementById('btn-save').addEventListener('click', save);
 
   // Keyboard shortcuts
@@ -5731,6 +5935,7 @@ body {
     else if (e.key === 'x' || e.key === 'X') { addCut(); }
     else if (e.key === 'd' || e.key === 'D') { addSnippet(); }
     else if (e.key === 'h' || e.key === 'H') { addHighlight(); }
+    else if (e.key === 'k' || e.key === 'K') { addKey(); }
     else if (e.key === 'ArrowRight') {
       e.preventDefault();
       if (selectedItem && selectedItem.type === 'cut' && selectedItem.edge) {
@@ -5773,7 +5978,7 @@ body {
 
   // Close panel on click outside
   document.addEventListener('click', (e) => {
-    if (!propsPanel.contains(e.target) && !e.target.closest('.track-item-chapter, .track-item-annotation, .track-item-cut, .track-item-snippet, .track-item-highlight') && !e.target.closest('#btn-add-chapter, #btn-add-annotation, #btn-add-cut, #btn-add-snippet, #btn-add-highlight')) {
+    if (!propsPanel.contains(e.target) && !e.target.closest('.track-item-chapter, .track-item-key, .track-item-annotation, .track-item-cut, .track-item-snippet, .track-item-highlight') && !e.target.closest('#btn-add-chapter, #btn-add-annotation, #btn-add-cut, #btn-add-snippet, #btn-add-highlight, #btn-add-key')) {
       propsPanel.classList.remove('open');
       selectedItem = null;
       clearCutHighlights();
@@ -5782,6 +5987,7 @@ body {
 
   function clearAllHighlights() {
     trackChapters.querySelectorAll('.track-item-chapter.selected').forEach(el => el.classList.remove('selected'));
+    trackKeys.querySelectorAll('.track-item-key.selected').forEach(el => el.classList.remove('selected'));
     trackAnnotations.querySelectorAll('.track-item-annotation.selected').forEach(el => el.classList.remove('selected'));
     trackAnnotations.querySelectorAll('.ann-handle.selected').forEach(el => el.classList.remove('selected'));
     trackCuts.querySelectorAll('.track-item-cut.selected').forEach(el => el.classList.remove('selected'));

@@ -34,6 +34,18 @@ EVENTS = [
     [2.0, "o", "three\r\n$ "],
 ]
 
+# The same screens, with Ctrl+P pressed at 0.5s and ↓ three times from 1.2s
+KEYED = [
+    [0.0, "o", "$ "],
+    [0.5, "k", "Ctrl+P"],
+    [0.5, "o", "one\r\n$ "],
+    [0.2, "k", "↓"],
+    [0.1, "k", "↓"],
+    [0.1, "k", "↓"],
+    [0.6, "o", "two\r\n$ "],
+    [2.0, "o", "three\r\n$ "],
+]
+
 
 def _recording_text(events=EVENTS, title: str = "Demo") -> str:
     header = {"version": 1, "format": "termshow", "term": {"cols": 30, "rows": 5}, "title": title}
@@ -60,9 +72,19 @@ def _screen(svg: str) -> list[str]:
     return [rows[u.get("href")[1:]] for u in uses]
 
 
-def _write(tmp_path: Path, script: str | None = None) -> Path:
+def _keycast(svg: str) -> list[str]:
+    """The text of the keycast's chips, left to right: keycaps, `+` between them, and counts."""
+    root = ET.fromstring(svg)
+    return [t.text or "" for t in root.iter(f"{SVG_NS}text") if t.get("font-weight") == "600"]
+
+
+def _height(svg: str) -> float:
+    return float(ET.fromstring(svg).get("height"))
+
+
+def _write(tmp_path: Path, script: str | None = None, events=EVENTS) -> Path:
     source = tmp_path / "demo.termshow"
-    source.write_text(_recording_text(), encoding="utf-8")
+    source.write_text(_recording_text(events), encoding="utf-8")
     if script is not None:
         (tmp_path / "demo.termshow.yml").write_text(script, encoding="utf-8")
     return source
@@ -91,6 +113,23 @@ class TestSnapTime:
     def test_chapter_label_ignores_case(self):
         m = _manifest({"chapters": [{"at": 0, "label": "First"}, {"at": 2, "label": "Second"}]})
         assert snap_time(m, chapter="first") == pytest.approx(1.0)
+
+    def test_chapter_label_without_its_markup(self):
+        m = _manifest(
+            {"chapters": [{"at": 0, "label": "Run `ls`"}, {"at": 2, "label": "Press `q`{.key}"}]}
+        )
+        assert snap_time(m, chapter="Run `ls`") == pytest.approx(1.0)
+        assert snap_time(m, chapter="Run ls") == pytest.approx(1.0)
+        assert snap_time(m, chapter="press q") == pytest.approx(4.0)
+
+    def test_chapter_ends_a_hair_before_the_next(self):
+        # Keyframe times are rounded, so the screen at 0.3s belongs to a chapter starting at
+        # 0.1 * 3 (0.30000000000000004), not to the one before it
+        events = [[0, "o", "$ "], [0.1, "o", "one\r\n$ "], [0.2, "o", "two\r\n$ "]]
+        chapters = [{"at": 0, "label": "First"}, {"at": 0.1 * 3, "label": "Second"}]
+        m = _manifest({"chapters": chapters}, events=events)
+        assert [k.time for k in m.keyframes] == pytest.approx([0, 0.1, 0.3])
+        assert snap_time(m, chapter="First") == pytest.approx(0.1)
 
     def test_unknown_chapter_lists_the_labels(self):
         m = _manifest({"chapters": [{"at": 0, "label": "First"}]})
@@ -158,6 +197,10 @@ class TestDecorations:
         assert "First" not in early
         assert ET.fromstring(early).get("height") == ET.fromstring(svg).get("height")
 
+    def test_title_bar_label_without_its_markup(self):
+        m = _manifest({"chapters": [{"at": 0, "label": "Press `q`{.key} & run `ls`"}]})
+        assert ">Press q &amp; run ls</text>" in snap_svg(m, 1)
+
     def test_annotations_only_when_asked_and_showing(self):
         m = _manifest({"annotations": [{"at": 1, "duration": 2, "text": "Look here"}]})
         assert "Look here" not in snap_svg(m, 1.5)
@@ -176,6 +219,64 @@ class TestDecorations:
         font = tmp_path / "f.woff2"
         font.write_bytes(b"font")
         assert "@font-face" in snap_svg(_manifest(), 0, font_file=font)
+
+
+class TestKeycast:
+    ON = {"settings": {"keycast": True}}
+
+    def test_chips_at_a_moment(self):
+        m = _manifest(self.ON, events=KEYED)
+        assert _keycast(snap_svg(m, 0.4)) == []
+        assert _keycast(snap_svg(m, 0.5)) == ["Ctrl", "+", "P"]
+        # Keys pressed again straight away are counted on one chip
+        assert _keycast(snap_svg(m, 1.45)) == ["Ctrl", "+", "P", "↓", "×3"]
+        # Each chip goes 1.5s after its last press
+        assert _keycast(snap_svg(m, 2.0)) == ["↓", "×3"]
+        assert _keycast(snap_svg(m, 2.9)) == []
+
+    def test_strip_below_the_window_at_every_moment(self):
+        m = _manifest(self.ON, events=KEYED)
+        plain = _height(snap_svg(_manifest(events=KEYED), 0))
+        heights = [_height(snap_svg(m, t)) for t in (0, 1.45, 3)]
+        assert heights == pytest.approx([plain + 40] * 3)
+        root = ET.fromstring(snap_svg(m, 0))
+        # The strip spans the window, just below the terminal
+        strip = root.findall(f".//{SVG_NS}rect[@fill-opacity='0.04']")
+        assert len(strip) == 1
+        assert float(strip[0].get("y")) == pytest.approx(plain)
+        assert float(strip[0].get("width")) == pytest.approx(float(root.get("width")))
+
+    def test_off_by_default(self):
+        m = _manifest(events=KEYED)
+        assert m.keys and not m.keycast
+        assert _keycast(snap_svg(m, 1.45)) == []
+        assert _height(snap_svg(m, 1.45)) == _height(snap_svg(_manifest(), 1.45))
+
+    def test_option_overrides_the_setting(self):
+        on, off = _manifest(self.ON, events=KEYED), _manifest(events=KEYED)
+        assert _keycast(snap_svg(on, 1.45, keycast=False)) == []
+        assert _height(snap_svg(on, 1.45, keycast=False)) == _height(snap_svg(off, 1.45))
+        assert _keycast(snap_svg(off, 1.45, keycast=True)) == ["Ctrl", "+", "P", "↓", "×3"]
+
+    def test_no_strip_without_keys(self):
+        m = _manifest(self.ON)
+        assert _height(snap_svg(m, 1, keycast=True)) == _height(snap_svg(_manifest(), 1))
+
+    def test_script_keys(self):
+        m = _manifest({**self.ON, "keys": [{"at": 1, "label": "Then Enter"}]})
+        assert _keycast(snap_svg(m, 1.5)) == ["Then Enter"]
+
+    def test_chips_that_dont_fit_are_left_out_oldest_first(self):
+        # The window is 30 columns wide, room for one of these chips
+        events = [[0, "o", "$ "]] + [[0.1, "k", f"Ctrl+Shift+{c}"] for c in "ABC"]
+        m = _manifest(self.ON, events=events)
+        assert _keycast(snap_svg(m, 0.1)) == ["Ctrl", "+", "Shift", "+", "A"]
+        assert _keycast(snap_svg(m, 0.3)) == ["Ctrl", "+", "Shift", "+", "C"]
+
+    def test_text_is_escaped(self):
+        m = _manifest({**self.ON, "keys": [{"at": 1, "label": "<"}, {"at": 1, "label": "&"}]})
+        svg = snap_svg(m, 1)
+        assert ">&lt;</text>" in svg and ">&amp;</text>" in svg
 
 
 class TestRasterize:
@@ -260,6 +361,21 @@ class TestCli:
         result = CliRunner().invoke(cli, ["termshow", "snap", str(source), "--chapter", "start"])
         assert result.exit_code == 0, result.output
         assert _screen((tmp_path / "demo-snap.svg").read_text()) == ["$ one", "$"]
+
+    @pytest.mark.parametrize(
+        "script, args, chips",
+        [
+            (None, [], []),
+            (None, ["--keycast"], ["↓", "×3"]),
+            ("settings:\n  keycast: true\n", [], ["↓", "×3"]),
+            ("settings:\n  keycast: true\n", ["--no-keycast"], []),
+        ],
+    )
+    def test_keycast(self, tmp_path, script, args, chips):
+        source = _write(tmp_path, script, events=KEYED)
+        result = CliRunner().invoke(cli, ["termshow", "snap", str(source), "--at", "2", *args])
+        assert result.exit_code == 0, result.output
+        assert _keycast((tmp_path / "demo-snap.svg").read_text()) == chips
 
     def test_pair_writes_two_files_and_snippet(self, tmp_path):
         source = _write(tmp_path, "settings:\n  theme: auto\n")

@@ -130,7 +130,21 @@ class TestSteps:
     def test_ctrl_and_alt(self):
         assert _steps("Ctrl+C\nAlt+b") == [{"key": "ctrl+c"}, {"key": "alt+b"}]
 
-    @pytest.mark.parametrize("combo", ["Ctrl+Alt+Delete", "Shift+Tab", "Ctrl+@", "Alt+Enter"])
+    @pytest.mark.parametrize(
+        "combo,key",
+        [
+            ("Ctrl+Alt+Delete", "ctrl+alt+delete"),
+            ("Shift+Tab", "shift+tab"),
+            ("Shift+Alt+Up", "alt+shift+up"),
+            ("Ctrl+Right", "ctrl+right"),
+            ("Ctrl+Alt+x", "ctrl+alt+x"),
+        ],
+    )
+    def test_other_combos(self, combo, key):
+        # The modifiers are put in Termshow's order
+        assert _steps(combo) == [{"key": key}]
+
+    @pytest.mark.parametrize("combo", ["Ctrl+@", "Alt+Enter", "Ctrl+Shift+C", "Ctrl+Tab"])
     def test_combos_not_converted(self, combo):
         script = parse_tape(combo)
         assert script.steps == []

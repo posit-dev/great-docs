@@ -16,6 +16,10 @@
  * Players come from two places: `<div class="gd-termshow" data-manifest=...>`
  * containers written by the Quarto shortcode, and `<termshow-player src=...>`
  * elements, which work on any HTML page.
+ *
+ * With the keycast on, the keys the recording presses show as keycaps in a
+ * strip below the screen. Chapter labels and annotations can mark up code as
+ * `ls` and keys as `Ctrl+P`{.key} (in backticks), as Quarto pages do.
  */
 (function () {
   'use strict';
@@ -92,6 +96,8 @@
       poster: parseFloat(get('poster')) || 0,
       controls: flag('controls', true),
       theme: get('theme') || 'auto',
+      // null follows the manifest (the script's `settings.keycast`)
+      keycast: flag('keycast', null),
     };
   }
 
@@ -231,6 +237,12 @@
 
     const controls = buildControls();
 
+    // The keycast, between the screen and the controls (added once the
+    // manifest says it's on). Screen readers get the keys from the transcript
+    const keycast = document.createElement('div');
+    keycast.className = 'gd-tp-keycast';
+    keycast.setAttribute('aria-hidden', 'true');
+
     // Read out by screen readers: chapter stops and the end of the recording
     const status = document.createElement('div');
     status.className = 'gd-tp-status';
@@ -266,6 +278,13 @@
       controls.timeline.setAttribute('aria-valuemax', String(Math.round(manifest.duration)));
       if (manifest.title) viewport.setAttribute('aria-label', 'Terminal recording: ' + manifest.title);
       renderChapterMarkers(controls.timeline, manifest);
+
+      // The embed's keycast option, or else the manifest's
+      const keycastOn = options.keycast == null ? !!manifest.keycast : options.keycast;
+      if (keycastOn && manifest.keys && manifest.keys.length) {
+        container.insertBefore(keycast, controls.root);
+        state.keycastLayer = keycast;
+      }
 
       // Add traffic light decorations if window_chrome is set
       var chrome = manifest.window_chrome || 'none';
@@ -386,7 +405,7 @@
     function seekToChapter(time) {
       if (time == null) return;
       seekTo(time);
-      var label = chapterAt(state.manifest, state.currentTime);
+      var label = plainText(chapterAt(state.manifest, state.currentTime));
       if (label) announce('Chapter: ' + label);
     }
 
@@ -707,7 +726,7 @@
             updateDisplay(state, svgContainer, annotationLayer, controls);
             updateChapterBar(chapterBar, manifest, state.currentTime);
             if (state.announce) {
-              state.announce('Paused at chapter: ' + (ch.label || 'untitled') + '. Press Play to go on.');
+              state.announce('Paused at chapter: ' + (plainText(ch.label) || 'untitled') + '. Press Play to go on.');
             }
             return;
           }
@@ -801,6 +820,11 @@
 
     // Update copy-snippet buttons
     updateSnippets(state, state.snippetLayer, manifest.snippets, state.currentTime, svgContainer);
+
+    // Update the keycast
+    if (state.keycastLayer) {
+      updateKeycast(state.keycastLayer, manifest.keys, state.currentTime);
+    }
   }
 
   /**
@@ -811,7 +835,7 @@
     const manifest = state.manifest;
     if (!manifest) return;
     const second = Math.floor(state.currentTime);
-    const label = chapterAt(manifest, state.currentTime);
+    const label = plainText(chapterAt(manifest, state.currentTime));
     if (second === state.sliderSecond && label === state.sliderChapter) return;
     state.sliderSecond = second;
     state.sliderChapter = label;
@@ -836,7 +860,12 @@
   function updateChapterBar(chapterBar, manifest, time) {
     var textEl = chapterBar.querySelector('.gd-tp-chapter-text');
     if (!textEl) return;
-    textEl.textContent = chapterAt(manifest, time);
+    // Redrawn only when the chapter changes
+    var label = chapterAt(manifest, time);
+    if (textEl._label === label) return;
+    textEl._label = label;
+    textEl.textContent = '';
+    appendInline(textEl, label);
   }
 
   function showFrame(state, svgContainer, idx) {
@@ -942,13 +971,34 @@
   function transcriptParagraphs(text) {
     return text.split(/\n\s*\n/).filter((p) => p.trim()).map((p) => {
       const bold = p.match(/^\*\*([\s\S]+)\*\*$/);
-      const html = escapeXml(unescapeMarkdown(bold ? bold[1] : p));
+      const html = markdownInline(bold ? bold[1] : p);
       return '<p>' + (bold ? '<strong>' + html + '</strong>' : html) + '</p>';
     }).join('');
   }
 
-  function unescapeMarkdown(text) {
-    return text.replace(/\\([\\`*_\[\]<>])/g, '$1');
+  // The characters `great-docs` escapes with a backslash in transcripts
+  const MD_ESCAPED = '\\`*_[]<>#';
+
+  /** HTML for a paragraph of transcript Markdown: text, escapes, and code. */
+  function markdownInline(text) {
+    let out = '';
+    let i = 0;
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '\\' && i + 1 < text.length && MD_ESCAPED.indexOf(text[i + 1]) >= 0) {
+        out += escapeXml(text[i + 1]);
+        i += 2;
+      } else if (c === '`') {
+        const span = codeSpanAt(text, i);
+        const end = span ? span.end : backtickRunEnd(text, i);
+        out += span ? '<code>' + escapeXml(span.code) + '</code>' : text.slice(i, end);
+        i = end;
+      } else {
+        out += escapeXml(c);
+        i++;
+      }
+    }
+    return out;
   }
 
   /**
@@ -1069,7 +1119,7 @@
         var el = document.createElement('div');
         var wCls = ann0.width && ann0.width !== 'medium' ? ' gd-tp-ann-w-' + ann0.width : '';
         el.className = 'gd-tp-annotation gd-tp-ann-' + ann0.position + ' gd-tp-ann-' + ann0.style + wCls;
-        el.textContent = ann0.text;
+        appendInline(el, ann0.text);
         el.style.opacity = '0';
         el.setAttribute('aria-hidden', 'true');
         layer.appendChild(el);
@@ -1085,6 +1135,221 @@
         node.style.opacity = fadeOpacity(time - ann.time, ann.duration, 0.3, 0.3);
       } else {
         if (node.style.opacity !== '0') node.style.opacity = '0';
+      }
+    }
+  }
+
+  // --- Keycast ---
+
+  // How long a chip shows after its last press, how many show at once, and
+  // their fades. The same as in great_docs/_term_player/keys.py
+  const KEY_LINGER = 1.5;
+  const KEY_MOST = 4;
+  const KEY_FADE_IN = 0.1;
+  const KEY_FADE_OUT = 0.3;
+
+  /**
+   * The keycast's chips at `time`, oldest first, as {label, count, opacity}.
+   * A key pressed again within `linger` seconds adds to its chip instead of
+   * adding one. Mirrors `visible_keys()` in great_docs/_term_player/keys.py.
+   */
+  function visibleKeys(keys, time, linger, most) {
+    if (linger == null) linger = KEY_LINGER;
+    if (most == null) most = KEY_MOST;
+    const groups = [];
+    for (const key of keys || []) {
+      if (key.time > time + 1e-9) break;
+      const last = groups[groups.length - 1];
+      if (last && last.label === key.label && key.time - last.last <= linger) {
+        last.count++;
+        last.last = key.time;
+      } else {
+        groups.push({ label: key.label, count: 1, first: key.time, last: key.time });
+      }
+    }
+    const chips = [];
+    for (const g of groups) {
+      if (time - g.last >= linger - 1e-9) continue;
+      const length = g.last + linger - g.first;
+      const opacity = fadeOpacity(time - g.first, length, KEY_FADE_IN, KEY_FADE_OUT);
+      chips.push({ label: g.label, count: g.count, opacity: Math.max(0, opacity) });
+    }
+    return chips.slice(Math.max(0, chips.length - most));
+  }
+
+  /**
+   * The keys of a label, one per keycap: "Ctrl+Shift+P" is Ctrl, Shift, P,
+   * and a "+" with nothing before it is the plus key ("Ctrl++" is Ctrl, +).
+   * A label with a space in it is one keycap.
+   */
+  function keyCaps(label) {
+    label = String(label);
+    if (/\s/.test(label.trim())) return [label];
+    const keys = [];
+    let rest = label;
+    while (rest) {
+      const plus = rest.indexOf('+');
+      let key;
+      if (plus < 0) {
+        key = rest;
+        rest = '';
+      } else {
+        key = rest.slice(0, plus) || '+';
+        rest = rest.slice(plus + 1);
+      }
+      keys.push(key);
+    }
+    return keys;
+  }
+
+  // Add a key's keycaps to an element, joined by plus signs
+  function appendKeys(el, label) {
+    keyCaps(label).forEach((key, i) => {
+      if (i) {
+        const sep = document.createElement('span');
+        sep.className = 'gd-tp-keys-sep';
+        sep.textContent = '+';
+        el.appendChild(sep);
+      }
+      const cap = document.createElement('kbd');
+      cap.className = 'gd-tp-kbd';
+      cap.textContent = key;
+      el.appendChild(cap);
+    });
+  }
+
+  // Show the chips for `time`. The chip elements are made once; a chip's
+  // keycaps are redrawn only when its key or count changes
+  function updateKeycast(layer, keys, time) {
+    if (!layer._slots) {
+      layer._slots = [];
+      for (let i = 0; i < KEY_MOST; i++) {
+        const slot = document.createElement('span');
+        slot.className = 'gd-tp-key-chip';
+        slot.hidden = true;
+        slot._shown = '';
+        layer.appendChild(slot);
+        layer._slots.push(slot);
+      }
+    }
+    const chips = visibleKeys(keys, time);
+    layer._slots.forEach((slot, i) => {
+      const chip = chips[i];
+      const shown = chip ? chip.count + ' ' + chip.label : '';
+      if (shown !== slot._shown) {
+        slot._shown = shown;
+        slot.textContent = '';
+        slot.hidden = !chip;
+        if (chip) {
+          appendKeys(slot, chip.label);
+          if (chip.count > 1) {
+            const count = document.createElement('span');
+            count.className = 'gd-tp-key-count';
+            count.textContent = '\u00d7' + chip.count;
+            slot.appendChild(count);
+          }
+        }
+      }
+      if (chip) slot.style.opacity = String(chip.opacity);
+    });
+  }
+
+  // --- Code and keys in text ---
+
+  const KEY_CLASS = '{.key}';
+
+  /** The end of the run of backticks at `text[i]`. */
+  function backtickRunEnd(text, i) {
+    while (i < text.length && text[i] === '`') i++;
+    return i;
+  }
+
+  /**
+   * The code span starting at `text[i]`: a run of backticks, the code, and
+   * the next run as long, on the same line. Returns {code, end} or null.
+   */
+  function codeSpanAt(text, i) {
+    const start = backtickRunEnd(text, i);
+    const fence = start - i;
+    let k = start;
+    while (k < text.length && text[k] !== '\n') {
+      if (text[k] !== '`') {
+        k++;
+        continue;
+      }
+      const end = backtickRunEnd(text, k);
+      if (end - k === fence) {
+        let code = text.slice(start, k);
+        // As in Markdown, a space each side lets code start or end with a backtick
+        if (code.length > 2 && code[0] === ' ' && code[code.length - 1] === ' ' && code.trim()) {
+          code = code.slice(1, -1);
+        }
+        return { code: code, end: end };
+      }
+      k = end;
+    }
+    return null;
+  }
+
+  /**
+   * Split a chapter label or annotation into {kind, text} parts: "text",
+   * "code" (`ls`), and "key" (`Ctrl+P`{.key}). A backslash before a backtick
+   * keeps it from starting code. Mirrors `inline_parts()` in
+   * great_docs/_term_player/keys.py.
+   */
+  function inlineParts(text) {
+    text = String(text == null ? '' : text);
+    const parts = [];
+    let plain = '';
+    let i = 0;
+    while (i < text.length) {
+      if (text.startsWith('\\`', i)) {
+        plain += '`';
+        i += 2;
+        continue;
+      }
+      if (text[i] !== '`') {
+        plain += text[i];
+        i++;
+        continue;
+      }
+      const span = codeSpanAt(text, i);
+      if (!span) {
+        const end = backtickRunEnd(text, i);
+        plain += text.slice(i, end);
+        i = end;
+        continue;
+      }
+      i = span.end;
+      const key = text.startsWith(KEY_CLASS, i);
+      if (key) i += KEY_CLASS.length;
+      if (plain) parts.push({ kind: 'text', text: plain });
+      plain = '';
+      parts.push({ kind: key ? 'key' : 'code', text: span.code });
+    }
+    if (plain) parts.push({ kind: 'text', text: plain });
+    return parts;
+  }
+
+  /** Text without its markup: `Ctrl+P`{.key} is Ctrl+P. */
+  function plainText(text) {
+    return inlineParts(text).map((part) => part.text).join('');
+  }
+
+  // Add text to an element, with its code as <code> and its keys as keycaps
+  function appendInline(el, text) {
+    for (const part of inlineParts(text)) {
+      if (part.kind === 'text') {
+        el.appendChild(document.createTextNode(part.text));
+      } else if (part.kind === 'code') {
+        const code = document.createElement('code');
+        code.textContent = part.text;
+        el.appendChild(code);
+      } else {
+        const keys = document.createElement('span');
+        keys.className = 'gd-tp-keys';
+        appendKeys(keys, part.text);
+        el.appendChild(keys);
       }
     }
   }
@@ -1600,7 +1865,7 @@
       const marker = document.createElement('div');
       marker.className = 'gd-tp-chapter-marker';
       marker.style.left = pct + '%';
-      marker.setAttribute('title', ch.label || 'Chapter');
+      marker.setAttribute('title', plainText(ch.label) || 'Chapter');
       marker.dataset.time = ch.time;
       // Chapters reach screen readers through the slider's value text
       marker.setAttribute('aria-hidden', 'true');
@@ -1725,7 +1990,7 @@
     if (link.chapter) {
       const chapters = (manifest && manifest.chapters) || [];
       const slug = chapterSlug(link.chapter);
-      let chapter = chapters.find((ch) => slug && chapterSlug(ch.label) === slug);
+      let chapter = chapters.find((ch) => slug && chapterSlug(plainText(ch.label)) === slug);
       const n = /^\d+$/.test(link.chapter) ? Number(link.chapter) : 0;
       if (!chapter && n >= 1 && n <= chapters.length) chapter = chapters[n - 1];
       if (!chapter) return null;
@@ -1766,6 +2031,7 @@
 
   const ELEMENT_ATTRIBUTES = [
     'src', 'autoplay', 'loop', 'speed', 'pause-on-chapters', 'poster', 'controls', 'theme',
+    'keycast',
   ];
 
   /**
@@ -1839,6 +2105,10 @@
   window.Termshow.transcriptHtml = transcriptHtml;
   window.Termshow.parseDeepLink = parseDeepLink;
   window.Termshow.deepLinkTime = deepLinkTime;
+  window.Termshow.visibleKeys = visibleKeys;
+  window.Termshow.keyCaps = keyCaps;
+  window.Termshow.inlineParts = inlineParts;
+  window.Termshow.plainText = plainText;
 
   defineElement();
 

@@ -485,7 +485,7 @@ quarto:
 
 Quarto runs the filters in this order:
 
-1. Great Docs' own filters: `output-title`, `details`, `gd-lightbox` and `interlinks`, then `page-url` when pages get canonical links or `og:url` tags, and `markdown-pages` when `markdown_pages.enabled` is true.
+1. Great Docs' own filters: `output-title`, `details`, `gd-lightbox`, `keys` and `interlinks`, then `page-url` when pages get canonical links or `og:url` tags, and `markdown-pages` when `markdown_pages.enabled` is true.
 2. The filters in `quarto.format.html.filters`, in their listed order.
 3. The filters in a page's own `filters` front matter.
 

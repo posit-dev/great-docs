@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import shlex
@@ -23,6 +24,9 @@ from great_docs._term_player.steps import (
     RecordSettings,
     Step,
     StepsError,
+    _keycast_label,
+    char_label,
+    key_label,
     key_sequence,
     load_steps,
     record_steps,
@@ -141,15 +145,108 @@ class TestKeys:
     def test_sequences(self, name: str, sequence: str):
         assert key_sequence(name) == sequence
 
-    @pytest.mark.parametrize("name", ["f1", "ctrl+1", "shift+a", "Enter"])
+    @pytest.mark.parametrize(
+        ("name", "sequence"),
+        [
+            ("f1", "\x1bOP"),
+            ("f12", "\x1b[24~"),
+            ("shift+tab", "\x1b[Z"),
+            ("shift+up", "\x1b[1;2A"),
+            ("ctrl+right", "\x1b[1;5C"),
+            ("alt+left", "\x1b[1;3D"),
+            ("ctrl+alt+shift+home", "\x1b[1;8H"),
+            ("shift+f1", "\x1b[1;2P"),
+            ("ctrl+f5", "\x1b[15;5~"),
+            ("ctrl+delete", "\x1b[3;5~"),
+            ("shift+pagedown", "\x1b[6;2~"),
+            ("ctrl+alt+a", "\x1b\x01"),
+        ],
+    )
+    def test_modified_sequences(self, name: str, sequence: str):
+        # What xterm sends
+        assert key_sequence(name) == sequence
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "f13",
+            "ctrl+1",
+            "shift+a",
+            "Enter",
+            "alt+ctrl+up",
+            "ctrl+ctrl+a",
+            "ctrl+tab",
+            "ctrl+enter",
+            "shift+space",
+            "ctrl+",
+            "+a",
+        ],
+    )
     def test_unknown(self, name: str):
         assert key_sequence(name) is None
 
-    def test_schema_lists_every_key(self):
+    def test_schema_takes_the_same_keys(self):
         pattern = _SCHEMA["$defs"]["keyName"]["pattern"]
-        names = [*KEYS, "ctrl+a", "ctrl+z", "alt+a"]
-        assert all(re.search(pattern, name) for name in names)
-        assert set(re.findall(r"[a-z]+", pattern.split("(?:ctrl")[0])) == set(KEYS)
+        bases = [*KEYS, "a", "c", "z", "A", "1", "f0", "f13", "f", ""]
+        modifiers = [
+            list(p) for n in range(4) for p in itertools.permutations(["ctrl", "alt", "shift"], n)
+        ] + [["ctrl", "ctrl"], ["shift", "shift"]]
+        names = ["+".join([*m, base]) for m in modifiers for base in bases]
+        known = [name for name in names if key_sequence(name) is not None]
+        assert len(known) > 100
+        assert [n for n in names if bool(re.search(pattern, n)) != (n in known)] == []
+
+
+class TestKeycastLabels:
+    @pytest.mark.parametrize(
+        ("name", "label"),
+        [
+            ("enter", "Enter"),
+            ("escape", "Esc"),
+            ("down", "↓"),
+            ("pagedown", "PgDn"),
+            ("f5", "F5"),
+            ("ctrl+p", "Ctrl+P"),
+            ("shift+tab", "Shift+Tab"),
+            ("ctrl+alt+delete", "Ctrl+Alt+Delete"),
+            ("alt+shift+left", "Alt+Shift+←"),
+        ],
+    )
+    def test_keys(self, name: str, label: str):
+        assert key_label(name) == label
+
+    @pytest.mark.parametrize(
+        ("char", "label"),
+        [
+            ("q", "q"),
+            ("Q", "Q"),
+            ("/", "/"),
+            ("\r", "Enter"),
+            ("\t", "Tab"),
+            (" ", "Space"),
+            ("\x1b", "Esc"),
+            ("\x7f", "Backspace"),
+            ("\x03", "Ctrl+C"),
+        ],
+    )
+    def test_typed_characters(self, char: str, label: str):
+        assert char_label(char) == label
+
+    @pytest.mark.parametrize(
+        ("options", "default", "label"),
+        [
+            ({}, "Ctrl+P", "Ctrl+P"),
+            ({}, None, None),
+            ({"label": "Save"}, "Ctrl+S", "Save"),
+            ({"label": "Search"}, None, "Search"),
+            ({"keycast": False}, "Ctrl+P", None),
+            ({"keycast": False, "label": "Save"}, "Ctrl+S", None),
+            ({"keycast": True}, None, "ls -l"),
+            ({"keycast": True}, "q", "q"),
+        ],
+    )
+    def test_step_options(self, options: dict, default: str | None, label: str | None):
+        assert _keycast_label(Step("type", "ls -l", options), default) == label
 
 
 class TestSchemaMatchesCode:
@@ -239,6 +336,9 @@ class TestValidation:
                 "hide",
                 {"run": "ls", "timeout": 3, "delay": 0.1},
                 {"key": "ctrl+c", "count": 2},
+                {"key": "shift+f5", "label": "Rerun"},
+                {"type": "q", "keycast": False},
+                {"type": "make", "keycast": True},
                 {"wait_for": "done", "screen": True},
                 {"sleep": 1},
                 {"marker": "Install"},
@@ -254,9 +354,12 @@ class TestValidation:
             ({"run": "ls", "screen": True}, "goes with 'wait_for', not 'run'"),
             ({"run": "a", "type": "b"}, "can't have both 'type' and 'run'"),
             ({"key": "Ctrl+C"}, "keys are written in lower case: 'ctrl+c'"),
-            ({"key": "f1"}, "must be a key like 'enter', 'up', or 'ctrl+c', got 'f1'"),
+            ({"key": "f13"}, "must be a key like 'enter', 'shift+up', or 'ctrl+c', got 'f13'"),
             ({"wait_for": "("}, "isn't a valid regular expression"),
             ({"sleep": -1}, "can't be negative"),
+            ({"run": "ls", "label": "List"}, "goes with 'type' or 'key', not 'run'"),
+            ({"key": "up", "keycast": "yes"}, "must be true or false, got 'yes'"),
+            ({"type": "q", "label": ""}, "can't be empty"),
             (3, "must be a string or a mapping, got 3"),
         ],
     )
@@ -449,6 +552,38 @@ class TestRecordSteps:
         record_steps(_fast(), steps)
         assert time.monotonic() - start < 4
 
+    def test_keycast(self):
+        steps = [
+            Step("type", "echo hi"),
+            Step("type", "!"),
+            Step("key", "backspace", {"count": 2}),
+            Step("key", "ctrl+u", {"label": "Clear"}),
+            Step("key", "left", {"keycast": False}),
+            Step("type", "true", {"keycast": True}),
+            Step("enter"),
+            Step("run", "echo run"),
+            Step("hide"),
+            Step("key", "ctrl+c"),
+            Step("show"),
+            Step("key", "ctrl+l"),
+        ]
+        recording = record_steps(_fast(), steps)
+        keys = [e for e in recording.events if e.code == "k"]
+        # Not longer text or `run`, unless asked, and not keys pressed while hidden
+        assert [e.data for e in keys] == [
+            "!",
+            "Backspace",
+            "Backspace",
+            "Clear",
+            "true",
+            "Enter",
+            "Ctrl+L",
+        ]
+        # Each shows as it's pressed: the "!" before its echo
+        bang = next(e.time for e in recording.events if e.code == "o" and "!" in e.data)
+        assert keys[0].time <= bang
+        assert [e.time for e in keys] == sorted(e.time for e in keys)
+
     def test_hidden_steps_take_no_time(self):
         steps = [
             Step("hide"),
@@ -581,7 +716,7 @@ class TestRecordCommand:
         assert not (tmp_path / "demo.termshow").exists()
 
     def test_invalid_steps(self, tmp_path: Path):
-        script = _write(tmp_path, "steps:\n  - key: f1\n")
+        script = _write(tmp_path, "steps:\n  - key: f13\n")
         result = CliRunner().invoke(cli, ["termshow", "record", "--steps", str(script)])
         assert result.exit_code == 1
         assert "steps[0].key: must be a key" in result.output

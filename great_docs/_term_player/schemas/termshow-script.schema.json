@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/posit-dev/great-docs/main/great_docs/_term_player/schemas/termshow-script.schema.json",
   "title": "Termshow script (.termshow.yml)",
-  "description": "Presentation layer for a `.termshow` recording: settings, chapters, cuts, annotations, highlights and snippets, plus optional `record`, `steps`, and `check` sections that describe a session to record and how to check it. Times are in seconds: `cuts` and `speed_map` use the recording's original timeline, and everything else uses the playback timeline (after cuts and speed changes).",
+  "description": "Presentation layer for a `.termshow` recording: settings, chapters, cuts, annotations, highlights, snippets and keys, plus optional `record`, `steps`, and `check` sections that describe a session to record and how to check it. Times are in seconds: `cuts` and `speed_map` use the recording's original timeline, and everything else uses the playback timeline (after cuts and speed changes).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -40,6 +40,11 @@
       "description": "Copy buttons shown in the title bar for a time range.",
       "type": "array",
       "items": { "$ref": "#/$defs/snippet" }
+    },
+    "keys": {
+      "description": "Keys to show in the keycast, below the screen, along with the keys the recording's steps pressed.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/keyPress" }
     },
     "record": { "$ref": "#/$defs/record" },
     "steps": {
@@ -171,6 +176,11 @@
         "prompt_pattern": {
           "description": "Regular expression that matches the prompt at the start of a row; used to find prompts when the recording has no input events.",
           "type": ["string", "null"]
+        },
+        "keycast": {
+          "description": "Show the keys pressed below the screen, in the player, screenshots, and videos. The player's `keycast` option overrides it.",
+          "type": "boolean",
+          "default": false
         }
       }
     },
@@ -368,6 +378,19 @@
         }
       }
     },
+    "keyPress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "label"],
+      "properties": {
+        "at": { "$ref": "#/$defs/time" },
+        "label": {
+          "description": "What the keycast shows, like `Ctrl+P` or `↓`. Keys joined by `+` are drawn as separate keycaps.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "check": {
       "description": "How `great-docs termshow check` compares a new run of the steps with the recording. Ignored when rendering.",
       "type": "object",
@@ -445,9 +468,9 @@
       }
     },
     "keyName": {
-      "description": "A key to press: `enter`, `tab`, `backspace`, `escape`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `delete`, `pageup`, `pagedown`, or `ctrl+` or `alt+` and a letter.",
+      "description": "A key to press: `enter`, `tab`, `backspace`, `escape`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `insert`, `delete`, `pageup`, `pagedown`, or `f1` to `f12`. A letter can have `ctrl+`, `alt+`, or `ctrl+alt+` before it, and `tab` can have `shift+`. The arrows, `home`, `end`, `insert`, `delete`, `pageup`, `pagedown`, and the function keys can have any of `ctrl+`, `alt+`, and `shift+`, in that order.",
       "type": "string",
-      "pattern": "^(?:enter|tab|backspace|escape|space|up|down|left|right|home|end|delete|pageup|pagedown|(?:ctrl|alt)\\+[a-z])$"
+      "pattern": "^(?:enter|tab|backspace|escape|space|up|down|left|right|home|end|insert|delete|pageup|pagedown|f(?:[1-9]|1[0-2])|shift\\+tab|(?:ctrl\\+|alt\\+|ctrl\\+alt\\+)[a-z]|(?:ctrl\\+(?:alt\\+)?(?:shift\\+)?|alt\\+(?:shift\\+)?|shift\\+)(?:up|down|left|right|home|end|insert|delete|pageup|pagedown|f(?:[1-9]|1[0-2])))$"
     },
     "step": {
       "description": "One thing to do in the terminal: `enter`, `hide`, or `show` on its own, or a mapping with one action (`type`, `run`, `key`, `sleep`, `wait_for`, `marker`) and that action's options.",
@@ -469,14 +492,17 @@
           ],
           "properties": {
             "type": {
-              "description": "Text to type, one character at a time. Doesn't press Enter.",
+              "description": "Text to type, one character at a time. Doesn't press Enter. A single character is shown in the keycast.",
               "type": "string"
             },
             "run": {
               "description": "A command to type, followed by Enter. The step ends when the prompt comes back.",
               "type": "string"
             },
-            "key": { "$ref": "#/$defs/keyName" },
+            "key": {
+              "$ref": "#/$defs/keyName",
+              "description": "A key to press, which is shown in the keycast."
+            },
             "sleep": {
               "description": "Seconds to wait.",
               "type": "number",
@@ -511,6 +537,15 @@
               "description": "With `wait_for`: match the whole screen instead of the cursor's line.",
               "type": "boolean",
               "default": false
+            },
+            "keycast": {
+              "description": "With `type` or `key`: whether the keycast shows it. `false` leaves a key out, and `true` shows text longer than one character.",
+              "type": "boolean"
+            },
+            "label": {
+              "description": "With `type` or `key`: what the keycast shows in place of the key or text, like `Ctrl+P` or `Save`.",
+              "type": "string",
+              "minLength": 1
             }
           }
         }

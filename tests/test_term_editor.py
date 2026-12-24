@@ -18,6 +18,7 @@ from great_docs._term_player.script import (
     Cut,
     Highlight,
     HighlightTarget,
+    KeyPress,
     Script,
     Snippet,
     SpeedSegment,
@@ -150,6 +151,26 @@ class TestBuildEditorData:
         assert len(snips) == 1
         assert snips[0]["text"] == "pip install x"
         assert snips[0]["label"] == "Install"
+
+    def test_keys_and_keycast_passed_through(self):
+        script = _make_script(keycast=True, keys=[KeyPress(time=1.5, label="Ctrl+C")])
+        data = _build_editor_data(_make_recording(), script)
+        assert data["script"]["settings"]["keycast"] is True
+        assert data["script"]["keys"] == [{"time": 1.5, "label": "Ctrl+C"}]
+
+    def test_no_keys_without_a_script(self):
+        data = _build_editor_data(_make_recording(), None)
+        assert data["script"]["settings"]["keycast"] is False
+        assert data["script"]["keys"] == []
+
+    def test_recorded_keys_are_events(self):
+        # The editor shows them on the Keys track, but they stay in the recording
+        rec = _make_recording(
+            events=[Event(time=0.5, code="k", data="q"), Event(time=5.0, code="o", data="")]
+        )
+        data = _build_editor_data(rec, _make_script())
+        assert data["recording"]["events"][0] == {"time": 0.5, "code": "k", "data": "q"}
+        assert data["script"]["keys"] == []
 
     def test_recording_fields(self):
         rec = _make_recording(
@@ -547,6 +568,25 @@ class TestEditorRoundTrip:
         parsed = parse_yaml(yaml_str)
         assert parsed["settings"]["line_height"] == 1.2
         assert parsed["settings"]["show_cursor"] is False
+
+    def test_keys_round_trip(self):
+        script = _parse_script_data(
+            {
+                "settings": {"keycast": True},
+                "keys": [{"at": 2, "label": 'Then "q"'}, {"at": 1.25, "label": "Ctrl+C"}],
+            }
+        )
+        data = _build_editor_data(_make_recording(), script)
+        yaml_str = _serialize_script(data["script"], "demo.termshow")
+        reparsed = _parse_script_data(parse_yaml(yaml_str))
+        assert reparsed.keycast is True
+        # Written in time order
+        assert [(k.time, k.label) for k in reparsed.keys] == [(1.25, "Ctrl+C"), (2.0, 'Then "q"')]
+
+    def test_keycast_off_and_no_keys_omitted(self):
+        data = _build_editor_data(_make_recording(), _make_script())
+        yaml_str = _serialize_script(data["script"], "demo.termshow")
+        assert "keycast" not in yaml_str and "keys:" not in yaml_str
 
     def test_default_settings_omit_settings_block(self):
         """No `settings:` key is written when every setting is at its default."""

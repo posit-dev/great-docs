@@ -123,6 +123,7 @@ class TestRecording:
             [0.1, "r", "wide"],
             [0.1, "x", "zero"],
             [0.1, "o"],
+            [0.1, "k", ""],
         ]
         text = _recording_text(events) + "\n[0.1, broken"
         errors = _errors(_recording_problems(text))
@@ -134,11 +135,18 @@ class TestRecording:
             "line 7: a resize event's data must look like '80x24', got 'wide'",
             "line 8: an exit event's data must be a whole number, got 'zero'",
             'line 9: an event must be [delay, code, data], got [0.1, "o"]',
-            "line 10: not valid JSON (Expecting value)",
+            "line 10: a key event's data must be the key's label, like 'Ctrl+P'",
+            "line 11: not valid JSON (Expecting value)",
         ]
 
     def test_valid_resize_and_exit(self):
-        events = [[0.0, "o", "$ "], [0.1, "r", "100x30"], [0.1, "x", "-1"], [0.1, "m", "Intro"]]
+        events = [
+            [0.0, "o", "$ "],
+            [0.1, "r", "100x30"],
+            [0.1, "x", "-1"],
+            [0.1, "m", "Intro"],
+            [0.1, "k", "Ctrl+P"],
+        ]
         assert _recording_problems(_recording_text(events)) == []
 
     def test_event_errors_capped(self):
@@ -410,11 +418,13 @@ class TestTimeline:
             "annotations": [{"at": 4, "text": "late"}],
             "highlights": [{"at": 3, "target": {"lines": [0]}}],
             "snippets": [{"at": 3.5, "text": "x"}],
+            "keys": [{"at": 2.5, "label": "q"}, {"at": 3, "label": "Esc"}],
             "cuts": [{"from": 5, "to": 6}],
         }
         assert _warnings(_script_problems(data)) == [
             "cuts[0]: starts at 5s, after the end of the recording (3s)",
             "chapters[1]: at 9s, after the end of the recording (3s)",
+            "keys[1]: at 3s, after the end of the recording (3s)",
             "annotations[0]: starts at 4s, after the end of the recording (3s)",
             "highlights[0]: starts at 3s, after the end of the recording (3s)",
             "snippets[0]: starts at 3.5s, after the end of the recording (3s)",
@@ -830,6 +840,15 @@ SCRIPT_CASES = [
     {"snippets": [{"at": 0, "match": "x"}]},
     {"snippets": [{"at": 0}]},
     {"snippets": [{"at": 0, "text": "x", "copy": True}]},
+    {"settings": {"keycast": True}, "keys": [{"at": 0, "label": "Ctrl+P"}]},
+    {"settings": {"keycast": "on"}},
+    {"keys": [{"at": 0}]},
+    {"keys": [{"at": 0, "label": ""}]},
+    {"keys": [{"at": 0, "label": "q", "count": 2}]},
+    {"keys": "Ctrl+P"},
+    {"steps": [{"key": "shift+up", "label": "Select", "keycast": True}]},
+    {"steps": [{"type": "ls", "keycast": "yes"}]},
+    {"steps": [{"key": "f13"}]},
 ]
 
 HEADER = {"version": 1, "format": "termshow", "term": {"cols": 80, "rows": 24}}
@@ -857,6 +876,8 @@ RECORDING_CASES = [
     [HEADER, [0, "o", None]],
     [HEADER, [0, "r", "80 by 24"]],
     [HEADER, [0, "x", "1.5"]],
+    [HEADER, [0, "k", "Ctrl+P"]],
+    [HEADER, [0, "k", " "]],
     [HEADER, {"t": 0}],
 ]
 

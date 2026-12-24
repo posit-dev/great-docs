@@ -230,6 +230,7 @@ frames. All settings are optional and have sensible defaults.
 | `speed` | `1.0` | Global playback speed multiplier (applied at render time) |
 | `prompt` | (none) | Prompt replacement character |
 | `prompt_pattern` | (none) | Prompt detection regex |
+| `keycast` | `false` | Show the keys pressed below the screen (see [Keycast](#keycast)) |
 
 The `window_chrome` setting accepts `colorful` (traffic-light buttons), `minimal` (grey dots), or
 `none` (no title bar). The `font_family` value is a comma-separated list passed directly to the
@@ -553,6 +554,7 @@ The shortcode accepts the following options to control player behavior:
 | `poster` | `"0"` | Time (in seconds) of the frame shown before playback starts |
 | `controls` | `"true"` | Show the control bar |
 | `theme` | `"auto"` | Player color mode: `auto`, `dark`, or `light` (see [Player colors](#player-colors)) |
+| `keycast` | *(the script's)* | Show the keys pressed below the screen: `"true"` or `"false"` (see [Keycast](#keycast)) |
 | `id` | *(none)* | The player's id, for [links to a moment](#linking-to-a-moment) in it |
 
 All options are specified as key-value attributes on the shortcode. Unrecognized options are
@@ -675,8 +677,9 @@ The player is built to meet WCAG 2.1 AA, in both its dark and light colors.
   [transcript](#transcripts) that follows the player.
 - **Reduced motion**: when the reader has asked their system for reduced motion, the player shows
   the poster frame and waits instead of autoplaying. Pressing play steps through the recording one
-  chapter at a time, as with `pause_on_chapters`, and it doesn't loop. Annotations, highlights, and
-  copy buttons appear and disappear without fading, and the cursor doesn't blink.
+  chapter at a time, as with `pause_on_chapters`, and it doesn't loop. Annotations, highlights, copy
+  buttons, and the keys in the [keycast](#keycast) appear and disappear without fading, and the
+  cursor doesn't blink.
 - **Contrast and size**: text in the controls has a contrast of at least 4.5:1, and the progress
   bar, chapter markers, and focus rings at least 3:1. Buttons, copy buttons, and the timeline's
   clickable area are at least 24 pixels tall.
@@ -701,6 +704,11 @@ chapters:
 
 The `at` field is the timestamp in seconds. The `label` is shown in the chapter bar and as a
 tooltip on the timeline marker.
+
+A label can mark up code and keys the way a page does: `` `ls -l` `` shows as code, and
+`` `Ctrl+C`{.key} `` as keycaps. Screenshots, GIFs and videos, the animated SVG, and captions show
+the label without its backticks, and the [transcript](#transcripts) keeps the code and keys as
+code. A backtick written as `` \` `` is just a backtick.
 
 ### Tips
 
@@ -759,7 +767,8 @@ annotations:
 ```
 
 Annotations are purely presentational: they don't affect timing or terminal output, and you can
-add or remove them at any point without re-recording.
+add or remove them at any point without re-recording. The `text` can mark up code and keys, as a
+[chapter's label](#chapters) can.
 
 ### Styles
 
@@ -1131,6 +1140,55 @@ Guidelines for effective use of highlights:
 Highlights are your most expressive tool for directing the viewer's eye. Used judiciously, they
 turn a passive recording into an active guided tour of the terminal output.
 
+## Keycast
+
+When a recording drives a full-screen program, such as an editor, a pager, or a menu, the keys it
+presses don't appear on the screen, so it's hard to tell what made the screen change. The keycast
+shows them in a strip below the screen: each key appears as a keycap when it's pressed and fades a
+moment later. Turn it on in the script:
+
+```yaml
+settings:
+  keycast: true
+```
+
+The keys come from two places:
+
+- A [scripted recording](#scripted-recordings) notes the keys its steps press: each `key` step,
+  each `enter`, and each `type` of a single character. Longer typed text and `run` commands
+  aren't shown, since the screen shows them as they're typed. A step's `label` and `keycast`
+  options change what it shows (see [Steps](#steps)).
+- The script's `keys` list adds keys of its own, for a recording you made by hand or a key the
+  steps don't show:
+
+```yaml
+keys:
+  - at: 4.2
+    label: Ctrl+P
+  - at: 6.0
+    label: Esc
+```
+
+A key's `at` is a time on the playback timeline, like a chapter's. Its `label` is split into
+keycaps at each `+`, so `Ctrl+Shift+P` is three keycaps and `Ctrl++` is two (Ctrl and +). A label
+with a space in it is shown as written, on one keycap. A key pressed again straight away adds to
+its keycap instead of showing another, so three presses of {{< keys "↓" >}} show as ↓ ×3. Each key
+shows for 1.5 seconds after its last press, and up to four show at once.
+
+A recording keeps its keys whether the keycast is on or off, so you can change your mind without
+recording again. Other places follow the script's setting too:
+
+- The shortcode's `keycast` option turns the keycast on or off for one player (see
+  [Options](#options)).
+- [Screenshots](#taking-a-screenshot) and [GIFs and videos](#exporting-a-gif-or-video) show the
+  keycast in a strip below the window, and their `--keycast` and `--no-keycast` options override
+  the script. The [animated SVG](#exporting-an-animated-svg) leaves it out.
+- The [transcript](#transcripts) lists the keys pressed in a full-screen program after its screen,
+  as in "Presses `↓` (3 times), `Enter`." Keys pressed at the shell prompt aren't listed, since the
+  text shows what was typed.
+- In the [Termshow Editor](#the-termshow-editor), the Keys track shows the recording's keys and the
+  script's, and the Settings panel turns the keycast on or off.
+
 ## Scripted Recordings
 
 A recording made by hand has your typos and pauses in it, and when the tool's output changes you
@@ -1168,14 +1226,37 @@ Each step is a single word or a mapping with one action:
 
 - `run: COMMAND` types the command, presses Enter, and waits for the next prompt.
 - `type: TEXT` types text without pressing Enter, and `enter` presses it.
-- `key: NAME` presses a key such as `tab`, `up`, `escape`, or `ctrl+c`. Add `count` to press it
-  more than once.
+- `key: NAME` presses a key such as `tab`, `up`, `escape`, `f5`, `ctrl+c`, or `shift+tab`. Add
+  `count` to press it more than once.
 - `sleep: SECONDS` waits, still recording whatever the terminal shows.
 - `wait_for: PATTERN` waits until a regular expression matches the line the cursor is on. With
   `screen: true`, it matches any row of the screen instead.
 - `marker: LABEL` marks a point in the recording. When the script has no `chapters`, markers
   become chapters.
 - `hide` and `show` leave a stretch out of the recording, such as setup you don't want to show.
+
+Key names are lowercase: `enter`, `tab`, `backspace`, `escape`, `space`, `up`, `down`, `left`,
+`right`, `home`, `end`, `insert`, `delete`, `pageup`, `pagedown`, and `f1` to `f12`. Modifiers go
+in front, in the order `ctrl+`, `alt+`, `shift+`. A letter can have `ctrl+`, `alt+`, or both
+(`ctrl+alt+x`), `tab` can have `shift+`, and the arrows, `home`, `end`, `insert`, `delete`,
+`pageup`, `pagedown`, and the function keys can have any of them (`ctrl+shift+left`). To press a
+letter on its own, `type` it.
+
+The [keycast](#keycast) shows what the steps press: `key: ctrl+o` shows as
+{{< keys shortcut="Ctrl+O" >}}, and `type: y` as {{< keys "y" >}}. To show something else, give
+the `type` or `key` step a `label`. Set `keycast: false` on a step to leave it out, or
+`keycast: true` on a `type` step to show its text however long it is:
+
+```yaml
+steps:
+  - type: nano notes.txt
+  - enter
+  - type: Buy milk
+  - key: ctrl+o
+    label: Save
+  - enter
+  - key: ctrl+x
+```
 
 Here's a script that types into an interactive program, waits for its output, and sets up a
 directory without showing it:
@@ -1565,9 +1646,10 @@ The SVG animates with CSS alone, so it plays anywhere an image can go:
 
 The export applies the companion `.termshow.yml` the same way the player does: cuts and speed
 changes are taken out of the timeline, annotations fade in and out at their times, and the window
-chrome and chapter labels appear in the title bar. Highlights and copy buttons need the player, so
-they're left out. The file stays small because each distinct screen and each distinct row is stored
-once, however often it appears.
+chrome and chapter labels appear in the title bar. Highlights, copy buttons, and the
+[keycast](#keycast) need the player, so they're left out (a
+[GIF or video](#exporting-a-gif-or-video) can show the keycast). The file stays small because each
+distinct screen and each distinct row is stored once, however often it appears.
 
 These options shape the export:
 
@@ -1683,6 +1765,7 @@ These options apply:
 | `--end-pause` | Seconds to hold the last screen (default `2`). |
 | `--no-loop` | Play a GIF once instead of repeating it. |
 | `--no-annotations` | Leave out the annotations. |
+| `--keycast`, `--no-keycast` | Show the [keycast](#keycast) below the window, or leave it out (the default follows the script). |
 | `--script`, `--no-script` | Use a different script file, or ignore the script. |
 
 The export needs `ffmpeg` (`brew install ffmpeg` or `apt install ffmpeg`), plus `rsvg-convert` or
@@ -1719,7 +1802,7 @@ Pick the moment with one of these (the default is `--end`):
 | Option | Moment |
 |--------|--------|
 | `--at SECONDS` | That playback time. |
-| `--chapter LABEL` | The chapter's last screen, just before the next chapter starts. The label's case doesn't matter. |
+| `--chapter LABEL` | The chapter's last screen, just before the next chapter starts. The label's case doesn't matter, and code or keys in it can be written without their backticks. |
 | `--end` | The last screen. |
 
 The other options are:
@@ -1731,7 +1814,11 @@ The other options are:
 | `--scale` | Pixels per SVG unit in a PNG (default `2`, which stays sharp on high-density screens). |
 | `--annotations` | Draw the annotations showing at that moment. |
 | `--font-file` | Embed a font for the terminal text (SVG only). |
+| `--keycast`, `--no-keycast` | Show the [keycast](#keycast) below the window, or leave it out (the default follows the script). |
 | `--script`, `--no-script` | Use a different script file, or ignore the script. |
+
+With the keycast, the strip below the window is there even when no key is showing, so every
+screenshot of a recording is the same size.
 
 A PNG is made from the SVG by `rsvg-convert` or `resvg`, whichever is installed (`brew install
 librsvg` or `apt install librsvg2-bin` gets `rsvg-convert`). The terminal text uses a monospace
@@ -1781,7 +1868,8 @@ The transcript is made from the session as it plays, with the companion `.termsh
 - each chapter starts with its label in bold, and each annotation is a quoted note where it shows
 - the prompt replacement is applied
 - cuts and speed changes don't change the text, only where chapters and notes fall
-- a full-screen program, such as `less`, `vim` or `htop`, keeps only its last screen
+- a full-screen program, such as `less`, `vim` or `htop`, keeps only its last screen, followed by
+  the keys pressed in it when the [keycast](#keycast) is on
 - the idle prompt at the end is left out
 
 Without a script, the recording's markers are used as chapters. Pass `--no-script` to leave the
@@ -1934,6 +2022,7 @@ into thematic groups:
 - **+ Cut**: mark a cut region at the playhead (shortcut: {{< keys "X" >}})
 - **+ Snippet**: add a snippet at the playhead (shortcut: {{< keys "D" >}})
 - **+ Highlight**: add a highlight at the playhead (shortcut: {{< keys "H" >}})
+- **+ Key**: add a key to the [keycast](#keycast) at the playhead (shortcut: {{< keys "K" >}})
 
 **Layout presets** (center): A segmented button with three view presets that control the
 split between the Preview Area and the Timeline Panel:
@@ -1994,7 +2083,7 @@ preset indicator.
 - **Timecode Display**: Shows elapsed time / total duration in `MM:SS.cc` precision. Click the
   current-time value to type an exact position (e.g., `01:23.45`) and press {{< keys "Enter" >}} to jump there.
 
-**Timeline Panel.** The bottom panel contains five track lanes beneath a **Timeline Ruler**, the
+**Timeline Panel.** The bottom panel contains six track lanes beneath a **Timeline Ruler**, the
 graduated strip showing time markings. Click anywhere on the ruler to reposition the playhead
 instantly, or drag the playhead indicator to scrub through the recording. The ruler is the safest
 place to navigate without accidentally selecting or creating items.
@@ -2022,7 +2111,11 @@ place to navigate without accidentally selecting or creating items.
    a 3-second highlight; drag across the track to create a custom-duration highlight. Unlike
    snippets, **highlights may overlap in time** (multiple highlights can be active simultaneously).
 
-A **Playhead** (white vertical line) spans all five tracks and moves with the current time.
+6. **Keys Track**: Orange marks for the [keycast](#keycast), each labeled with its key. The keys the
+   recording pressed are dim, and can't be moved; the script's own `keys` can. Click a mark to
+   select it; drag to reposition. Double-click empty space to add a key.
+
+A **Playhead** (white vertical line) spans all six tracks and moves with the current time.
 
 ### Global Settings Panel
 
@@ -2037,6 +2130,7 @@ The Settings panel exposes the following controls:
 | **Default speed** | Playback speed multiplier (dropdown: 0.5×, 1×, 1.5×, 2×, 3×) |
 | **Chrome** | Window decoration style (dropdown: colorful, minimal, none) |
 | **Font family** | Comma-separated font stack for rendered output |
+| **Keycast** | Show the keys pressed below the screen (dropdown: off, on) |
 | **Prompt** | Replacement character for prompt substitution, with preset buttons |
 | **Pattern** | Regex pattern for prompt detection (see [Prompt Substitution]) |
 
@@ -2054,7 +2148,8 @@ as you type, with no Apply button needed.
 For **chapters**, the panel shows the timestamp and label text. **Annotations** add duration, the
 annotation body, and dropdowns for position, width, and style. **Cut regions** expose the start and
 end times along with the cut type (jump or ellipsis). **Snippets** include the time range, literal
-copy text or regex match pattern, and a label for the button.
+copy text or regex match pattern, and a label for the button. **Keys** have the time and the label
+the keycast shows, like `Ctrl+P`.
 
 **Highlights** have the richest panel: in addition to timing and style, you can configure the target
 (a fixed region, regex pattern, or line list), color and opacity, fade transitions, pulse animation,
@@ -2110,6 +2205,7 @@ The Termshow Editor supports these keyboard shortcuts for efficient editing:
 | {{< keys "X" >}} | Add cut at playhead |
 | {{< keys "D" >}} | Add snippet at playhead |
 | {{< keys "H" >}} | Add highlight at playhead |
+| {{< keys "K" >}} | Add key at playhead |
 | {{< keys "G" >}} | Toggle global settings panel |
 | {{< keys "I" >}} | Toggle info panel |
 | {{< keys "←" >}} / {{< keys "→" >}} | Seek ±1 second (or nudge active edge ±10ms) |
@@ -2394,10 +2490,12 @@ The attributes match the [shortcode options](#options):
 | `poster` | `0` | Time, in seconds, of the screen shown before playback |
 | `controls` | on | Show the control bar |
 | `theme` | `auto` | Player colors: `auto`, `dark`, or `light` |
+| `keycast` | the script's | Show the keys pressed below the screen |
 
 The on/off attributes are on when present, as in `<termshow-player autoplay>`, and off when set to
-`"false"`, which is how you hide the controls: `controls="false"`. Changing an attribute reloads the
-player with the new settings.
+`"false"`, which is how you hide the controls: `controls="false"`. Without a `keycast` attribute,
+the [keycast](#keycast) shows when the script's `settings.keycast` is on. Changing an attribute
+reloads the player with the new settings.
 
 [Links to a moment](#linking-to-a-moment) work here too. The element's own `id`, or the `id` of an
 element around it, is the one that `player=` names.

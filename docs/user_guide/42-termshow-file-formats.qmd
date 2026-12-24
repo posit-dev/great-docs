@@ -95,6 +95,7 @@ Each event is a three-item array, `[delay, code, data]`:
 | `m` | Marker | A label. Becomes a chapter when the script defines no chapters |
 | `r` | Resize | `COLSxROWS`, such as `100x30` |
 | `x` | Exit | The shell's exit status, such as `0` |
+| `k` | Key | A key pressed, as the [keycast](terminal-recordings.qmd#keycast) shows it, such as `Ctrl+P`. Not empty |
 
 Readers must ignore event codes they don't recognize.
 
@@ -103,7 +104,7 @@ relative delays, the same event codes, and a `term` object in the header. `great
 import-cast` converts asciicast v2 and v3 files, and `great-docs termshow export --cast` writes
 them. The export uses `term.cols`, `term.rows`, `term.type` and `term.theme` (with the palette
 joined by colons) for version 3, and `width`, `height`, `env.TERM` and a top-level `theme` for
-version 2, which has no `x` events.
+version 2, which has no `x` events. Neither version has `k` events, so the export leaves them out.
 
 ## Scripts (`.termshow.yml`)
 
@@ -114,7 +115,7 @@ key is optional, and a recording without a script plays as recorded.
 Times in a script use two timelines:
 
 - `cuts` and `speed_map` refer to the **original recording**.
-- Everything else (`chapters`, `annotations`, `highlights`, `snippets`) refers to the
+- Everything else (`chapters`, `annotations`, `highlights`, `snippets`, `keys`) refers to the
   **playback timeline**: the time a viewer sees on the player, after cuts and speed changes are
   applied.
 
@@ -122,7 +123,8 @@ To map a recording time `t` to playback time, walk the original timeline from 0 
 stretch counts for nothing if it's inside any cut, for `length / speed` if it's inside a speed
 segment, and for its length otherwise. Where speed segments overlap, the one with the earliest
 `from` applies. Divide the total by `settings.speed`. Events inside a cut therefore all land at
-the cut's start, so their output still reaches the screen, and event order never changes.
+the cut's start, so their output still reaches the screen, and event order never changes. The
+exception is `k` events: a key pressed inside a cut isn't shown.
 
 The Terminal Recordings guide explains what each feature looks like. This section lists the keys
 and their defaults.
@@ -139,6 +141,7 @@ and their defaults.
 | `annotations` | list | Text overlays at the edges of the viewport |
 | `highlights` | list | Decorations attached to terminal text |
 | `snippets` | list | Copy buttons shown for a time range |
+| `keys` | list | Keys shown in the keycast, along with the recording's `k` events |
 | `record` | mapping | How `termshow record --steps` runs the shell (below) |
 | `steps` | list | What `termshow record --steps` types into the shell (below) |
 | `check` | mapping | How `termshow check` compares a new run with the recording (below) |
@@ -157,6 +160,7 @@ These settings control how the recording is rendered:
 | `speed` | `1.0` | Speed multiplier for the whole recording |
 | `prompt` | (none) | Replacement for the prompt character on prompt rows |
 | `prompt_pattern` | (none) | Regular expression that finds prompts when the recording has no input events |
+| `keycast` | `false` | Show the keys pressed below the screen. The player's `keycast` option overrides it |
 
 A single theme is a built-in theme name, or a mapping with optional `base` (theme name), `fg`,
 `bg`, `cursor`, and `palette` (8 or 16 hex colors; 8 are reused for the bright colors). Without
@@ -185,6 +189,7 @@ Each list holds mappings with these keys. Keys marked *required* have no default
 | `speed_map` | `from` *required*, `to` *required*, `speed` (`1.0`) |
 | `annotations` | `at` *required*, `duration` (`3.0`), `text` (`""`), `position` (`bottom-right`), `style` (`callout`), `width` (`medium`) |
 | `snippets` | `at` *required*, `duration` (`5.0`), `text`, `match`, `label`. At least one of `text` or `match` is required |
+| `keys` | `at` *required*, `label` *required* (not empty; keys joined by `+` are drawn as separate keycaps) |
 | `highlights` | `at` *required*, `target` *required*, `duration` (`2.0`), `style` (`outline`), `color` (`#f1fa8c`), `badge_text`, `badge_icon`, `fade_in` (`0.3`), `fade_out` (`0.3`), `pulse` (`false`) |
 
 The enumerated values are:
@@ -247,18 +252,26 @@ Each step is one of these words or single-action mappings:
 | `enter` | | Press Enter |
 | `hide` | | Stop the recording's clock until `show`. Output still reaches the screen, all at the moment of `hide` |
 | `show` | | Start the clock again |
-| `type: TEXT` | `delay` | Type the text, one character at a time |
+| `type: TEXT` | `delay`, `keycast`, `label` | Type the text, one character at a time |
 | `run: COMMAND` | `delay`, `timeout` | Type the command, press Enter, and wait for the next prompt |
-| `key: NAME` | `count` (`1`), `delay` | Press a key |
+| `key: NAME` | `count` (`1`), `delay`, `keycast`, `label` | Press a key |
 | `sleep: SECONDS` | | Wait, recording any output |
 | `wait_for: PATTERN` | `timeout`, `screen` (`false`) | Wait until a regular expression (Python syntax) matches the cursor's line, or any row of the screen with `screen: true` |
 | `marker: LABEL` | | Add a marker event. Markers become chapters when the script has no `chapters` |
 
 `delay` and `timeout` override the `record` settings for one step. Key names are `enter`, `tab`,
-`backspace`, `escape`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `delete`, `pageup`,
-`pagedown`, and `ctrl+` or `alt+` followed by a letter (`ctrl+c`). The cursor's line is matched
-up to the cursor, so a prompt's trailing space counts. With `screen: true`, each row has its
-trailing spaces removed and `^` and `$` match at row boundaries.
+`backspace`, `escape`, `space`, `up`, `down`, `left`, `right`, `home`, `end`, `insert`, `delete`,
+`pageup`, `pagedown`, and `f1` to `f12`. A letter can have `ctrl+`, `alt+`, or `ctrl+alt+` before
+it (`ctrl+c`), and `tab` can have `shift+`. The arrows, `home`, `end`, `insert`, `delete`,
+`pageup`, `pagedown`, and the function keys can have any of `ctrl+`, `alt+`, and `shift+`, in
+that order (`ctrl+shift+left`), and send what xterm sends. The cursor's line is matched up to the
+cursor, so a prompt's trailing space counts. With `screen: true`, each row has its trailing spaces
+removed and `^` and `$` match at row boundaries.
+
+Each `key` step, each `enter`, and each `type` of one character adds a `k` event, once per press,
+unless the recording is hidden. `label` replaces what the event shows (`Ctrl+O` by default for
+`ctrl+o`), `keycast: false` leaves the step out, and `keycast: true` shows text longer than one
+character, which is otherwise left out. `run` steps add no `k` events.
 
 After the last step, the recorder sends {{< keys shortcut="Ctrl+D" >}} and adds an `x` event with
 the shell's exit status. If a prompt or a `wait_for` pattern doesn't appear in time, or a step
@@ -304,6 +317,8 @@ These members describe the whole recording:
 | `annotations` | no | Script annotations, with `at` renamed to `time` |
 | `highlights` | no | Script highlights, with `at` renamed to `time`; members at their default value are left out |
 | `snippets` | no | Script snippets, with `at` renamed to `time` |
+| `keys` | no | `[{time, label}]`, in time order: the recording's `k` events and the script's `keys` |
+| `keycast` | no | `true` when the script's `settings.keycast` is on; omitted when it's off |
 | `transcript` | no | The recording's text as Markdown; only in [bundles](#bundles) |
 
 ### Keyframes

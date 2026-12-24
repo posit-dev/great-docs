@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from great_docs._term_player.keys import inline_parts, key_caps, plain_text, visible_keys
 from great_docs._term_player.parser import parse_termshow_str
-from great_docs._term_player.script import _parse_script_data
+from great_docs._term_player.script import KeyPress, _parse_script_data
 from great_docs._term_player.transcript import transcript_markdown
 from great_docs._term_player.web import PLAYER_DIR, PLAYER_FILES, copy_player, player_snippet
 from great_docs.cli import cli
@@ -82,6 +83,7 @@ class TestElement:
             "poster",
             "controls",
             "theme",
+            "keycast",
         ]
 
     def test_defaults(self):
@@ -93,6 +95,8 @@ class TestElement:
             "poster": 0,
             "controls": True,
             "theme": "auto",
+            # Following the manifest
+            "keycast": None,
         }
 
     def test_flags_are_on_when_present(self):
@@ -104,6 +108,10 @@ class TestElement:
         opts = _options({"autoplay": "false", "controls": "false"})
         assert not opts["autoplay"]
         assert not opts["controls"]
+
+    @pytest.mark.parametrize(("value", "keycast"), [("", True), ("true", True), ("false", False)])
+    def test_keycast(self, value: str, keycast: bool):
+        assert _options({"keycast": value})["keycast"] is keycast
 
     def test_values(self):
         opts = _options({"speed": "1.5", "poster": "4.25", "theme": "light"})
@@ -164,6 +172,83 @@ class TestPlayback:
 
     def test_overlays_appear_at_once_with_reduced_motion(self):
         assert _run("Termshow.fadeOpacity(0.01, 2, 0.3, 0.3)", motion="reduce") == 1
+
+
+KEYS = [
+    {"time": 0.5, "label": "Ctrl+P"},
+    {"time": 1.0, "label": "↓"},
+    {"time": 1.2, "label": "↓"},
+    {"time": 1.4, "label": "↓"},
+    {"time": 3.2, "label": "↓"},
+    {"time": 3.3, "label": "Enter"},
+    {"time": 3.4, "label": "q"},
+    {"time": 3.5, "label": "Esc"},
+    {"time": 3.6, "label": "Tab"},
+    {"time": 7.0, "label": "Ctrl++"},
+]
+
+INLINE = [
+    "plain",
+    "Run `ls -l` now",
+    "Press `Ctrl+P`{.key}, then `Enter`{.key}",
+    "`` a`b `` and ``` `` ```",
+    "a \\`not code\\` b",
+    "one ` backtick",
+    "``no close`",
+    "`a`{.key}`b`",
+    "line `one\ntwo` break",
+    "`  `",
+    "`Ctrl+P`{.note}",
+    "",
+]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+class TestKeycast:
+    # The player and screenshots draw the keycast from the same functions, in JavaScript and
+    # in Python
+    def test_chips_match_python(self):
+        times = [round(t * 0.05, 2) for t in range(0, 200)]
+        js = _run(f"{json.dumps(times)}.map((t) => Termshow.visibleKeys({json.dumps(KEYS)}, t))")
+        keys = [KeyPress(k["time"], k["label"]) for k in KEYS]
+        for time, chips in zip(times, js, strict=True):
+            expected = [
+                {"label": c.label, "count": c.count, "opacity": pytest.approx(c.opacity)}
+                for c in visible_keys(keys, time)
+            ]
+            assert chips == expected, time
+
+    def test_chips(self):
+        chips = _run(f"Termshow.visibleKeys({json.dumps(KEYS)}, 1.45)")
+        assert [(c["label"], c["count"]) for c in chips] == [("Ctrl+P", 1), ("↓", 3)]
+        # At most four, the oldest going first
+        chips = _run(f"Termshow.visibleKeys({json.dumps(KEYS)}, 3.65)")
+        assert [c["label"] for c in chips] == ["Enter", "q", "Esc", "Tab"]
+        assert _run(f"Termshow.visibleKeys({json.dumps(KEYS)}, 6)") == []
+
+    def test_chips_dont_fade_with_reduced_motion(self):
+        chips = _run(f"Termshow.visibleKeys({json.dumps(KEYS)}, 0.52)", motion="reduce")
+        assert chips == [{"label": "Ctrl+P", "count": 1, "opacity": 1}]
+
+    @pytest.mark.parametrize(
+        "label", ["Ctrl+Shift+P", "Ctrl++", "+", "q", "Alt+↓", "Then Enter", "Ctrl+", "F5"]
+    )
+    def test_key_caps_match_python(self, label: str):
+        assert _run(f"Termshow.keyCaps({json.dumps(label)})") == key_caps(label)
+
+    @pytest.mark.parametrize("text", INLINE)
+    def test_inline_parts_match_python(self, text: str):
+        parts = _run(f"Termshow.inlineParts({json.dumps(text)})")
+        assert [(p["kind"], p["text"]) for p in parts] == inline_parts(text)
+        assert _run(f"Termshow.plainText({json.dumps(text)})") == plain_text(text)
+
+    def test_inline_parts(self):
+        assert inline_parts("Press `Ctrl+P`{.key} to run `ls`") == [
+            ("text", "Press "),
+            ("key", "Ctrl+P"),
+            ("text", " to run "),
+            ("code", "ls"),
+        ]
 
 
 LINK_CHAPTERS = [
@@ -275,6 +360,17 @@ class TestAccessibleStyles:
             assert "outline: 2px solid var(--gd-tp-accent)" in _css_block(self.css, selector)
         assert ".gd-tp-play-btn:focus-visible,\n.gd-tp-speed-btn:focus-visible" in self.css
 
+    def test_keycast_height_is_fixed(self):
+        # So chips coming and going don't move the page
+        assert re.search(r"\n  height: clamp\(", _css_block(self.css, ".gd-tp-keycast"))
+
+    def test_keycaps_set_the_pages_styles_aside(self):
+        block = _css_block(self.css, ".gd-termshow .gd-tp-kbd")
+        assert "color: var(--gd-tp-fg)" in block
+        assert "background: var(--gd-tp-bg)" in block
+        assert "box-shadow: none" in block
+        assert "color: inherit" in _css_block(self.css, ".gd-tp-chapter-text code")
+
     def test_reduced_motion_stops_animation(self):
         start = self.css.index("@media (prefers-reduced-motion: reduce)")
         block = self.css[start : self.css.index("\n}\n", start)]
@@ -349,6 +445,22 @@ class TestTranscriptHtml:
     def test_text_is_left_as_written(self):
         # Only a backslash before Markdown punctuation is an escape
         assert _transcript_html("a \\_b\\_ c\\d") == "<p>a _b_ c\\d</p>"
+
+    def test_code(self):
+        assert _transcript_html("**Run `ls <dir>`**\n\n> Press ``a`b``, \\`q\\`\n") == (
+            "<p><strong>Run <code>ls &lt;dir&gt;</code></strong></p>\n"
+            "<blockquote><p>Press <code>a`b</code>, `q`</p></blockquote>"
+        )
+
+    def test_heading_escape(self):
+        assert _transcript_html("> \\# not a heading\n") == (
+            "<blockquote><p># not a heading</p></blockquote>"
+        )
+
+    def test_keys_sentence(self):
+        assert _transcript_html("Presses `Ctrl+P`, `↓` (3 times), `Enter`.") == (
+            "<p>Presses <code>Ctrl+P</code>, <code>↓</code> (3 times), <code>Enter</code>.</p>"
+        )
 
     def test_from_a_recording(self):
         recording = parse_termshow_str(

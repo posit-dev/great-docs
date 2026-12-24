@@ -29,6 +29,18 @@ EVENTS = [
     [2.0, "o", "three\r\n$ "],
 ]
 
+# The same screens, with Ctrl+P pressed at 0.5s and ↓ three times from 1.2s
+KEYED = [
+    [0.0, "o", "$ "],
+    [0.5, "k", "Ctrl+P"],
+    [0.5, "o", "one\r\n$ "],
+    [0.2, "k", "↓"],
+    [0.1, "k", "↓"],
+    [0.1, "k", "↓"],
+    [0.6, "o", "two\r\n$ "],
+    [2.0, "o", "three\r\n$ "],
+]
+
 needs_tools = pytest.mark.skipif(
     find_ffmpeg() is None or find_rasterizer() is None, reason="needs ffmpeg and rsvg-convert"
 )
@@ -47,9 +59,9 @@ def _manifest(script: dict | None = None, events=EVENTS):
     return generate_manifest(recording, script_obj)
 
 
-def _write(tmp_path: Path, script: str | None = None) -> Path:
+def _write(tmp_path: Path, script: str | None = None, events=EVENTS) -> Path:
     source = tmp_path / "demo.termshow"
-    source.write_text(_recording_text(), encoding="utf-8")
+    source.write_text(_recording_text(events), encoding="utf-8")
     if script is not None:
         (tmp_path / "demo.termshow.yml").write_text(script, encoding="utf-8")
     return source
@@ -152,6 +164,19 @@ class TestStills:
         times = [t for t, _ in _timeline(video_stills(m, fps=20, annotations=False))]
         assert 0.5 not in times and 2.5 in times
 
+    def test_keys_start_stretches_with_the_keycast(self):
+        def times(m, **kwargs):
+            return [t for t, _ in _timeline(video_stills(m, fps=20, end_pause=0, **kwargs))]
+
+        on = _manifest({"settings": {"keycast": True}}, events=KEYED)
+        # A chip shows as its key is pressed, and goes 1.5s after
+        keyed = [0, 0.5, 1, 1.2, 1.3, 1.4, 2, 2.7, 2.8, 2.9, 4]
+        assert times(on) == keyed
+        assert times(on, keycast=False) == [0, 1, 2, 4]
+        off = _manifest(events=KEYED)
+        assert times(off) == [0, 1, 2, 4]
+        assert times(off, keycast=True) == keyed
+
     def test_cuts_and_speed_are_on_the_playback_timeline(self):
         m = _manifest({"cuts": [{"from": 2, "to": 3}], "settings": {"speed": 2}})
         assert _timeline(video_stills(m, fps=20, end_pause=0)) == [
@@ -246,6 +271,20 @@ class TestExport:
         assert result.stills == 2
         assert "duration 2.000000" in frames
 
+    def test_keycast(self, fake_tools, tmp_path):
+        m = _manifest({"settings": {"keycast": True}}, events=KEYED)
+        result = export_video(m, tmp_path / "x.gif", "gif", end_pause=0)
+        _, frames, drawn = fake_tools()
+        assert any(">×3</text>" in svg for svg, _, _ in drawn)
+        # The ↓ chip shows until 2.9s, 1.5s after its last press, so the stills at 2.7s and
+        # 2.8s look like the one at 2s and are merged with it
+        assert result.stills == 9
+        assert "duration 0.900000" in frames
+        # Every frame is the same size, with the keycast strip
+        assert len({ET.fromstring(svg).get("height") for svg, _, _ in drawn}) == 1
+        result = export_video(m, tmp_path / "y.gif", "gif", end_pause=0, keycast=False)
+        assert result.stills == 4
+
     def test_dark_side(self, fake_tools, tmp_path):
         m = _manifest({"settings": {"theme": "auto"}})
         export_video(m, tmp_path / "x.gif", "gif", dark=True)
@@ -325,6 +364,22 @@ class TestCli:
         assert not any("Hi" in svg for svg, _, _ in drawn)
         assert "duration 0.500000" in frames
 
+    @pytest.mark.parametrize(
+        "script, args, keycast",
+        [
+            (None, [], False),
+            (None, ["--keycast"], True),
+            ("settings:\n  keycast: true\n", [], True),
+            ("settings:\n  keycast: true\n", ["--no-keycast"], False),
+        ],
+    )
+    def test_keycast(self, fake_tools, tmp_path, script, args, keycast):
+        source = _write(tmp_path, script, events=KEYED)
+        result = CliRunner().invoke(cli, ["termshow", "export", str(source), "--mp4", *args])
+        assert result.exit_code == 0, result.output
+        _, _, drawn = fake_tools()
+        assert any(">×3</text>" in svg for svg, _, _ in drawn) is keycast
+
     def test_pair_writes_two_files_and_snippet(self, fake_tools, tmp_path):
         source = _write(tmp_path, "settings:\n  theme: auto\n")
         result = CliRunner().invoke(cli, ["termshow", "export", str(source), "--gif"])
@@ -357,6 +412,8 @@ class TestCli:
             (["--mp4", "--no-loop"], "--no-loop only applies to --svg and --gif"),
             (["--gif", "--chapter-cards"], "--chapter-cards only applies to --svg"),
             (["--webm", "--v2"], "--v2 only applies to --cast"),
+            (["--keycast"], "--keycast only applies to --gif, --mp4 and --webm"),
+            (["--cast", "--no-keycast"], "--no-keycast only applies to --gif, --mp4 and --webm"),
             (["--gif", "--fps", "0"], "0 is not in the range"),
             (["--gif", "--scale", "0"], "must be more than 0"),
             (["--gif", "--max-idle", "-1"], "must be more than 0"),

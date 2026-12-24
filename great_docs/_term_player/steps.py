@@ -4,6 +4,9 @@ The steps are typed into a shell running in a pseudo-terminal, with nothing
 shown on screen. Output is timed as it arrives, so the recording plays at the
 pace the commands really ran. A copy of the screen is kept with the terminal
 emulator, which is what `wait_for` patterns and the prompt are matched against.
+
+The keys the steps press are recorded as `k` events, which the player shows
+below the screen (the keycast). Typed text isn't, unless it's one character.
 """
 
 from __future__ import annotations
@@ -27,9 +30,9 @@ from .parser import Event, Recording, TermInfo
 
 # Each action, and the options that go with it
 ACTIONS: dict[str, tuple[str, ...]] = {
-    "type": ("delay",),
+    "type": ("delay", "keycast", "label"),
     "run": ("delay", "timeout"),
-    "key": ("count", "delay"),
+    "key": ("count", "delay", "keycast", "label"),
     "sleep": (),
     "wait_for": ("timeout", "screen"),
     "marker": (),
@@ -49,9 +52,34 @@ KEYS = {
     "left": "\x1b[D",
     "home": "\x1b[H",
     "end": "\x1b[F",
+    "insert": "\x1b[2~",
     "delete": "\x1b[3~",
     "pageup": "\x1b[5~",
     "pagedown": "\x1b[6~",
+    "f1": "\x1bOP",
+    "f2": "\x1bOQ",
+    "f3": "\x1bOR",
+    "f4": "\x1bOS",
+    "f5": "\x1b[15~",
+    "f6": "\x1b[17~",
+    "f7": "\x1b[18~",
+    "f8": "\x1b[19~",
+    "f9": "\x1b[20~",
+    "f10": "\x1b[21~",
+    "f11": "\x1b[23~",
+    "f12": "\x1b[24~",
+}
+# Modifiers, in the order they're written, and what each adds to xterm's modifier parameter
+MODIFIERS = {"ctrl": 4, "alt": 2, "shift": 1}
+# How the keycast shows keys whose name, capitalized, isn't the label
+_LABELS = {
+    "escape": "Esc",
+    "pageup": "PgUp",
+    "pagedown": "PgDn",
+    "up": "↑",
+    "down": "↓",
+    "left": "←",
+    "right": "→",
 }
 
 # Set for the shell unless the script's `record.env` says otherwise: a plain prompt that the
@@ -73,16 +101,48 @@ _EXIT_WAIT = 2.0
 
 
 def key_sequence(name: str) -> str | None:
-    """The characters a key sends, or None for a key that isn't known."""
+    """The characters a key sends, or None for a key that isn't known.
+
+    A key with modifiers sends what xterm sends. A letter can have `ctrl+`, `alt+`, or both, and
+    `tab` can have `shift+`. The arrows, `home`, `end`, `insert`, `delete`, `pageup`, `pagedown`,
+    and the function keys can have any of the modifiers, written in the order of `MODIFIERS`.
+    """
     if name in KEYS:
         return KEYS[name]
-    modifier, _, letter = name.partition("+")
-    if len(letter) == 1 and "a" <= letter <= "z":
-        if modifier == "ctrl":
-            return chr(ord(letter) - ord("a") + 1)
-        if modifier == "alt":
-            return "\x1b" + letter
+    *modifiers, key = name.split("+")
+    if not modifiers or modifiers != [m for m in MODIFIERS if m in modifiers]:
+        return None
+    if len(key) == 1 and "a" <= key <= "z":
+        if "shift" in modifiers:
+            return None
+        sequence = chr(ord(key) - ord("a") + 1) if "ctrl" in modifiers else key
+        return "\x1b" + sequence if "alt" in modifiers else sequence
+    if key == "tab":
+        return "\x1b[Z" if modifiers == ["shift"] else None
+    param = 1 + sum(MODIFIERS[m] for m in modifiers)
+    sequence = KEYS.get(key, "")
+    # The arrows, `home`, `end`, and F1 to F4; then the keys that end in `~`
+    if match := re.fullmatch(r"\x1b[\[O]([A-Z])", sequence):
+        return f"\x1b[1;{param}{match[1]}"
+    if match := re.fullmatch(r"\x1b\[(\d+)~", sequence):
+        return f"\x1b[{match[1]};{param}~"
     return None
+
+
+def key_label(name: str) -> str:
+    """How the keycast shows a key, like `Ctrl+P`, `Shift+Tab`, `Esc`, or `↓`."""
+    *modifiers, key = name.split("+")
+    return "+".join([*(m.title() for m in modifiers), _LABELS.get(key, key.title())])
+
+
+def char_label(char: str) -> str:
+    """How the keycast shows a typed character: the character, or the key that sends it."""
+    for name, sequence in KEYS.items():
+        if sequence == char:
+            return key_label(name)
+    if "\x01" <= char <= "\x1a":
+        return f"Ctrl+{chr(ord(char) + 64)}"
+    return char
 
 
 def shell_env(settings: RecordSettings, environ: dict[str, str] | None = None) -> dict[str, str]:
@@ -286,7 +346,9 @@ def _run_step(session: _Session, step: Step, settings: RecordSettings, prompt: r
     delay = opts.get("delay", settings.typing_delay)
     timeout = opts.get("timeout", settings.timeout)
     if step.action == "type":
-        session.type_text(step.value, delay)
+        text = step.value
+        session.keycast(_keycast_label(step, char_label(text) if len(text) == 1 else None))
+        session.type_text(text, delay)
     elif step.action == "run":
         session.type_text(step.value, delay)
         before_enter = session.output_count
@@ -299,9 +361,12 @@ def _run_step(session: _Session, step: Step, settings: RecordSettings, prompt: r
             if not session.exited:
                 raise
     elif step.action == "key":
+        label = _keycast_label(step, key_label(step.value))
         for _ in range(opts.get("count", 1)):
+            session.keycast(label)
             session.press(key_sequence(step.value), delay)
     elif step.action == "enter":
+        session.keycast(key_label("enter"))
         session.press(KEYS["enter"], delay)
     elif step.action == "sleep":
         session.pump(step.value)
@@ -315,6 +380,23 @@ def _run_step(session: _Session, step: Step, settings: RecordSettings, prompt: r
         session.hide()
     elif step.action == "show":
         session.show()
+
+
+def _keycast_label(step: Step, label: str | None) -> str | None:
+    """What the keycast shows for a `type` or `key` step, or None to show nothing.
+
+    `label` is what it shows by default: nothing for text longer than one character. The step's
+    `label` option replaces it, `keycast: false` turns it off, and `keycast: true` shows longer
+    text too.
+    """
+    keycast = step.options.get("keycast")
+    if keycast is False:
+        return None
+    if "label" in step.options:
+        return str(step.options["label"])
+    if label is None and keycast:
+        return str(step.value)
+    return label
 
 
 class _Session:
@@ -405,6 +487,11 @@ class _Session:
     def press(self, keys: str, delay: float) -> None:
         self._write(keys)
         self.pump(self._jitter(delay))
+
+    def keycast(self, label: str | None) -> None:
+        """Show a key in the keycast (a `k` event), unless the session is hidden."""
+        if label and self._hidden_at is None:
+            self.events.append(Event(self.now(), "k", label))
 
     def _jitter(self, delay: float) -> float:
         spread = self.settings.typing_jitter
