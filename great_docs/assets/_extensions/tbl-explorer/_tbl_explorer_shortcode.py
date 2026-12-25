@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import sys
+import warnings
 from pathlib import Path
 
 
@@ -85,4 +86,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Print warnings as `quarto.log.warning` does
+    warnings.showwarning = lambda message, *_: print(
+        f"(W) [tbl-explorer] {message}", file=sys.stderr
+    )
+    try:
+        main()
+    except Exception as error:
+        # The shortcode reports what a failed run prints
+        print(f"{type(error).__name__}: {error}", end="")
+        sys.exit(1)
