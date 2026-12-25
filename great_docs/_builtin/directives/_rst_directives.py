@@ -156,5 +156,30 @@ def _without_options(body_lines: list[str]) -> list[str]:
     """
     count = 0
     while count < len(body_lines) and _OPTION_RE.match(body_lines[count]):
+        option_indent = _indent_width(body_lines[count])
         count += 1
+        # A long value goes on in the lines below its option, indented further
+        while (
+            count < len(body_lines)
+            and body_lines[count].strip()
+            and _indent_width(body_lines[count]) > option_indent
+        ):
+            count += 1
     return body_lines[count:]
+
+
+def _indent_width(line: str) -> int:
+    """
+    Count the whitespace that opens a line
+
+    Parameters
+    ----------
+    line
+        A line of a directive's body.
+
+    Returns
+    -------
+    :
+        The number of leading space and tab characters.
+    """
+    return len(line) - len(line.lstrip())
