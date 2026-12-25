@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -280,6 +280,30 @@ def test_site_logs_a_multiline_warning_from_the_last_page(tmp_path: Path) -> Non
         "The following string was found in the document: ::::\n\n"
         "Check the fenced div."
     )
+
+
+def test_site_logs_the_warnings_of_lua_filters(tmp_path: Path) -> None:
+    _ = write_config(tmp_path)
+    log = MagicMock(spec=BuildLog)
+    lines = [
+        "[1/2] index.qmd\n",
+        "(W) interlinks: no match for pkg.missing\n",
+        "[2/2] example.qmd\n",
+        "(W) [termshow] 'file' attribute is required\n",
+        "Output created: _site/index.html\n",
+    ]
+    with patch("great_docs._build.quarto.subprocess.Popen", autospec=True) as popen:
+        process = popen.return_value
+        process.returncode = 0
+        process.stderr = iter(lines)
+        process.stdout = iter(())
+
+        _ = render.site(mock_config(), Layout.make(tmp_path), {}, log, 1, {}, None)
+
+    assert log.warn.call_args_list == [
+        call("index.qmd: WARN interlinks: no match for pkg.missing"),
+        call("example.qmd: WARN [termshow] 'file' attribute is required"),
+    ]
 
 
 def test_an_ordinary_warning_keeps_its_stream_and_stops_at_the_next_message() -> None:

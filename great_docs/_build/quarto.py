@@ -97,7 +97,7 @@ _Q2_WARNING = re.compile(r"^Warning:?\s*(?:\[(Q-[\d-]+)\])?:?\s*(.*)$")
 # `signal.SIGKILL` is missing on Windows
 _SIGKILL = 9
 # A Lua filter's `quarto.log.warning` reads `(W) interlinks: no match for x`
-_Q2_LUA_WARNING = re.compile(r"^\(W\)\s*(.*)$")
+_LUA_WARNING = re.compile(r"^\(W\)\s*(.*)$")
 
 
 class QuartoNotFoundError(BuildError):
@@ -321,7 +321,7 @@ class RenderOutput:
         continuations. A new diagnostic or progress report ends the previous warning.
         """
         plain = _ANSI.sub("", line).rstrip()
-        text = plain.lstrip()
+        text = _LUA_WARNING.sub(r"WARN \1", plain.lstrip())
         progress = parse_progress(text) if text.startswith("[") else None
         if progress is not None:
             self._flush(stream)
@@ -680,7 +680,7 @@ def render(
         elif warning := _Q2_WARNING.match(plain):
             code, message = warning.group(1) or "", warning.group(2).strip()
             q2_warnings.setdefault(code, []).append(f"[{code}] {message}" if code else message)
-        elif lua_warning := _Q2_LUA_WARNING.match(plain):
+        elif lua_warning := _LUA_WARNING.match(plain):
             # Group a filter's warnings by the filter name that starts them
             message = lua_warning.group(1).strip()
             q2_warnings.setdefault(f"lua:{message.split(':', 1)[0]}", []).append(message)
