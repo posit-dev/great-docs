@@ -31,6 +31,10 @@ _RST_GRID_TABLE_BODY_BORDER_RE = re.compile(r"^\+[-+]+\+\s*$")
 _CALLABLE_RST_ROLES = frozenset({"func", "meth"})
 _SPHINX_ROLE_NAMES = "exc|class|func|meth|attr|const|mod|obj|data|type"
 _SPHINX_ROLE_RE = re.compile(rf":(?:py:)?(?P<role>{_SPHINX_ROLE_NAMES}):`(?P<inner>[^`]+)`")
+# The content of a role with a title, `title <target>`
+_SPHINX_TITLED_TARGET_RE = re.compile(
+    r"(?P<title>[^<]*[^<\s])\s*<(?P<prefix>[~!]?)(?P<name>[\w.]+(?:\(\))?)>"
+)
 # A hyperlink target, `.. _name: url`, or an internal one, `.. _name:`
 _RST_TARGET_RE = re.compile(r"^[ \t]*\.\.[ \t]+_(?P<name>[^:`]+|`[^`]+`):[ \t]*(?P<url>\S*)[ \t]*$")
 # Inline literals and code spans, which a reference never starts inside, or a
@@ -231,13 +235,36 @@ def _smart_dedent(text: str) -> str:
 
 
 def _convert_sphinx_roles(text: str) -> str:
-    """Convert supported Sphinx cross-reference roles to code spans"""
+    """
+    Convert supported Sphinx cross-reference roles to Great Docs references
+
+    A role with a title, `` :class:`title <target>` ``, becomes a link with that text. Others
+    become code spans, in which `~~` shows the last part of the name, as `~` does in Sphinx.
+    A target that starts with `!` is shown without a link, as in Sphinx.
+    """
 
     def replace(match: re.Match[str]) -> str:
         role = match.group("role")
         target = match.group("inner")
+        titled = _SPHINX_TITLED_TARGET_RE.fullmatch(target)
+        if titled is not None:
+            if titled.group("prefix") == "!":
+                return titled.group("title")
+            name = titled.group("name").removesuffix("()")
+            return f"[{titled.group('title')}](`{name}`)"
+        linked = not target.startswith("!")
+        target = target.removeprefix("!")
+        if target.startswith("~"):
+            # Sphinx shows only the last part, so the dot of a relative name, `~.Frame.write`,
+            # goes too (`~~.` would show it)
+            target = f"~~{target[1:].lstrip('.')}"
         if role in _CALLABLE_RST_ROLES and not target.endswith("()"):
             target += "()"
+        if not linked:
+            # The interlinks filter leaves a `.gd-no-link` span as written, so shorten it here
+            if target.startswith("~~"):
+                target = target[2:].rsplit(".", 1)[-1]
+            return f"`{target}`{{.gd-no-link}}"
         return f"`{target}`"
 
     return _SPHINX_ROLE_RE.sub(replace, text)
