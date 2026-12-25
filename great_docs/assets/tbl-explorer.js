@@ -158,6 +158,13 @@
     } catch (e) {
       return;
     }
+    // JSON has no infinite numbers, so they come as text
+    data.columns.forEach(function (col, ci) {
+      if (!isNumeric(col.dtype)) return;
+      data.rows.forEach(function (row) {
+        if (row[ci] === "Infinity" || row[ci] === "-Infinity") row[ci] = Number(row[ci]);
+      });
+    });
     var state = new TableState(el.id, data);
 
     if (state.cfg.filterable || state.cfg.columnToggle ||
@@ -1109,12 +1116,12 @@
 
   function formatCell(v) {
     if (v == null) return "None";
-    if (typeof v === "boolean") return String(v);
+    if (typeof v === "boolean") return v ? "True" : "False";
     if (typeof v === "number") {
       if (!isFinite(v)) return v > 0 ? "Inf" : "-Inf";
       // Match Python's %.12g
       var s = v.toPrecision(12);
-      return String(parseFloat(s));
+      return s.indexOf("e") < 0 ? String(parseFloat(s)) : s.replace(/\.?0+e/, "e");
     }
     return String(v);
   }

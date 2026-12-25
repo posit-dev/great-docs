@@ -16,6 +16,7 @@ from great_docs._tables.explorer import (
     _serialize_value,
     tbl_explorer,
 )
+from tests.tbl_explorer_page import explore, needs_node
 
 
 # ---------------------------------------------------------------------------
@@ -77,10 +78,38 @@ class TestSerializeValue:
         assert _serialize_value(float("nan")) is None
 
     def test_float_inf(self):
-        assert _serialize_value(float("inf")) is None
+        assert _serialize_value(float("inf")) == "Infinity"
 
     def test_float_neg_inf(self):
-        assert _serialize_value(float("-inf")) is None
+        assert _serialize_value(float("-inf")) == "-Infinity"
+
+    def test_int_with_many_digits(self):
+        assert _serialize_value(9007199254740993) == "9007199254740993"
+
+    @needs_node
+    def test_page_shows_the_values_of_the_static_table(self):
+        data = {
+            "id": [1703123456789, 9007199254740993, -5],
+            "ratio": [float("inf"), 1234567890123.5, float("-inf")],
+            "ok": [True, False, None],
+        }
+        page = explore(data)
+        assert page["rows"] == [
+            ["1703123456789", "Inf", "True"],
+            ["9007199254740993", "1.23456789012e+12", "False"],
+            ["-5", "-Inf", "None"],
+        ]
+        assert page["missing"] == ["None"]
+        assert [row[0] for row in explore(data, sort=["id"])["rows"]] == [
+            "-5",
+            "1703123456789",
+            "9007199254740993",
+        ]
+        assert [row[1] for row in explore(data, sort=["ratio"])["rows"]] == [
+            "-Inf",
+            "1.23456789012e+12",
+            "Inf",
+        ]
 
     def test_string_passthrough(self):
         assert _serialize_value("hello") == "hello"
