@@ -537,18 +537,23 @@ def process_version_fences(
 
         # Heading-level skip mode: skip lines until a same-or-higher-level heading
         # that is NOT inside a ::: fenced div (e.g., callout boxes contain headings
-        # that should not terminate the skip).
+        # that should not terminate the skip), or until the div around the section ends.
         if skip_heading_level > 0:
             # Track ::: div nesting inside the skipped section
-            if not in_code_block:
-                if stripped.startswith(":::") and not _FENCE_CLOSE_RE.match(stripped):
-                    skip_div_depth += 1
-                elif _FENCE_CLOSE_RE.match(stripped) and skip_div_depth > 0:
+            ends_outer_div = False
+            if stripped.startswith(":::") and not _FENCE_CLOSE_RE.match(stripped):
+                skip_div_depth += 1
+            elif _FENCE_CLOSE_RE.match(stripped):
+                if skip_div_depth > 0:
                     skip_div_depth -= 1
+                else:
+                    ends_outer_div = bool(stack)
 
             hm = _HEADING_RE.match(line)
-            if hm and len(hm.group(1)) <= skip_heading_level and skip_div_depth == 0:
-                # This heading ends the skip — fall through to normal processing
+            if ends_outer_div or (
+                hm and len(hm.group(1)) <= skip_heading_level and skip_div_depth == 0
+            ):
+                # This line ends the skip — fall through to normal processing
                 skip_heading_level = 0
             else:
                 i += 1
@@ -565,8 +570,8 @@ def process_version_fences(
                 i += 1
                 continue
 
-        # Check for version fence opening
-        m = _FENCE_OPEN_RE.match(line)
+        # Check for version fence opening (fences in a list item are indented)
+        m = _FENCE_OPEN_RE.match(stripped)
         if m:
             fence_type = m.group(1)  # "version-only" or "version-except"
             expr = m.group(2)
@@ -598,7 +603,7 @@ def process_version_fences(
             continue
 
         # Check for fence close
-        close_m = _FENCE_CLOSE_RE.match(line)
+        close_m = _FENCE_CLOSE_RE.match(stripped)
         if close_m and stack:
             entry = stack.pop()
             # Generic divs (not version fences) need their closing ::: emitted

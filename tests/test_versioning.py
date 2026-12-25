@@ -602,6 +602,68 @@ class TestProcessVersionFences:
         assert "## After" in result
         assert "Kept" in result
 
+    def test_heading_badge_skip_ends_with_the_div_around_it(self, versions):
+        """A skipped section inside a ::: div ends where the div ends."""
+        content = (
+            "::: {.panel-tabset}\n"
+            "## Python\n"
+            "Python tab.\n"
+            "\n"
+            "## R [version-badge new 0.3]\n"
+            "R tab.\n"
+            ":::\n"
+            "\n"
+            "After the tabs.\n"
+        )
+        result = process_version_fences(content, "0.1", versions)
+        assert result == ("::: {.panel-tabset}\n## Python\nPython tab.\n\n:::\n\nAfter the tabs.\n")
+
+    def test_heading_badge_inside_version_fence(self, versions):
+        """A skipped section doesn't hide the text after the fence around it."""
+        content = (
+            '::: {.version-only versions=">=0.3"}\n'
+            "## Feature [version-badge new 0.3]\n"
+            "Feature content.\n"
+            ":::\n"
+            "\n"
+            "After the fence.\n"
+        )
+        assert process_version_fences(content, "0.1", versions) == "\nAfter the fence.\n"
+
+    def test_fence_in_a_list_item(self, versions):
+        """The fences in a list item are indented."""
+        content = (
+            "1. Install it.\n"
+            "\n"
+            '   ::: {.version-only versions=">=0.2"}\n'
+            "   Since 0.2.\n"
+            "   :::\n"
+            "\n"
+            "2. Run it.\n"
+        )
+        old = process_version_fences(content, "0.1", versions)
+        assert old == "1. Install it.\n\n\n2. Run it.\n"
+        new = process_version_fences(content, "0.2", versions)
+        assert new == "1. Install it.\n\n   Since 0.2.\n\n2. Run it.\n"
+
+    def test_div_in_a_list_item_inside_version_fence(self, versions):
+        """The end of an indented div isn't taken for the end of the fence."""
+        content = (
+            '::: {.version-only versions=">=0.2"}\n'
+            "1. Install it.\n"
+            "\n"
+            "   ::: {.callout-note}\n"
+            "   A note.\n"
+            "   :::\n"
+            ":::\n"
+            "\n"
+            "After the fence.\n"
+        )
+        assert process_version_fences(content, "0.1", versions) == "\nAfter the fence.\n"
+        assert process_version_fences(content, "0.2", versions) == (
+            "1. Install it.\n\n   ::: {.callout-note}\n   A note.\n   :::\n\nAfter the fence.\n"
+        )
+
 
 # ---------------------------------------------------------------------------
 # Page-level version scoping
