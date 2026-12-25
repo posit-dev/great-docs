@@ -15,7 +15,8 @@ if TYPE_CHECKING:
 _RST_CODE_BLOCK_RE = re.compile(
     r"^(.*?)::[ ]*\n"
     r"(\n)"
-    r"((?:[ ]{4,}\S.*\n?)+)",
+    # After a blank line, the block goes on if it's indented as much as its first line
+    r"((?P<indent>[ ]{4,})\S.*\n?(?:[ ]{4,}\S.*\n?)*(?:(?:[ ]*\n)*(?P=indent)[ ]*\S.*\n?)*)",
     re.MULTILINE,
 )
 _RST_INLINE_MATH_RE = re.compile(r":math:`([^`]+)`")
