@@ -114,6 +114,10 @@ def test_callable_role_does_not_double_parens(role: str):
         ("See :class:`the frame <pkg.Frame>`.", "See [the frame](`pkg.Frame`)."),
         ("See :func:`run <pkg.run>`.", "See [run](`pkg.run`)."),
         ("See :func:`run it\n<~pkg.run()>`.", "See [run it](`pkg.run`)."),
+        ("See :meth:`~.Frame.write`.", "See `~~Frame.write()`."),
+        ("See :class:`!pkg.Frame`.", "See `pkg.Frame`{.gd-no-link}."),
+        ("See :meth:`!~pkg.Frame.write`.", "See `write()`{.gd-no-link}."),
+        ("See :class:`the frame <!pkg.Frame>`.", "See the frame."),
     ],
 )
 @pytest.mark.parametrize("parser", ["sphinx", "numpy", "google"])
