@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +17,7 @@ from great_docs._tables.explorer import (
     _serialize_value,
     tbl_explorer,
 )
+from tests.tbl_explorer_page import explore, needs_node
 
 
 # ---------------------------------------------------------------------------
@@ -179,6 +181,29 @@ class TestGetJsSource:
         with patch("great_docs._tables.explorer._JS_ASSET_NAME", "does-not-exist-xyz.js"):
             with pytest.raises(FileNotFoundError, match="does-not-exist-xyz.js"):
                 _get_js_source()
+
+
+# ---------------------------------------------------------------------------
+# Sorting
+# ---------------------------------------------------------------------------
+
+
+@needs_node
+class TestSorting:
+    """Tests for the row order after clicks on a column header."""
+
+    def test_missing_values_are_last_in_both_directions(self):
+        data = {"n": [2, None, 3, 1]}
+        assert explore(data, sort=["n"])["rows"] == [["1"], ["2"], ["3"], ["None"]]
+        assert explore(data, sort=["n", "n"])["rows"] == [["3"], ["2"], ["1"], ["None"]]
+
+    @pytest.mark.parametrize("module", ["polars", "pandas"])
+    def test_durations_sort_by_length(self, module: str):
+        frames = pytest.importorskip(module)
+        hours = [10, 2, 240, 48, -1]
+        table = frames.DataFrame({"hours": hours, "time": [timedelta(hours=h) for h in hours]})
+        rows = explore(table, sort=["time"])["rows"]
+        assert [row[0] for row in rows] == ["-1", "2", "10", "48", "240"]
 
 
 # ---------------------------------------------------------------------------
