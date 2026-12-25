@@ -863,6 +863,26 @@ Real link: http://real-example.com
             assert "http://real-example.com" in results["skipped"]
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        "```python\n# See `https://fake.test`\nx = 1\n```",
+        "````md\n```\nhttps://fake.test\n```\n````",
+        "~~~\nhttps://fake.test\n~~~",
+        "`` `https://fake.test` ``",
+    ],
+    ids=["backticks-inside", "nested", "tildes", "inline"],
+)
+def test_check_links_reads_the_text_between_code(tmp_path: Path, code: str):
+    text = f"https://one.test\n\n{code}\n\nhttps://two.test\n\n{code}\n\nhttps://three.test\n"
+
+    assert _urls_found(tmp_path, text) == [
+        "https://one.test",
+        "https://two.test",
+        "https://three.test",
+    ]
+
+
 def test_check_links_skips_a_marked_url_wherever_it_appears_in_the_page(tmp_path: Path):
     text = (
         "Try https://fake.test{.gd-no-link} or https://fake.test/a_(b){.gd-no-link}.\n"
