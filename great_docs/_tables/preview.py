@@ -215,7 +215,8 @@ def _from_pandas(
     import pandas as pd
 
     col_names = list(df.columns)
-    col_dtypes = [_pandas_dtype_short(str(df[c].dtype)) for c in col_names]
+    # Names can repeat, so do not look up columns by name
+    col_dtypes = [_pandas_dtype_short(str(dtype)) for dtype in df.dtypes]
     n_rows = len(df)
     # `df.values` alone would give all columns one common dtype: integers next to floats would become
     # floats, and datetimes would become numbers of nanoseconds
@@ -396,9 +397,10 @@ def _from_arrow(
 ) -> tuple[list[str], list[str], list[list[Any]], int, str]:
     """Convert a PyArrow Table to the internal representation."""
     col_names = tbl.column_names
-    col_dtypes = [_arrow_dtype_short(str(tbl.field(c).type)) for c in col_names]
+    # Names can repeat, so do not look up columns by name
+    col_dtypes = [_arrow_dtype_short(str(dtype)) for dtype in tbl.schema.types]
     n_rows = tbl.num_rows
-    rows = [list(row.values()) for row in tbl.to_pylist()]
+    rows = [list(row) for row in zip(*(column.to_pylist() for column in tbl.columns))]
     return col_names, col_dtypes, rows, n_rows, "arrow"
 
 
@@ -1329,6 +1331,8 @@ def tbl_preview(
 
     # 2. Apply column subset
     col_names, col_dtypes, all_rows = _apply_column_subset(col_names, col_dtypes, all_rows, columns)
+    # Pandas and dictionaries also allow numbers, dates and tuples as names
+    col_names = [str(name) for name in col_names]
 
     # 3. Compute head/tail split
     display_rows, row_numbers, is_full = _compute_head_tail(
