@@ -740,14 +740,15 @@ def evolution_table_to_dict(
                 },
                 ...
               ],
-              "returns": ["None", "None", "int"]   // omitted if no return types
+              "returns": ["None", "None", "int"],  // omitted if no return types
+              "dates": ["2023-03-10", null, "2024-02-14"]  // omitted if no dates
             }
 
         Each `cells` list is parallel to `versions`. A `null` entry in `cells` means the parameter
         slot did not exist in that version.
     """
-    rows = evolution_table(history, changes_only=changes_only)
-    if not rows:
+    table = _EvolutionTable.from_history(history, changes_only=changes_only)
+    if not table.versions:
         return {
             "symbol": history.symbol_name,
             "package": history.package_name,
@@ -755,14 +756,10 @@ def evolution_table_to_dict(
             "slots": [],
         }
 
-    header = rows[0]
-    body = rows[1:]
-    versions = [v for _, v in header]
-
     slots: list[dict] = []
     returns: list[str | None] = None  # type: ignore[assignment]
 
-    for row in body:
+    for row in table.rows:
         # Detect if this is the return-type row
         if any(line1 == "Returns:" for line1, _ in row):
             returns = []
@@ -770,8 +767,8 @@ def evolution_table_to_dict(
                 returns.append(line2 if line2 and line2 != "\u2014" else None)
             continue
 
-        # Detect * separator row
-        if any(line1 == "*" and not line2 for line1, line2 in row):
+        # A row can hold `*` for some versions and a parameter for others
+        if all(cell == ("*", "") for cell in row):
             slots.append({"position": len(slots), "separator": "*"})
             continue
 
@@ -783,9 +780,12 @@ def evolution_table_to_dict(
                 # Parse line2 back into type and default
                 cell: dict = {"name": line1}
                 if line2:
-                    if " = " in line2:
+                    if line2.startswith("= "):
+                        cell["type"] = None
+                        cell["default"] = line2.removeprefix("= ")
+                    elif " = " in line2:
                         type_part, default_part = line2.split(" = ", 1)
-                        cell["type"] = type_part if type_part else None
+                        cell["type"] = type_part
                         cell["default"] = default_part
                     else:
                         cell["type"] = line2
@@ -805,11 +805,13 @@ def evolution_table_to_dict(
     result: dict = {
         "symbol": history.symbol_name,
         "package": history.package_name,
-        "versions": versions,
+        "versions": table.versions,
         "slots": slots,
     }
     if returns is not None:
         result["returns"] = returns
+    if table.dates:
+        result["dates"] = [table.dates.get(version) for version in table.versions]
 
     return result
 

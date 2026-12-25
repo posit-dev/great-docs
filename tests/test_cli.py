@@ -1678,6 +1678,34 @@ def test_api_diff_graph_json(mock_diff, mock_snap, mock_graph, tmp_path, monkeyp
 
 
 @patch("great_docs._api_evolution.history.symbol_history")
+@patch("great_docs._api_evolution.snapshot.list_version_tags", return_value=["v1.0"])
+def test_api_diff_symbol_table_json(mock_tags, mock_hist, tmp_path, monkeypatch):
+    """api-diff --symbol --table --json outputs the data of the evolution table."""
+    from great_docs._api_evolution.history import SymbolHistory, SymbolHistoryEntry
+    from great_docs._api_evolution.model import ParameterInfo, SymbolInfo
+
+    sym = SymbolInfo(
+        name="build", kind="function", parameters=[ParameterInfo(name="x", annotation="int")]
+    )
+    mock_hist.return_value = SymbolHistory(
+        symbol_name="build",
+        package_name="pkg",
+        entries=[SymbolHistoryEntry(version="v1.0", present=True, symbol_info=sym)],
+    )
+    monkeypatch.chdir(tmp_path)
+    args = ["api-diff", "v1.0", "v1.0", "--symbol", "build", "--table", "--json"]
+    result = CliRunner().invoke(cli, [*args, "--project-path", "."])
+
+    assert result.exit_code == 0
+    assert json.loads(result.output) == {
+        "symbol": "build",
+        "package": "pkg",
+        "versions": ["v1.0"],
+        "slots": [{"position": 0, "cells": [{"name": "x", "type": "int", "default": None}]}],
+    }
+
+
+@patch("great_docs._api_evolution.history.symbol_history")
 @patch("great_docs._api_evolution.snapshot.list_version_tags", return_value=["v1.0", "v2.0"])
 def test_api_diff_symbol_text(mock_tags, mock_hist, tmp_path, monkeypatch):
     """api-diff --symbol outputs symbol history text."""
