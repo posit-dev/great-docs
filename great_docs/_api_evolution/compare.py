@@ -150,6 +150,17 @@ def _diff_symbol(name: str, old: SymbolInfo, new: SymbolInfo) -> SymbolChange | 
     )
 
 
+def _is_required(param: ParameterInfo) -> bool:
+    """Whether every call must pass a parameter."""
+    return param.default is None and param.kind not in ("VAR_POSITIONAL", "VAR_KEYWORD")
+
+
+def _positions(params: list[ParameterInfo]) -> dict[str, int]:
+    """Number the parameters that take positional arguments."""
+    positional = [p.name for p in params if p.kind not in ("KEYWORD_ONLY", "VAR_KEYWORD")]
+    return {name: position for position, name in enumerate(positional)}
+
+
 def _diff_parameters(
     old_params: list[ParameterInfo],
     new_params: list[ParameterInfo],
@@ -166,6 +177,15 @@ def _diff_parameters(
     old_set = set(old_names)
     new_set = set(new_names)
 
+    old_positions = _positions(old_params)
+    new_positions = _positions(new_params)
+    # Parameters that push others to a later position, which breaks positional calls
+    last_pushed = max(
+        (new_positions[n] for n in old_positions if new_positions.get(n, -1) > old_positions[n]),
+        default=-1,
+    )
+    pushing = {n for n, i in new_positions.items() if n not in old_positions and i < last_pushed}
+
     # Removed parameters — breaking
     for name in old_names:
         if name not in new_set:
@@ -181,17 +201,12 @@ def _diff_parameters(
     # Added parameters
     for name in new_names:
         if name not in old_set:
-            new_p = new_by_name[name]
-            # New parameter without a default is breaking (positional)
-            has_default = new_p.default is not None
-            is_keyword_only = new_p.kind == "KEYWORD_ONLY"
-            breaking = not has_default and not is_keyword_only
             changes.append(
                 ParameterChange(
                     parameter=name,
                     change_type="added",
                     new_value=name,
-                    is_breaking=breaking,
+                    is_breaking=_is_required(new_by_name[name]) or name in pushing,
                 )
             )
 
@@ -220,29 +235,30 @@ def _diff_parameters(
                     change_type="default_changed",
                     old_value=old_p.default,
                     new_value=new_p.default,
-                    is_breaking=False,
+                    is_breaking=_is_required(new_p),
                 )
             )
 
         if old_p.kind != new_p.kind:
+            # Old calls still work when a parameter can now be passed both ways
+            relaxed = (
+                old_p.kind in ("POSITIONAL_ONLY", "KEYWORD_ONLY")
+                and new_p.kind == "POSITIONAL_OR_KEYWORD"
+            )
             changes.append(
                 ParameterChange(
                     parameter=name,
                     change_type="kind_changed",
                     old_value=old_p.kind,
                     new_value=new_p.kind,
-                    is_breaking=True,
+                    is_breaking=not relaxed or name in pushing,
                 )
             )
 
     # Check for positional reorderings (breaking for positional args)
-    old_positional = [
-        n for n in old_names if n in new_set and old_by_name[n].kind != "KEYWORD_ONLY"
-    ]
-    new_positional = [
-        n for n in new_names if n in old_set and new_by_name[n].kind != "KEYWORD_ONLY"
-    ]
-    if old_positional != new_positional and old_positional and new_positional:
+    old_positional = [n for n in old_positions if n in new_positions]
+    new_positional = [n for n in new_positions if n in old_positions]
+    if old_positional != new_positional:
         changes.append(
             ParameterChange(
                 parameter="(order)",
@@ -266,6 +282,8 @@ def _describe_param_change(pc: ParameterChange) -> str:
             return f"{prefix}Removed parameter: {pc.parameter}"
         case "retyped":
             return f"{prefix}Parameter '{pc.parameter}' type: {pc.old_value} → {pc.new_value}"
+        case "default_changed" if pc.new_value is None:
+            return f"{prefix}Parameter '{pc.parameter}' is now required"
         case "default_changed":
             return f"{prefix}Parameter '{pc.parameter}' default: {pc.old_value} → {pc.new_value}"
         case "kind_changed":
