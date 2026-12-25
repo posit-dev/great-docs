@@ -1046,7 +1046,7 @@ def _render_column_labels_html(
 
         parts.append(
             f'<th class="gt_col_heading gt_columns_bottom_border {align_cls}" '
-            f'rowspan="1" colspan="1" scope="col" id="{_escape(name)}">'
+            f'rowspan="1" colspan="1" scope="col">'
             f"{label_html}</th>"
         )
 
