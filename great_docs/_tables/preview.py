@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html as _html_mod
 import math
+import re
 import secrets
 from pathlib import Path
 from typing import Any
@@ -94,8 +95,9 @@ _PANDAS_DTYPE_SHORT: dict[str, str] = {
     "object": "str",
     "string": "str",
     "category": "cat",
-    "datetime64[ns]": "dtime",
-    "timedelta64[ns]": "dur",
+    "boolean": "bool",
+    "datetime64": "dtime",
+    "timedelta64": "dur",
 }
 
 _ARROW_DTYPE_SHORT: dict[str, str] = {
@@ -119,29 +121,24 @@ _ARROW_DTYPE_SHORT: dict[str, str] = {
     "large_string": "str",
     "large_utf8": "str",
     "binary": "bin",
+    "large_binary": "bin",
     "date32": "date",
-    "date32[day]": "date",
     "date64": "date",
-    "timestamp[ns]": "dtime",
-    "timestamp[us]": "dtime",
-    "timestamp[ms]": "dtime",
-    "timestamp[s]": "dtime",
-    "time32[ms]": "time",
-    "time64[us]": "time",
-    "duration[ns]": "dur",
-    "duration[us]": "dur",
+    "timestamp": "dtime",
+    "time32": "time",
+    "time64": "time",
+    "duration": "dur",
     "null": "null",
     "dictionary": "cat",
     "decimal128": "dec",
+    "decimal256": "dec",
 }
 
 
 def _arrow_dtype_short(dtype_str: str) -> str:
     """Convert a PyArrow dtype string to a short label."""
-    # Try exact match first, then strip parameterized parts
-    if dtype_str in _ARROW_DTYPE_SHORT:
-        return _ARROW_DTYPE_SHORT[dtype_str]
-    base = dtype_str.split("[")[0].split("(")[0].strip()
+    # Strip parameterized parts: timestamp[us, tz=UTC] → timestamp, dictionary<...> → dictionary
+    base = re.split(r"[\[(<]", dtype_str, maxsplit=1)[0]
     return _ARROW_DTYPE_SHORT.get(base, base[:4])
 
 
@@ -436,7 +433,12 @@ def _polars_dtype_short(dtype_str: str) -> str:
 
 def _pandas_dtype_short(dtype_str: str) -> str:
     """Convert a Pandas dtype string to a short label."""
-    return _PANDAS_DTYPE_SHORT.get(dtype_str, dtype_str[:4])
+    if dtype_str.endswith("[pyarrow]"):
+        return _arrow_dtype_short(dtype_str.removesuffix("[pyarrow]"))
+    # Strip parameterized parts, and match the nullable dtypes, which are capitalized:
+    # datetime64[us, UTC] → datetime64, Int64 → int64
+    base = dtype_str.split("[")[0].lower()
+    return _PANDAS_DTYPE_SHORT.get(base, dtype_str[:4])
 
 
 def _infer_dtype(values: list) -> str:

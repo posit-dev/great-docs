@@ -936,6 +936,21 @@ class TestArrowTableSupport:
         assert _arrow_dtype_short("timestamp[us]") == "dtime"
         assert _arrow_dtype_short("date32[day]") == "date"
 
+    def test_arrow_table_parameterized_dtypes(self):
+        import pyarrow as pa
+        from great_docs._tables.preview import _normalize_data
+
+        types = {
+            "dtime": pa.timestamp("us", tz="UTC"),
+            "dur": pa.duration("ms"),
+            "dec": pa.decimal256(50, 2),
+            "cat": pa.dictionary(pa.int32(), pa.string()),
+            "bin": pa.large_binary(),
+        }
+        tbl = pa.table({label: pa.array([], type=t) for label, t in types.items()})
+        _, dtypes, _, _, _ = _normalize_data(tbl)
+        assert dtypes == list(types)
+
     def test_arrow_table_full_render(self):
         import pyarrow as pa
         from great_docs._tables.preview import tbl_preview
@@ -1413,6 +1428,32 @@ class TestCrossBackendSnapshots:
         )
         _, dtypes, _, _, _ = _normalize_data(df)
         assert dtypes == ["i64", "f64", "str", "bool"]
+
+    @pytest.mark.parametrize(
+        ("dtype", "label"),
+        [
+            ("datetime64[ns]", "dtime"),
+            ("datetime64[us]", "dtime"),
+            ("datetime64[ns, UTC]", "dtime"),
+            ("timedelta64[s]", "dur"),
+            ("Int64", "i64"),
+            ("UInt8", "u8"),
+            ("Float32", "f32"),
+            ("boolean", "bool"),
+            ("int64[pyarrow]", "i64"),
+            ("double[pyarrow]", "f64"),
+            ("timestamp[us, tz=UTC][pyarrow]", "dtime"),
+        ],
+    )
+    def test_dtype_labels_of_other_pandas_dtypes(self, dtype, label):
+        pd = pytest.importorskip("pandas")
+        if dtype.endswith("[pyarrow]"):
+            pytest.importorskip("pyarrow")
+        from great_docs._tables.preview import _normalize_data
+
+        df = pd.DataFrame({"a": pd.Series([None], dtype=dtype)})
+        _, dtypes, _, _, _ = _normalize_data(df)
+        assert dtypes == [label]
 
     def test_dtype_labels_pyarrow(self):
         pa = pytest.importorskip("pyarrow")
