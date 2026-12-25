@@ -678,6 +678,23 @@ def test_function_with_params():
     assert sig == "def bar(x: int, y: str = 'hello') -> bool"
 
 
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "a, /, b, *, c = 1",
+        "a, b = 1, /",
+        "a, *args, b, **kwargs: str",
+        "*, a, b = 1",
+        "*args: int, **kwargs",
+    ],
+)
+def test_signature_markers(tmp_path, signature):
+    (tmp_path / "pkg.py").write_text(f"def f({signature}): ...\n", encoding="utf-8")
+    snapshot = snapshot_from_griffe("pkg", "v1", search_paths=[str(tmp_path)])
+
+    assert format_signature(snapshot.symbols["f"]) == f"def f({signature})"
+
+
 def test_async_function():
     info = SymbolInfo(name="fetch", kind="function", is_async=True)
 
@@ -1527,6 +1544,19 @@ def test_star_row_in_table():
     star_cells = [cell for row in rows[1:] for cell in row if cell[0] == "*"]
     assert len(star_cells) > 0
     assert star_cells[0] == ("*", "")
+
+
+def test_variadic_parameters_in_table(tmp_path):
+    (tmp_path / "pkg.py").write_text("def f(*args, b, **kwargs): ...\n", encoding="utf-8")
+    info = snapshot_from_griffe("pkg", "v1", search_paths=[str(tmp_path)]).symbols["f"]
+    entry = SymbolHistoryEntry(version="v1", present=True, symbol_info=info)
+    rows = evolution_table(SymbolHistory("f", "pkg", [entry]), changes_only=False)
+
+    assert [cell for row in rows[1:] for cell in row] == [
+        ("*args", ""),
+        ("b", ""),
+        ("**kwargs", ""),
+    ]
 
 
 def test_star_separator_in_html():

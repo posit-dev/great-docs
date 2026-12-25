@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 
@@ -28,8 +28,18 @@ class ParameterInfo:
             name=d["name"],
             annotation=d.get("annotation"),
             default=d.get("default"),
-            kind=d.get("kind", "POSITIONAL_OR_KEYWORD"),
+            # Snapshots saved by older versions have kinds in lowercase
+            kind=d.get("kind", "POSITIONAL_OR_KEYWORD").upper(),
         )
+
+
+def display_parameters(params: list[ParameterInfo]) -> list[ParameterInfo]:
+    """Name variadic parameters `*args` and `**kwargs`, without a default."""
+    stars = {"VAR_POSITIONAL": "*", "VAR_KEYWORD": "**"}
+    return [
+        replace(p, name=stars[p.kind] + p.name, default=None) if p.kind in stars else p
+        for p in params
+    ]
 
 
 @dataclass
