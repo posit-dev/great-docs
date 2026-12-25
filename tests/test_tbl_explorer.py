@@ -16,6 +16,7 @@ from great_docs._tables.explorer import (
     _serialize_value,
     tbl_explorer,
 )
+from tests.tbl_explorer_page import explore, needs_node
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +159,31 @@ class TestRenderExplorerCss:
     def test_contains_toolbar_rules(self):
         css = _render_explorer_css("test")
         assert ".gd-tbl-toolbar" in css
+
+
+# ---------------------------------------------------------------------------
+# Search highlighting
+# ---------------------------------------------------------------------------
+
+
+@needs_node
+class TestSearchHighlight:
+    """Tests for the text that a "contains" filter highlights."""
+
+    @pytest.mark.parametrize(
+        "value, match_case, expected",
+        [
+            ("t", False, "ca[t] &lt; Bob"),
+            ("<", False, "cat [&lt;] Bob"),
+            ("b", False, "cat &lt; [B]o[b]"),
+            ("B", True, "cat &lt; [B]ob"),
+        ],
+    )
+    def test_highlight_marks_the_matches(self, value: str, match_case: bool, expected: str):
+        page = explore({"pets": ["cat < Bob"]}, contains=["pets", value, match_case])
+        mark = '<span class="gd-tbl-highlight">'
+        assert page["rows"] == [["cat < Bob"]]
+        assert page["marked"] == [expected.replace("[", mark).replace("]", "</span>")]
 
 
 # ---------------------------------------------------------------------------

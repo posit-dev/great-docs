@@ -834,15 +834,15 @@
     }
   }
 
-  /** Return a highlight substring for a given column, or "" if none. */
-  function getHighlightQuery(state, colIdx) {
+  /** Return the "contains" filter of a given column, or null if none. */
+  function getHighlightToken(state, colIdx) {
     for (var i = 0; i < state.filterTokens.length; i++) {
       var t = state.filterTokens[i];
       if (t.colIdx === colIdx && t.op === "contains" && t.value) {
-        return t.value;
+        return t;
       }
     }
-    return "";
+    return null;
   }
 
   // ── Copy ───────────────────────────────────────────────────
@@ -999,9 +999,9 @@
         var cellText = formatCell(val);
 
         // Highlight matching "contains" filter values in relevant cells
-        var highlightQ = getHighlightQuery(state, ci);
-        if (highlightQ && state.cfg.searchHighlight && !isMissing) {
-          td.innerHTML = highlightText(escapeHTML(cellText), highlightQ);
+        var highlightTok = getHighlightToken(state, ci);
+        if (highlightTok && state.cfg.searchHighlight && !isMissing) {
+          td.innerHTML = highlightText(cellText, highlightTok);
         } else {
           td.textContent = cellText;
         }
@@ -1125,11 +1125,14 @@
     return d.innerHTML;
   }
 
-  function highlightText(escapedHTML, query) {
-    if (!query) return escapedHTML;
-    var q = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    var re = new RegExp("(" + q + ")", "gi");
-    return escapedHTML.replace(re, '<span class="gd-tbl-highlight">$1</span>');
+  function highlightText(text, tok) {
+    var q = tok.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    var re = new RegExp("(" + q + ")", tok.caseSensitive ? "g" : "gi");
+    // split() keeps the captured matches, at the odd positions
+    return text.split(re).map(function (part, i) {
+      var html = escapeHTML(part);
+      return i % 2 ? '<span class="gd-tbl-highlight">' + html + "</span>" : html;
+    }).join("");
   }
 
   // ── Pagination ─────────────────────────────────────────────
