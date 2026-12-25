@@ -6,7 +6,10 @@ import re
 from html.parser import HTMLParser
 
 _FENCE = re.compile(r"^[ \t]*(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
-_INLINE_CODE = re.compile(r"(?P<ticks>`+)(?!`)(.+?)(?<!`)(?P=ticks)(?!`)", re.DOTALL)
+# Inline code ends with its paragraph, so a stray backtick doesn't pair with a later one
+_INLINE_CODE = re.compile(
+    r"(?P<ticks>`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)", re.DOTALL
+)
 _MARKDOWN = re.compile(r"!?\[[^\]\n]*\]\(\s*(?:<(?P<angle>[^>\n]*)>|(?P<plain>[^\s)]+))")
 _DEFINITION = re.compile(
     r"^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?(?:<(?P<angle>[^>\n]*)>|(?P<plain>\S+))",
