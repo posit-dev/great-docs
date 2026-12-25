@@ -367,6 +367,21 @@ def test_async_changed():
     assert "async" in result.details[0].lower()
 
 
+def test_async_change_in_source(tmp_path):
+    """Griffe marks async functions with a label."""
+    snapshots = []
+    for version, prefix in (("v1", ""), ("v2", "async ")):
+        source = tmp_path / version
+        source.mkdir()
+        (source / "pkg.py").write_text(f"{prefix}def fetch(): ...\n", encoding="utf-8")
+        snapshots.append(snapshot_from_griffe("pkg", version, search_paths=[str(source)]))
+    (change,) = diff_snapshots(*snapshots).changed
+
+    assert change.is_breaking is True
+    assert change.details == ["Now async"]
+    assert format_signature(snapshots[1].symbols["fetch"]) == "async def fetch()"
+
+
 def test_return_type_changed():
     old = SymbolInfo(name="foo", kind="function", return_annotation="int")
     new = SymbolInfo(name="foo", kind="function", return_annotation="str")
