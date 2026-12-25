@@ -207,6 +207,10 @@ def test_code_block_directive_renders_a_fenced_block():
             ".. code-block:: python\n    :linenos:\n    :caption: Example\n\n    x = 1\n\n    y = 2",
             "```python\nx = 1\n\ny = 2\n```",
         ),
+        (
+            ".. code-block:: python\n    :emphasize-lines: 1,\n        3\n\n    x = 1\n\n    y = 2",
+            "```python\nx = 1\n\ny = 2\n```",
+        ),
         (".. math::\n   :label: euler\n\n   e^x", "$$\ne^x\n$$"),
         (".. math:: e^x\n   :label: euler", "$$\ne^x\n$$"),
         (".. note::\n    :class: dropdown\n\n    Body.", "::: {.callout-note}\nBody.\n:::"),
