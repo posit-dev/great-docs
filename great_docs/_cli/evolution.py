@@ -285,14 +285,15 @@ def api_diff_cmd(
         click.echo(sep)
 
         # Summary
+        cli_count = f"CLI: {len(result.cli_changes)}  │  " if result.cli_changes else ""
         click.echo(
             f"\n  Added: {len(result.added)}  │  "
             f"Removed: {len(result.removed)}  │  "
             f"Changed: {len(result.changed)}  │  "
-            f"Breaking: {len(result.breaking_changes)}"
+            f"{cli_count}Breaking: {result.breaking_count}"
         )
 
-        if not result.added and not result.removed and not result.changed:
+        if not (result.added or result.removed or result.changed or result.cli_changes):
             click.echo("\n✅ No API changes detected.")
             return
 
@@ -327,10 +328,23 @@ def api_diff_cmd(
                 if c.migration_hint:
                     click.echo(f"        hint: {c.migration_hint}")
 
+        # Command line
+        if result.cli_changes:
+            click.echo(f"\n{thin}")
+            click.echo(f"  CLI commands ({len(result.cli_changes)})")
+            click.echo(thin)
+            markers = {"added": "+", "removed": "-", "changed": "~"}
+            for c in result.cli_changes:
+                label = "  ⚠ BREAKING" if c.is_breaking else ""
+                click.echo(f"    {markers[c.change_type]} {c.command}{label}")
+                if c.change_type == "changed":
+                    for detail in c.details:
+                        click.echo(f"        {detail}")
+
         # Breaking summary
         if result.has_breaking_changes:
             click.echo(f"\n{sep}")
-            click.echo(f"⚠  {len(result.breaking_changes)} breaking change(s) detected")
+            click.echo(f"⚠  {result.breaking_count} breaking change(s) detected")
             click.echo(sep)
 
         click.echo()
