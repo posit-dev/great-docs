@@ -1065,6 +1065,8 @@ def tbl_explorer(
 
     # 2. Apply column subset
     col_names, col_dtypes, all_rows = _apply_column_subset(col_names, col_dtypes, all_rows, columns)
+    # Pandas and dictionaries also allow numbers, dates and tuples as names
+    col_names = [str(name) for name in col_names]
 
     # 3. Detect alignments
     alignments = _detect_alignments(col_dtypes)

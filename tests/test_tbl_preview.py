@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 import sys
+from html import unescape
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -204,6 +206,26 @@ class TestPandasIntegration:
         df = pd.DataFrame({"i": [1, None], "b": [None, True], "s": ["x", None]}).convert_dtypes()
         _, _, rows, _, _ = _normalize_data(df)
         assert rows == [[1, None, "x"], [None, True, None]]
+
+    @pytest.mark.parametrize("names", [[0, 1], ["x", "x"], [("a", "min"), ("a", "max")]])
+    def test_column_names_that_are_not_unique_text(self, names):
+        import pandas as pd
+        from great_docs import tbl_explorer, tbl_preview
+
+        df = pd.DataFrame([[1, "p"], [2, "q"]], columns=names)
+        for table in (tbl_preview(df), tbl_explorer(df)):
+            html = table.as_html()
+            labels = re.findall(r'"gd-tbl-colname">(.*?)</div>', html)
+            assert [unescape(label) for label in labels] == [str(name) for name in names]
+            assert re.findall(r'"gd-tbl-dtype"><em>(.*?)</em>', html) == ["i64", "str"]
+            assert _extract_data_cells(html) == [["1", "p"], ["2", "q"]]
+
+    def test_subset_by_numeric_name(self):
+        import pandas as pd
+        from great_docs._tables.preview import tbl_preview
+
+        df = pd.DataFrame([[1, 2, 3]])
+        assert _extract_data_cells(tbl_preview(df, columns=[2, 0]).as_html()) == [["3", "1"]]
 
 
 # ---------------------------------------------------------------------------
@@ -924,6 +946,16 @@ class TestArrowTableSupport:
         assert names == ["a", "b"]
         assert n == 3
         assert tbl_type == "arrow"
+
+    def test_arrow_table_with_a_repeated_name(self):
+        import pyarrow as pa
+        from great_docs._tables.preview import _normalize_data
+
+        tbl = pa.table([pa.array([1, 2]), pa.array(["x", None])], names=["a", "a"])
+        names, dtypes, rows, _, _ = _normalize_data(tbl)
+        assert names == ["a", "a"]
+        assert dtypes == ["i64", "str"]
+        assert rows == [[1, "x"], [2, None]]
 
     def test_arrow_table_dtypes(self):
         from great_docs._tables.preview import _arrow_dtype_short
