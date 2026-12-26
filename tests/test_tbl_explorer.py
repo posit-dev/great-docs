@@ -111,6 +111,14 @@ class TestSerializeValue:
             "Inf",
         ]
 
+    @needs_node
+    def test_page_writes_floats_as_the_static_table(self):
+        from great_docs._tables.preview import _format_cell
+
+        values = [0.1, 1e-4, 1.5e-5, -2.5e-8, 1.23e-10, 123456.789, 1e12, 1e20, -0.0, 2 / 3]
+        page = explore({"x": values})
+        assert [row[0] for row in page["rows"]] == [_format_cell(v) for v in values]
+
     def test_string_passthrough(self):
         assert _serialize_value("hello") == "hello"
 
