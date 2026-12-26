@@ -56,7 +56,7 @@ great-docs api-diff v0.9.0 v1.0.0 --json
 
 ## Tracking a Single Symbol
 
-Use `--symbol` to follow one function or class across every version:
+Use `--symbol` to follow one function, class or method (such as `GreatDocs.build`) across every version:
 
 ```{.bash filename="Terminal"}
 great-docs api-diff v0.1.0 v1.0.0 --symbol build

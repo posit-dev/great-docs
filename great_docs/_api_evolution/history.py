@@ -254,7 +254,8 @@ def symbol_history(
     project_root
         Root of the git repository.
     symbol_name
-        Name of the symbol to track (e.g., `"GreatDocs"`).
+        Name of the symbol to track, relative to the package (e.g., `"GreatDocs"` or
+        `"GreatDocs.build"`).
     package_name
         Python package name. Auto-detected if omitted.
     tags
@@ -275,10 +276,12 @@ def symbol_history(
 
     history = SymbolHistory(symbol_name=symbol_name, package_name=package_name)
     prev_info: SymbolInfo | None = None
+    # By default, snapshots hold only top-level exports, without methods or submodule members
+    documented = [symbol_name] if "." in symbol_name else None
 
     for tag in tags:
         tag_date = _get_tag_date(project_root, tag)
-        snap = snapshot_at_tag(project_root, tag, package_name)
+        snap = snapshot_at_tag(project_root, tag, package_name, documented_names=documented)
         if snap is None:
             continue
 

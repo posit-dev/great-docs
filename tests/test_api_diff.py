@@ -888,7 +888,7 @@ def test_symbol_history_to_dict_roundtrip_json():
 def test_tracks_across_versions(mock_snap, mock_tags):
     mock_tags.return_value = ["v1", "v2", "v3"]
 
-    def make_snap(root, tag, pkg):
+    def make_snap(root, tag, pkg, documented_names):
         sym_v1 = SymbolInfo(
             name="foo",
             kind="function",
@@ -925,7 +925,7 @@ def test_tracks_across_versions(mock_snap, mock_tags):
 def test_symbol_not_present(mock_snap, mock_tags):
     mock_tags.return_value = ["v1", "v2"]
 
-    def make_snap(root, tag, pkg):
+    def make_snap(root, tag, pkg, documented_names):
         return ApiSnapshot(version=tag, package_name="pkg", symbols={})
 
     mock_snap.side_effect = make_snap
@@ -941,7 +941,7 @@ def test_symbol_not_present(mock_snap, mock_tags):
 def test_symbol_added_later(mock_snap, mock_tags):
     mock_tags.return_value = ["v1", "v2"]
 
-    def make_snap(root, tag, pkg):
+    def make_snap(root, tag, pkg, documented_names):
         if tag == "v2":
             return ApiSnapshot(
                 version=tag,
@@ -966,7 +966,7 @@ def test_symbol_added_later(mock_snap, mock_tags):
 def test_symbol_removed(mock_snap, mock_tags):
     mock_tags.return_value = ["v1", "v2"]
 
-    def make_snap(root, tag, pkg):
+    def make_snap(root, tag, pkg, documented_names):
         if tag == "v1":
             return ApiSnapshot(
                 version=tag,
@@ -2893,6 +2893,17 @@ class TestSnapshotAtTagDeep:
         }
         assert set(s1.symbols) != set(s2.symbols)
 
+    def test_history_of_nested_symbols(self, tmp_path: Path):
+        """Methods and submodule members have a history, like top-level symbols."""
+        _init_two_tag_repo(tmp_path)
+        fit = symbol_history(tmp_path, "sub.Widget.fit", package_name="mypkg")
+        transform = symbol_history(tmp_path, "sub.Widget.transform", package_name="mypkg")
+
+        assert fit is not None and transform is not None
+        assert [entry.present for entry in fit.entries] == [True, True]
+        assert [entry.present for entry in transform.entries] == [False, True]
+        assert transform.entries[1].signature == "def sub.Widget.transform()"
+
     def test_tag_read_from_inside_the_project(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
@@ -3749,7 +3760,7 @@ def test_symbol_history_skip_none_snapshot(mock_date, mock_snap, mock_tags):
     mock_tags.return_value = ["v1", "v2", "v3"]
     mock_date.return_value = None
 
-    def make_snap(root, tag, pkg):
+    def make_snap(root, tag, pkg, documented_names):
         if tag == "v2":
             return None  # simulate extraction failure
         return ApiSnapshot(
