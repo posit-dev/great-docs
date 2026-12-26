@@ -106,7 +106,7 @@ def _symbol_info_for_dotted(pkg, dotted: str) -> SymbolInfo | None:
         parameters=_extract_parameters(obj) if kind in ("function", "class") else [],
         bases=_extract_bases(obj) if kind == "class" else [],
         decorators=_extract_decorators(obj) if kind in ("function", "class") else [],
-        is_async=getattr(obj, "is_async", False),
+        is_async="async" in obj.labels,
         return_annotation=_annotation_str(
             getattr(obj, "annotation", None) or getattr(obj, "returns", None)
         ),
