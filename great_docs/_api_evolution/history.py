@@ -8,9 +8,11 @@ from pathlib import Path
 from great_docs._api_evolution.compare import _diff_symbol
 from great_docs._api_evolution.model import (
     ApiSnapshot,
+    ParameterInfo,
     SymbolChange,
     SymbolInfo,
     _symbol_change_to_dict,
+    display_parameters,
 )
 from great_docs._api_evolution.snapshot import (
     _detect_package_name,
@@ -209,6 +211,24 @@ def build_timeline(
     return timeline
 
 
+def format_parameters(params: list[ParameterInfo]) -> str:
+    """Render the parameters of a signature, with its `/` and `*` markers."""
+    pieces: list[str] = []
+    kinds = [p.kind for p in params]
+    for i, p in enumerate(display_parameters(params)):
+        if p.kind == "KEYWORD_ONLY" and not {"KEYWORD_ONLY", "VAR_POSITIONAL"} & set(kinds[:i]):
+            pieces.append("*")
+        piece = p.name
+        if p.annotation:
+            piece += f": {p.annotation}"
+        if p.default is not None:
+            piece += f" = {p.default}"
+        pieces.append(piece)
+        if p.kind == "POSITIONAL_ONLY" and "POSITIONAL_ONLY" not in kinds[i + 1 :]:
+            pieces.append("/")
+    return ", ".join(pieces)
+
+
 def format_signature(info: SymbolInfo) -> str:
     """Render a human-readable signature string from a SymbolInfo."""
     if info.kind == "attribute":
@@ -219,15 +239,7 @@ def format_signature(info: SymbolInfo) -> str:
         return info.name
 
     # Function or class
-    parts: list[str] = []
-    for p in info.parameters:
-        piece = p.name
-        if p.annotation:
-            piece += f": {p.annotation}"
-        if p.default is not None:
-            piece += f" = {p.default}"
-        parts.append(piece)
-    params_str = ", ".join(parts)
+    params_str = format_parameters(info.parameters)
 
     prefix = ""
     if info.is_async:

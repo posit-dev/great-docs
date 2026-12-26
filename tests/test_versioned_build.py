@@ -1992,7 +1992,7 @@ class TestPruneMissingSidebarPages:
 
 
 # ---------------------------------------------------------------------------
-# _format_signature / _format_param
+# _format_signature
 # ---------------------------------------------------------------------------
 
 
@@ -2006,8 +2006,8 @@ class TestFormatSignature:
             {
                 "kind": "class",
                 "parameters": [
-                    type("P", (), {"name": "x", "annotation": "int", "default": None})(),
-                    type("P", (), {"name": "y", "annotation": "str", "default": "'hi'"})(),
+                    ParameterInfo(name="x", annotation="int"),
+                    ParameterInfo(name="y", annotation="str", default="'hi'"),
                 ],
                 "is_async": False,
                 "return_annotation": None,
@@ -2035,9 +2035,7 @@ class TestFormatSignature:
             (),
             {
                 "kind": "function",
-                "parameters": [
-                    type("P", (), {"name": "a", "annotation": None, "default": None})(),
-                ],
+                "parameters": [ParameterInfo(name="a")],
                 "is_async": False,
                 "return_annotation": "str",
             },
@@ -2719,6 +2717,28 @@ class TestRebuildApiFromSnapshotEdge:
         assert "reference/MyFunc.html" in pages
         assert (dest_dir / "reference" / "MyFunc.qmd").exists()
         assert (dest_dir / "reference" / "index.qmd").exists()
+
+    def test_fallback_page_names_variadic_parameters(self, tmp_path: Path):
+        params = [
+            ParameterInfo(name="args", default="()", kind="VAR_POSITIONAL"),
+            ParameterInfo(name="sep", default="','", kind="KEYWORD_ONLY"),
+            ParameterInfo(name="kwargs", default="{}", kind="VAR_KEYWORD"),
+        ]
+        snap_path = tmp_path / "snap.json"
+        ApiSnapshot(
+            version="0.2",
+            package_name="pkg",
+            symbols={"f": SymbolInfo(name="f", kind="function", parameters=params)},
+        ).save(snap_path)
+        dest_dir = tmp_path / "build"
+        dest_dir.mkdir()
+
+        _rebuild_api_from_snapshot(dest_dir, snap_path, _make_entry("0.2"), quarto_config={})
+
+        page = (dest_dir / "reference" / "f.qmd").read_text(encoding="utf-8")
+        assert "`def f(*args, sep = ',', **kwargs)`" in page
+        assert r"- **\*args**" in page
+        assert r"- **\*\*kwargs**" in page
 
     def test_fallback_pages_are_reference_pages(self, tmp_path: Path):
         """Fallback object and index pages carry the same body classes as rendered ones."""

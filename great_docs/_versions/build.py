@@ -908,7 +908,7 @@ def _rebuild_api_from_snapshot(
     :
         Relative paths of API pages, with `.html` extensions.
     """
-    from great_docs._api_evolution.model import ApiSnapshot
+    from great_docs._api_evolution.model import ApiSnapshot, display_parameters
     from great_docs._apiref.spec import SpecPage
 
     snap = ApiSnapshot.load(snapshot_path)
@@ -981,10 +981,11 @@ def _rebuild_api_from_snapshot(
         if sym.parameters:
             lines.append("## Parameters")
             lines.append("")
-            for p in sym.parameters:
+            for p in display_parameters(sym.parameters):
+                label = p.name.replace("*", r"\*")
                 ann = f": {p.annotation}" if p.annotation else ""
                 default = f" = {p.default}" if p.default else ""
-                lines.append(f"- **{p.name}**{ann}{default}")
+                lines.append(f"- **{label}**{ann}{default}")
             lines.append("")
 
         if sym.return_annotation:
@@ -1280,28 +1281,17 @@ def _write_snapshot_inventory(dest_dir: Path, snap: ApiSnapshot, config: Config)
 
 def _format_signature(name: str, sym) -> str:
     """Format a Python-like signature string from a SymbolInfo."""
+    from great_docs._api_evolution.history import format_parameters
+
+    params = format_parameters(sym.parameters)
     if sym.kind == "class":
-        if sym.parameters:
-            params = ", ".join(_format_param(p) for p in sym.parameters)
-            return f"class {name}({params})"
-        return f"class {name}"
+        return f"class {name}({params})" if params else f"class {name}"
     elif sym.kind == "function":
-        params = ", ".join(_format_param(p) for p in sym.parameters)
         ret = f" -> {sym.return_annotation}" if sym.return_annotation else ""
         prefix = "async " if sym.is_async else ""
         return f"{prefix}def {name}({params}){ret}"
     else:
         return name
-
-
-def _format_param(p) -> str:
-    """Format a single parameter for display."""
-    parts = [p.name]
-    if p.annotation:
-        parts.append(f": {p.annotation}")
-    if p.default:
-        parts.append(f" = {p.default}")
-    return "".join(parts)
 
 
 def _is_valid_ref_name(name: str, valid_symbols: set[str]) -> bool:

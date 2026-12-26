@@ -7,7 +7,7 @@ from pathlib import Path
 from string import punctuation
 
 from great_docs._api_evolution.history import SymbolHistory, symbol_history
-from great_docs._api_evolution.model import ParameterInfo
+from great_docs._api_evolution.model import ParameterInfo, display_parameters
 from great_docs._api_evolution.snapshot import list_version_tags
 from great_docs._translations import translate
 
@@ -83,7 +83,8 @@ class _EvolutionTable:
             if not entry.present or entry.symbol_info is None:
                 continue
             versions.append(entry.version)
-            parameters.append(_augment_params_with_separators(entry.symbol_info.parameters))
+            params = _augment_params_with_separators(entry.symbol_info.parameters)
+            parameters.append(display_parameters(params))
             returns.append(entry.symbol_info.return_annotation)
 
         rows: list[list[_Cell]] = []
