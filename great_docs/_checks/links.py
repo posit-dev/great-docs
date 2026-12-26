@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 import requests
 
+from .._source_refs import fenced_code_spans, inline_code_spans
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
@@ -261,8 +263,10 @@ def _urls_in(content: str, suffix: str) -> list[str]:
         # `{.gd-no-link}` excludes the same URL throughout the file, including unmarked repeats.
         excluded = {match.group(1) for match in _NO_LINK.finditer(content)}
         # Read markers before removing example code: a marker may follow a URL in inline code.
-        content = re.sub(r"```[^`]*```", "", content, flags=re.DOTALL)
-        content = re.sub(r"`[^`]+`", "", content)
+        visible = list(content)
+        for start, end in fenced_code_spans(content) + inline_code_spans(content):
+            visible[start:end] = " " * (end - start)
+        content = "".join(visible)
 
     if suffix == ".py":
         # Blank whole-line comments only; a `#` after code may sit inside a string

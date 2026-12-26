@@ -31,7 +31,7 @@ The link checker extracts URLs from these documentation sources and Python files
 
 Within page directories, paths with any part starting with `_` or `.` are skipped. Quarto does not render these paths. A `recipes/` directory is read only when a section lists it. Generated pages, such as the API reference and changelog, are not checked.
 
-In Python files, URLs on lines containing only comments are skipped.
+In `.qmd` and `.md` files, URLs in code blocks and inline code are skipped. In Python files, URLs on lines containing only comments are skipped.
 
 Each URL is checked with an HTTP HEAD request (falling back to GET if needed) to verify it returns a successful status code.
 
