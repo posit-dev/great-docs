@@ -1249,6 +1249,31 @@ class TestExpandVersionBadges:
         assert "## Widget [version-badge new]" in result
         assert "## render() [version-badge changed 0.2]" in result
 
+    def test_badges_inside_inline_code_not_expanded(self):
+        content = "`[version-badge new]` shows [version-badge new]\n"
+        entry = VersionEntry(tag="0.5", label="0.5")
+        result = expand_version_badges(content, entry)
+        assert result == (
+            '`[version-badge new]` shows <span class="gd-badge gd-badge-new">New in 0.5</span>\n'
+        )
+
+    def test_badges_after_a_stray_backtick_expanded(self):
+        """A backtick without a pair doesn't turn the next paragraph into code."""
+        content = "Press the ` key.\n\n[version-badge new]\n\nRun `build`.\n"
+        result = expand_version_badges(content, VersionEntry(tag="0.5", label="0.5"))
+        assert result.split("\n\n")[1] == '<span class="gd-badge gd-badge-new">New in 0.5</span>'
+
+    def test_expired_badges_inside_code_kept(self):
+        """An expired badge is removed from the text, but not from an example."""
+        from great_docs._versions.model import BadgeExpiry
+
+        versions = parse_versions_config(["0.5", "0.4", "0.3"])
+        content = "`[version-badge new 0.3]` [version-badge new 0.3]\n"
+        result = expand_version_badges(
+            content, versions[0], versions, BadgeExpiry(mode="releases", value=2)
+        )
+        assert result == "`[version-badge new 0.3]` \n"
+
 
 # ---------------------------------------------------------------------------
 # Upcoming status injection
@@ -1489,6 +1514,18 @@ class TestExpandVersionCallouts:
         content = "::: {.callout-note}\nNot a version callout.\n:::"
         result = expand_version_callouts(content, entry)
         assert result == content
+
+    def test_callouts_inside_code_blocks_not_converted(self):
+        entry = VersionEntry(tag="0.3", label="0.3.0")
+        example = (
+            "```{.markdown}\n"
+            '::: {.version-note version="0.3"}\nNew.\n:::\n\n'
+            '::: {.version-deprecated version="0.1"}\nOld.\n:::\n'
+            "```\n"
+        )
+        assert expand_version_callouts(example, entry) == example
+        result = expand_version_callouts(example + "\n::: {.version-note}\nNew.\n:::\n", entry)
+        assert result == example + '\n::: {.callout-note title="Added in 0.3.0"}\nNew.\n:::\n'
 
 
 # ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ from great_docs._build.ownership import (
 )
 from great_docs._content.naming import is_private_path
 from great_docs._content.pages import section_destination
+from great_docs._source_refs import fenced_code_spans, inline_code_spans
 from great_docs._subprocess import TEXT_MODE_KWARGS
 from great_docs._versions.model import (
     VersionEntry,
@@ -1673,6 +1674,36 @@ _VERSION_DEPRECATED_RE = _re.compile(
 )
 
 
+def _sub_outside_code(
+    pattern: _re.Pattern[str], replace: Callable[[_re.Match[str]], str], content: str
+) -> str:
+    """
+    Replace the matches of a pattern, leaving the ones in code as they are
+
+    Parameters
+    ----------
+    pattern
+        The pattern to search for.
+    replace
+        Function that returns the replacement for a match.
+    content
+        The `.qmd` file content.
+
+    Returns
+    -------
+    :
+        Content in which code blocks and inline code are unchanged.
+    """
+    code = fenced_code_spans(content) + inline_code_spans(content)
+
+    def _replace(m: _re.Match[str]) -> str:
+        if any(start <= m.start() < end for start, end in code):
+            return m.group(0)
+        return replace(m)
+
+    return pattern.sub(_replace, content)
+
+
 def expand_version_badges(
     content: str,
     entry: VersionEntry,
@@ -1686,7 +1717,8 @@ def expand_version_badges(
     If no version is specified in the marker, the current entry's label is used.
 
     When *expiry* is provided and a `new` badge is expired, the marker is removed entirely (no HTML
-    emitted). `changed` and `deprecated` badges are never affected by expiry.
+    emitted). `changed` and `deprecated` badges are never affected by expiry. Markers in code are
+    examples, so they aren't expanded.
 
     Parameters
     ----------
@@ -1736,39 +1768,7 @@ def expand_version_badges(
 
         return f'<span class="{css_class}">{label}</span>'
 
-    # Split content into code-block and non-code-block segments so that
-    # version-badge markers inside fenced code examples are left untouched.
-    _fence_re = _re.compile(r"^(`{3,}|~{3,})", _re.MULTILINE)
-    parts: list[str] = []
-    in_fence = False
-    fence_marker = ""
-    last_end = 0
-
-    for m_fence in _fence_re.finditer(content):
-        marker = m_fence.group(1)
-        if not in_fence:
-            # Opening fence — expand badges in the text before the fence
-            parts.append(_VERSION_BADGE_RE.sub(_replace, content[last_end : m_fence.start()]))
-            in_fence = True
-            fence_marker = marker[0] * len(marker)
-            last_end = m_fence.start()
-        else:
-            # Potential closing fence — must use same char and at least as many
-            if marker[0] == fence_marker[0] and len(marker) >= len(fence_marker):
-                # Include through end of this line (closing fence)
-                line_end = content.find("\n", m_fence.end())
-                if line_end == -1:
-                    line_end = len(content)
-                else:
-                    line_end += 1
-                parts.append(content[last_end:line_end])
-                last_end = line_end
-                in_fence = False
-                fence_marker = ""
-
-    # Remaining text after the last fence (or all text if no fences)
-    parts.append(_VERSION_BADGE_RE.sub(_replace, content[last_end:]))
-    return "".join(parts)
+    return _sub_outside_code(_VERSION_BADGE_RE, _replace, content)
 
 
 def expand_version_callouts(content: str, entry: VersionEntry) -> str:
@@ -1799,6 +1799,8 @@ def expand_version_callouts(content: str, entry: VersionEntry) -> str:
         Use `new_func()` instead.
         :::
 
+    Callouts in code blocks are examples, so they aren't converted.
+
     Parameters
     ----------
     content
@@ -1820,9 +1822,8 @@ def expand_version_callouts(content: str, entry: VersionEntry) -> str:
         version = m.group(1) or entry.label
         return f'::: {{.callout-warning title="Deprecated since {version}"}}'
 
-    result = _VERSION_NOTE_RE.sub(_replace_note, content)
-    result = _VERSION_DEPRECATED_RE.sub(_replace_deprecated, result)
-    return result
+    result = _sub_outside_code(_VERSION_NOTE_RE, _replace_note, content)
+    return _sub_outside_code(_VERSION_DEPRECATED_RE, _replace_deprecated, result)
 
 
 def _adjust_quarto_config_for_version(
