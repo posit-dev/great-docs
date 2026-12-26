@@ -315,9 +315,11 @@ def _diff_cli_command(path: str, old: CliCommandInfo, new: CliCommandInfo) -> Cl
     new_opts = {o.name: o for o in new.options}
 
     for name in sorted(set(new_opts) - set(old_opts)):
-        details.append(f"New option: {name}")
+        n = new_opts[name]
+        details.append(f"New {n.type}: {name}{' (required)' if n.required else ''}")
+        is_breaking = is_breaking or n.required
     for name in sorted(set(old_opts) - set(new_opts)):
-        details.append(f"Removed option: {name}")
+        details.append(f"Removed {old_opts[name].type}: {name}")
         is_breaking = True
     for name in sorted(set(old_opts) & set(new_opts)):
         o, n = old_opts[name], new_opts[name]

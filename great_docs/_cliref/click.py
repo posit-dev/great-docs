@@ -698,14 +698,6 @@ def extract_option(param: Any) -> CliOption | None:
 
     type_name = _type_name(param)
 
-    # Click marks an unset default with a sentinel object.
-    default = param.default
-    if default is None or (
-        type(default).__name__ in ("Sentinel", "_DEFAULT_SENTINEL")
-        or repr(default).startswith("Sentinel")
-    ):
-        default = None
-
     # Plain Click names a flag's type "BOOL" and Typer's vendored Click names it "boolean", so
     # suppress the type for every flag rather than match the name.
     opt_type = None if param.is_flag or type_name.upper() == "BOOL" else type_name.upper()
@@ -722,7 +714,7 @@ def extract_option(param: Any) -> CliOption | None:
         "name_display": ", ".join(names),
         "help": help_str,
         "type": opt_type,
-        "default": default,
+        "default": _declared_default(param),
         "required": param.required,
         "is_flag": param.is_flag,
         "multiple": param.multiple,
@@ -831,6 +823,28 @@ def _typer_type_descriptor(param: Any) -> Any | None:
     if getattr(param, "type", None) is not None:
         return None
     return getattr(param, "type_descriptor", None)
+
+
+def _declared_default(param: Any) -> Any | None:
+    """
+    Return a parameter's default, or `None` when it declares none
+
+    Parameters
+    ----------
+    param
+        The Click parameter.
+
+    Returns
+    -------
+    :
+        The default, without the sentinel object that Click uses for an unset one.
+    """
+    default = param.default
+    if type(default).__name__ in ("Sentinel", "_DEFAULT_SENTINEL") or repr(default).startswith(
+        "Sentinel"
+    ):
+        return None
+    return default
 
 
 def _type_name(param: Any) -> str:
@@ -1150,13 +1164,14 @@ def _snapshot_command(cmd: Any) -> CliCommandInfo:
         if kind == "option":
             # Use the longest option name (e.g. --verbose over -v)
             opt_name = max(param.opts, key=len) if param.opts else param.name or ""
+            default = _declared_default(param)
             options.append(
                 CliOptionInfo(
                     name=opt_name,
                     type="option",
                     is_flag=param.is_flag,
                     required=param.required,
-                    default=str(param.default) if param.default is not None else None,
+                    default=None if default is None else str(default),
                     help=param.help,
                 )
             )

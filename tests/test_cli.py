@@ -1504,6 +1504,40 @@ def test_api_diff_text_output(mock_diff, tmp_path, monkeypatch):
 
 
 @patch("great_docs._api_evolution.compare.api_diff")
+def test_api_diff_cli_changes(mock_diff, tmp_path, monkeypatch):
+    """api-diff reports changes to the commands when the Python API is the same."""
+    from great_docs._api_evolution.model import ApiDiff, CliChange
+
+    mock_diff.return_value = ApiDiff(
+        old_version="v1.0",
+        new_version="v2.0",
+        package_name="pkg",
+        cli_changes=[
+            CliChange(command="pkg new", change_type="added"),
+            CliChange(command="pkg old", change_type="removed", is_breaking=True),
+            CliChange(
+                command="pkg build",
+                change_type="changed",
+                details=["Removed option: --fast"],
+                is_breaking=True,
+            ),
+        ],
+    )
+    monkeypatch.chdir(tmp_path)
+    args = ["api-diff", "v1.0", "v2.0", "--project-path", "."]
+    text = CliRunner().invoke(cli, args)
+    data = json.loads(CliRunner().invoke(cli, [*args, "--json"]).output)
+
+    assert text.exit_code == 0
+    assert "No API changes" not in text.output
+    assert "+ pkg new\n" in text.output
+    assert "- pkg old  ⚠ BREAKING" in text.output
+    assert "~ pkg build  ⚠ BREAKING\n        Removed option: --fast" in text.output
+    assert "2 breaking change(s) detected" in text.output
+    assert data["summary"]["breaking"] == 2
+
+
+@patch("great_docs._api_evolution.compare.api_diff")
 def test_api_diff_json_output(mock_diff, tmp_path, monkeypatch):
     """api-diff --json outputs valid JSON."""
     from great_docs._api_evolution.model import ApiDiff

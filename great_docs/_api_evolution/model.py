@@ -266,10 +266,13 @@ class ApiDiff:
         return [c for c in self.removed + self.changed if c.is_breaking]
 
     @property
+    def breaking_count(self) -> int:
+        """Number of symbols and CLI commands with breaking changes."""
+        return len(self.breaking_changes) + sum(c.is_breaking for c in self.cli_changes)
+
+    @property
     def has_breaking_changes(self) -> bool:
-        if self.breaking_changes:
-            return True
-        return any(c.is_breaking for c in self.cli_changes)
+        return self.breaking_count > 0
 
     def to_dict(self) -> dict:
         d: dict = {
@@ -280,7 +283,7 @@ class ApiDiff:
                 "added": len(self.added),
                 "removed": len(self.removed),
                 "changed": len(self.changed),
-                "breaking": len(self.breaking_changes),
+                "breaking": self.breaking_count,
                 "cli_changes": len(self.cli_changes),
             },
             "added": [_symbol_change_to_dict(c) for c in self.added],

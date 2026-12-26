@@ -3632,6 +3632,22 @@ def test_diff_cli_command_new_option():
     assert not change.is_breaking
 
 
+def test_diff_cli_command_required_parameters():
+    """New required options and arguments break existing calls."""
+    new = CliCommandInfo(
+        name="serve",
+        options=[
+            CliOptionInfo(name="--port", required=True),
+            CliOptionInfo(name="path", type="argument", required=True),
+        ],
+    )
+    change = _diff_cli_command("serve", CliCommandInfo(name="serve"), new)
+
+    assert change is not None
+    assert change.details == ["New option: --port (required)", "New argument: path (required)"]
+    assert change.is_breaking is True
+
+
 def test_diff_cli_command_removed_option():
     """_diff_cli_command detects removed options (breaking)."""
     old_cmd = CliCommandInfo(name="serve", options=[CliOptionInfo(name="--port", type="option")])
@@ -3679,6 +3695,19 @@ def test_diff_cli_command_no_changes():
 
 
 # --- Unsupported snapshot objects ---
+
+
+def test_extract_snapshot_option_without_default():
+    """Click's marker for an unset default is not saved as the default."""
+    import click
+
+    cmd = click.Command(
+        "serve", params=[click.Option(["--port"]), click.Option(["--n"], default=1)]
+    )
+    snapshot = extract_snapshot(cmd)
+
+    assert snapshot is not None
+    assert [option.default for option in snapshot.options] == [None, "1"]
 
 
 def test_extract_snapshot_non_click_object():
