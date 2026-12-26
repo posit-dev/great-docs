@@ -727,7 +727,13 @@
     state.filteredRows.sort(function (a, b) {
       for (var i = 0; i < state.sortCols.length; i++) {
         var sc = state.sortCols[i];
-        var cmp = compareValues(a[sc.idx], b[sc.idx], state.columns[sc.idx].dtype);
+        var va = a[sc.idx], vb = b[sc.idx];
+        if (va == null || vb == null) {
+          // Nulls always last, in both directions
+          if (va == null && vb == null) continue;
+          return va == null ? 1 : -1;
+        }
+        var cmp = compareValues(va, vb, state.columns[sc.idx].dtype);
         if (cmp !== 0) return sc.dir === "asc" ? cmp : -cmp;
       }
       return 0;
@@ -735,11 +741,6 @@
   }
 
   function compareValues(a, b, dtype) {
-    // Nulls always last
-    if (a == null && b == null) return 0;
-    if (a == null) return 1;
-    if (b == null) return -1;
-
     var numericTypes = {
       i8: 1, i16: 1, i32: 1, i64: 1, u8: 1, u16: 1, u32: 1, u64: 1,
       f16: 1, f32: 1, f64: 1, dec: 1
@@ -754,8 +755,17 @@
       var da = new Date(a), db = new Date(b);
       return da.getTime() - db.getTime();
     }
+    if (dtype === "dur") {
+      return parseDuration(a) - parseDuration(b);
+    }
     // String: locale-aware comparison
     return String(a).localeCompare(String(b));
+  }
+
+  /** Return the seconds of a duration such as "1:30:00" or "-1 day, 23:00:00". */
+  function parseDuration(s) {
+    var m = /^(?:(-?\d+) days?,? )?\+?(\d+):(\d+):([\d.]+)$/.exec(s) || [];
+    return (m[1] || 0) * 86400 + m[2] * 3600 + m[3] * 60 + Number(m[4]);
   }
 
   // ── Filtering ──────────────────────────────────────────────
