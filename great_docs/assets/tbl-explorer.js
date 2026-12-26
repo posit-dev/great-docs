@@ -1119,11 +1119,23 @@
     if (typeof v === "boolean") return v ? "True" : "False";
     if (typeof v === "number") {
       if (!isFinite(v)) return v > 0 ? "Inf" : "-Inf";
-      // Match Python's %.12g
-      var s = v.toPrecision(12);
-      return s.indexOf("e") < 0 ? String(parseFloat(s)) : s.replace(/\.?0+e/, "e");
+      return formatG12(v);
     }
     return String(v);
+  }
+
+  // Python's %.12g, which `tbl_preview()` uses for the static table
+  function formatG12(v) {
+    if (v === 0) return 1 / v < 0 ? "-0" : "0";
+    var s = v.toExponential(11);
+    var exp = Number(s.slice(s.indexOf("e") + 1));
+    if (exp < -4 || exp >= 12) {
+      var abs = Math.abs(exp);
+      var mantissa = s.slice(0, s.indexOf("e")).replace(/\.?0+$/, "");
+      return mantissa + "e" + (exp < 0 ? "-" : "+") + (abs < 10 ? "0" : "") + abs;
+    }
+    s = v.toFixed(11 - exp);
+    return s.indexOf(".") < 0 ? s : s.replace(/\.?0+$/, "");
   }
 
   function escapeHTML(s) {
