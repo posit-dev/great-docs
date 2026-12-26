@@ -81,9 +81,8 @@ return {
             local escaped = arg:gsub("'", "'\\''")
             table.insert(parts, "'" .. escaped .. "'")
         end
-        local cmd = table.concat(parts, " ") .. " 2>&1"
-
-        local handle = io.popen(cmd)
+        -- The helper script's warnings go to Quarto's output, not to the page
+        local handle = io.popen(table.concat(parts, " "))
         if not handle then
             return pandoc.RawBlock(
                 "html",
@@ -95,7 +94,8 @@ return {
         local success = handle:close()
 
         if not success or result == "" then
-            local msg = result ~= "" and result or "unknown error"
+            local msg = result ~= "" and result or "the helper script failed"
+            quarto.log.warning("[tbl-preview] " .. msg)
             msg = msg:gsub("-->", "-- >")
             return pandoc.RawBlock(
                 "html",
