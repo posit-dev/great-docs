@@ -145,7 +145,7 @@ When embedding more than one table, set `css="false"` on all but the first to av
 The evolution table can be exported as JSON for use in CI pipelines, external tools, or custom rendering:
 
 ```{.bash filename="Terminal"}
-great-docs api-diff v0.1.0 v1.0.0 --symbol build --json > evolution.json
+great-docs api-diff v0.1.0 v1.0.0 --symbol build --table --json > evolution.json
 ```
 
 The schema of the evolution table JSON (obtained via `evolution_table_to_dict()`) is:
@@ -165,7 +165,8 @@ The schema of the evolution table JSON (obtained via `evolution_table_to_dict()`
       ]
     }
   ],
-  "returns": ["None", "None", "int", "int"]
+  "returns": ["None", "None", "int", "int"],
+  "dates": ["2023-03-10", "2023-06-22", "2023-11-05", "2024-02-14"]
 }
 ```
 
@@ -179,6 +180,7 @@ The schema of the evolution table JSON (obtained via `evolution_table_to_dict()`
 | `slots[].cells` | Array parallel to `versions` (one entry per column) |
 | `slots[].cells[]` | `{"name", "type", "default"}` or `null` if the slot didn't exist |
 | `returns` | Array parallel to `versions` with return types (`null` if none); omitted if no version has a return annotation |
+| `dates` | Array parallel to `versions` with release dates (`null` if unknown); omitted if no date is known |
 
 A `null` entry in `cells` means the parameter slot did not exist in that version (the function had fewer parameters).
 

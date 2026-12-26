@@ -1584,9 +1584,41 @@ def test_star_in_dict():
     hist = _make_kw_history()
     d = evolution_table_to_dict(hist, changes_only=False)
 
-    separators = [s for s in d["slots"] if "separator" in s]
-    assert len(separators) == 1
-    assert separators[0]["separator"] == "*"
+    # The `*` of v2 takes the slot of `b` in v1
+    assert [cell["name"] for cell in d["slots"][1]["cells"]] == ["b", "*"]
+
+
+def test_dict_renders_the_same_table():
+    """Keep every cell and date when a table is exported and read again."""
+    old = [
+        ParameterInfo(name="a", default="1"),
+        ParameterInfo(name="b", annotation="str", default="' = '"),
+    ]
+    new = [
+        ParameterInfo(name="a"),
+        ParameterInfo(name="c", default="1", kind="KEYWORD_ONLY"),
+        ParameterInfo(name="b", annotation="str", kind="KEYWORD_ONLY"),
+    ]
+    hist = SymbolHistory(
+        symbol_name="fn",
+        package_name="pkg",
+        entries=[
+            SymbolHistoryEntry(
+                version=version,
+                present=True,
+                symbol_info=SymbolInfo(name="fn", kind="function", parameters=params),
+                date=date,
+            )
+            for version, params, date in [("v1", old, "2024-01-15"), ("v2", new, None)]
+        ],
+    )
+    d = evolution_table_to_dict(hist, changes_only=False)
+
+    assert d["slots"][0]["cells"][0] == {"name": "a", "type": None, "default": "1"}
+    assert d["dates"] == ["2024-01-15", None]
+    assert render_evolution_table_from_dict(d, include_css=False) == evolution_table_html(
+        hist, changes_only=False
+    )
 
 
 def test_returns_label_in_table():

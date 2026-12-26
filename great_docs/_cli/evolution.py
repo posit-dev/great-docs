@@ -96,15 +96,22 @@ def api_diff_cmd(
       great-docs api-diff v0.1.0 v0.5.0 --symbol GreatDocs --changes-only
       great-docs api-diff v0.1.0 v0.5.0 --symbol GreatDocs --table
       great-docs api-diff v0.1.0 v0.5.0 --symbol GreatDocs --table --html
+      great-docs api-diff v0.1.0 v0.5.0 --symbol GreatDocs --table --json
     """
     import json
     import shutil
 
     from .._api_evolution.compare import api_diff
-    from .._api_evolution.history import build_dependency_graph, build_timeline, symbol_history
+    from .._api_evolution.history import (
+        SymbolHistory,
+        build_dependency_graph,
+        build_timeline,
+        symbol_history,
+    )
     from .._api_evolution.render import (
         evolution_table_html,
         evolution_table_text,
+        evolution_table_to_dict,
         timeline_to_mermaid,
     )
     from .._api_evolution.snapshot import (
@@ -150,7 +157,8 @@ def api_diff_cmd(
                 sys.exit(1)
 
             if json_output:
-                click.echo(json.dumps(hist.to_dict(changes_only=changes_only), indent=2))
+                to_dict = evolution_table_to_dict if table else SymbolHistory.to_dict
+                click.echo(json.dumps(to_dict(hist, changes_only=changes_only), indent=2))
             elif table:
                 if html:
                     click.echo(
