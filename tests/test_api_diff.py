@@ -340,6 +340,49 @@ def test_reorder_is_breaking():
     assert reorder[0].is_breaking is True
 
 
+@pytest.mark.parametrize(
+    "old, new, breaking",
+    [
+        ("a, *, b=1, c=2", "a, *, c=2, b=1", False),
+        ("a, *, b=1", "a, b=1", False),
+        ("a, /", "a", False),
+        ("a", "a, /", True),
+        ("a, b", "a, b=1", False),
+        ("a, b=1", "a, b", True),
+        ("a", "a, *, new", True),
+        ("a", "a, *, new=1", False),
+        ("a, b=1", "a, b=1, new=1", False),
+        ("a, b=1", "a, new=1, b=1", True),
+        ("a, *args", "a, new=1, *args", True),
+        ("*args, a=1", "a=1, *args", True),
+        ("a", "a, *args, **kwargs", False),
+    ],
+)
+def test_breaking_signature_changes(tmp_path, old, new, breaking):
+    snapshots = []
+    for version, signature in (("v1", old), ("v2", new)):
+        source = tmp_path / version
+        source.mkdir()
+        (source / "pkg.py").write_text(f"def f({signature}): ...\n", encoding="utf-8")
+        snapshots.append(snapshot_from_griffe("pkg", version, search_paths=[str(source)]))
+
+    assert diff_snapshots(*snapshots).has_breaking_changes is breaking
+
+
+def test_required_parameter_description():
+    old = [ParameterInfo(name="x", default="None")]
+    new = [ParameterInfo(name="x")]
+    (change,) = _diff_parameters(old, new)
+
+    assert _describe_param_change(change) == "⚠ Parameter 'x' is now required"
+
+
+def test_parameter_kinds_of_saved_snapshots():
+    param = ParameterInfo.from_dict({"name": "x", "kind": "keyword_only"})
+
+    assert param.kind == "KEYWORD_ONLY"
+
+
 def test_no_change():
     sym = SymbolInfo(name="foo", kind="function")
     result = _diff_symbol("foo", sym, sym)

@@ -28,7 +28,8 @@ class ParameterInfo:
             name=d["name"],
             annotation=d.get("annotation"),
             default=d.get("default"),
-            kind=d.get("kind", "POSITIONAL_OR_KEYWORD"),
+            # Snapshots saved by older versions have kinds in lowercase
+            kind=d.get("kind", "POSITIONAL_OR_KEYWORD").upper(),
         )
 
 

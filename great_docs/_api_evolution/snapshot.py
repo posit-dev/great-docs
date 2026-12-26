@@ -50,7 +50,7 @@ def _extract_parameters(obj) -> list[ParameterInfo]:
                 name=param.name,
                 annotation=_annotation_str(param.annotation),
                 default=str(param.default) if param.default is not None else None,
-                kind=param.kind.name,
+                kind=param.kind.name.upper(),
             )
         )
     return params
