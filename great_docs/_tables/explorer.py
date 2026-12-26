@@ -55,12 +55,16 @@ def _serialize_value(v: Any) -> Any:
     if isinstance(v, bool):
         return v
     if isinstance(v, int):
-        return v
+        # The page shows numbers with 12 digits, so send the longer integers as text
+        return v if abs(v) < 10**12 else str(v)
     if isinstance(v, float):
         import math
 
-        if math.isnan(v) or math.isinf(v):
-            return None  # JSON has no NaN/Inf
+        # JSON has no NaN/Inf
+        if math.isnan(v):
+            return None
+        if math.isinf(v):
+            return "Infinity" if v > 0 else "-Infinity"
         return v
     return str(v)
 
