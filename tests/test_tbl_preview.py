@@ -509,9 +509,15 @@ class TestTblPreviewFunction:
 
         data = {"a": [1], "b": [2], "c": [3]}
         result = tbl_preview(data, columns=["c", "a"])
-        html = result.as_html()
-        assert 'id="c"' in html
-        assert 'id="a"' in html
+        assert _extract_column_headers(result.as_html()) == ["c", "a"]
+
+    def test_only_the_table_has_an_id(self):
+        """A column id would take the links to a section with the same name."""
+        from great_docs import tbl_explorer, tbl_preview
+
+        for table in (tbl_preview, tbl_explorer):
+            html = table({"status": ["new"]}, id="t").as_html()
+            assert _re.findall(r'\sid="([^"]*)"', html) == ["gd-tbl-t"]
 
     def test_caption(self):
         from great_docs._tables.preview import tbl_preview
@@ -1545,7 +1551,7 @@ def _extract_data_cells(html: str) -> list[list[str]]:
 
 def _extract_column_headers(html: str) -> list[str]:
     """Extract data column names from rendered HTML."""
-    pattern = r'scope="col" id="([^"]*)"'
+    pattern = r'scope="col">(?:<div><div class="gd-tbl-colname">)?([^<]+)<'
     return _re.findall(pattern, html)
 
 
