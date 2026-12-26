@@ -120,8 +120,10 @@ _ARROW_DTYPE_SHORT: dict[str, str] = {
     "utf8": "str",
     "large_string": "str",
     "large_utf8": "str",
+    "string_view": "str",
     "binary": "bin",
     "large_binary": "bin",
+    "binary_view": "bin",
     "date32": "date",
     "date64": "date",
     "timestamp": "dtime",
@@ -351,6 +353,13 @@ def _from_parquet(
     except ImportError:
         pass
     try:
+        import pyarrow.parquet as pq
+
+        names, dtypes, rows, n, _ = _from_arrow(pq.read_table(path))
+        return names, dtypes, rows, n, "parquet"
+    except ImportError:
+        pass
+    try:
         import pandas as pd
 
         df = pd.read_parquet(path)
@@ -359,9 +368,8 @@ def _from_parquet(
     except ImportError:
         pass
     raise ImportError(
-        "Reading Parquet files requires Polars, Pandas+pyarrow, or "
-        "Pandas+fastparquet. Install one with: pip install polars  (or)  "
-        "pip install pandas pyarrow"
+        "Reading Parquet files requires Polars, PyArrow, or Pandas+fastparquet. "
+        "Install one with: pip install polars  (or)  pip install pyarrow"
     )
 
 
@@ -379,16 +387,15 @@ def _from_feather(
     except ImportError:
         pass
     try:
-        import pandas as pd
+        import pyarrow.feather as feather
 
-        df = pd.read_feather(path)
-        names, dtypes, rows, n, _ = _from_pandas(df)
+        names, dtypes, rows, n, _ = _from_arrow(feather.read_table(path))
         return names, dtypes, rows, n, fmt
     except ImportError:
         pass
     raise ImportError(
-        "Reading Feather/Arrow IPC files requires Polars or Pandas+pyarrow. "
-        "Install one with: pip install polars  (or)  pip install pandas pyarrow"
+        "Reading Feather/Arrow IPC files requires Polars or PyArrow. "
+        "Install one with: pip install polars  (or)  pip install pyarrow"
     )
 
 
@@ -1226,8 +1233,8 @@ def tbl_preview(
       badge
     - **Parquet file** (`.parquet`) — requires `polars`, `pandas`, or `pyarrow`; displays
       a purple *Parquet* badge
-    - **Feather / Arrow IPC file** (`.feather` or `.arrow`) — requires `polars`, `pandas`,
-      or `pyarrow`; displays an orange *Feather* badge
+    - **Feather / Arrow IPC file** (`.feather` or `.arrow`) — requires `polars` or `pyarrow`;
+      displays an orange *Feather* badge
     - **Dictionary** (column-oriented, `dict[str, list]`) — displays a gray *Table* badge
     - **List of dictionaries** (row-oriented, `list[dict]`) — displays a gray *Table* badge
 

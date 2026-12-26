@@ -1916,7 +1916,7 @@ class TestArrowDtypeShortFallback:
 
 
 # ---------------------------------------------------------------------------
-# Pandas fallback paths in file readers (Polars mocked away)
+# Fallback paths in file readers (Polars mocked away)
 # ---------------------------------------------------------------------------
 
 
@@ -2013,68 +2013,84 @@ class TestFromJsonlPandasFallback:
                 _from_jsonl(str(jsonl))
 
 
-class TestFromParquetPandasFallback:
-    """_from_parquet uses pandas when polars is unavailable."""
+class TestFromParquetFallbacks:
+    """_from_parquet uses pyarrow, then pandas, when polars is unavailable."""
 
     @pytest.fixture(autouse=True)
     def _require_both(self):
         pytest.importorskip("polars")
-        pytest.importorskip("pandas")
-        pytest.importorskip("pyarrow")  # Pandas needs pyarrow to read parquet
+        pytest.importorskip("pyarrow")
 
-    def test_parquet_falls_back_to_pandas(self, tmp_path: Path):
+    def test_parquet_falls_back_to_pyarrow(self, tmp_path: Path):
+        from datetime import date
+
         import polars as pl
         from great_docs._tables.preview import _from_parquet
 
         pq = tmp_path / "test.parquet"
-        pl.DataFrame({"a": [1, 2], "b": ["x", "y"]}).write_parquet(str(pq))
+        day = date(2024, 1, 5)
+        pl.DataFrame({"a": [1, None], "b": ["x", "y"], "c": [day, None]}).write_parquet(str(pq))
 
         with patch.dict(sys.modules, {"polars": None}):
             names, dtypes, rows, n, tbl_type = _from_parquet(str(pq))
 
-        assert names == ["a", "b"]
+        assert names == ["a", "b", "c"]
+        assert dtypes == ["i64", "str", "date"]
+        assert rows == [[1, "x", day], [None, "y", None]]
         assert n == 2
         assert tbl_type == "parquet"
 
-    def test_parquet_both_missing_raises(self, tmp_path: Path):
+    def test_parquet_pandas_fallback_via_mock(self, tmp_path: Path):
+        """Without polars and pyarrow, falls back to pandas, which can use fastparquet."""
+        from great_docs._tables.preview import _from_parquet
+
+        mock_pd = MagicMock()
+        mock_from_pandas = MagicMock(return_value=(["col1"], ["i64"], [[1]], 1, "pandas"))
+
+        with (
+            patch.dict(sys.modules, {"polars": None, "pyarrow": None, "pandas": mock_pd}),
+            patch("great_docs._tables.preview._from_pandas", mock_from_pandas),
+        ):
+            result = _from_parquet(tmp_path / "data.parquet")
+
+        assert result == (["col1"], ["i64"], [[1]], 1, "parquet")
+
+    def test_parquet_all_missing_raises(self, tmp_path: Path):
         import polars as pl
         from great_docs._tables.preview import _from_parquet
 
         pq = tmp_path / "test.parquet"
         pl.DataFrame({"a": [1]}).write_parquet(str(pq))
 
-        with patch.dict(sys.modules, {"polars": None, "pandas": None}):
+        with patch.dict(sys.modules, {"polars": None, "pyarrow": None, "pandas": None}):
             with pytest.raises(ImportError, match="Parquet"):
                 _from_parquet(str(pq))
 
 
-class TestFromFeatherPandasFallback:
-    """_from_feather uses pandas when polars is unavailable."""
+class TestFromFeatherPyArrowFallback:
+    """_from_feather uses pyarrow when polars is unavailable."""
 
     @pytest.fixture(autouse=True)
     def _require_both(self):
         pytest.importorskip("polars")
-        pytest.importorskip("pandas")
-        pytest.importorskip("pyarrow")  # Pandas needs pyarrow to read feather
+        pytest.importorskip("pyarrow")
 
-    def test_feather_falls_back_to_pandas(self, tmp_path: Path):
+    def test_feather_falls_back_to_pyarrow(self, tmp_path: Path):
+        from datetime import date
+
         import polars as pl
         from great_docs._tables.preview import _from_feather
 
         feather = tmp_path / "test.feather"
-        pl.DataFrame({"a": [1, 2], "b": ["x", "y"]}).write_ipc(str(feather))
+        day = date(2024, 1, 5)
+        pl.DataFrame({"a": [1, None], "b": ["x", "y"], "c": [day, None]}).write_ipc(str(feather))
 
-        try:
-            with patch.dict(sys.modules, {"polars": None}):
-                names, dtypes, rows, n, tbl_type = _from_feather(str(feather))
-        except Exception as exc:
-            # Skip if the test environment has a pyarrow extension-type conflict
-            # (can happen when polars and pandas both use pyarrow in the same session)
-            if "already defined" in str(exc) or "ArrowKeyError" in type(exc).__name__:
-                pytest.skip(f"pyarrow extension-type conflict in test env: {exc}")
-            raise
+        with patch.dict(sys.modules, {"polars": None}):
+            names, dtypes, rows, n, tbl_type = _from_feather(str(feather))
 
-        assert names == ["a", "b"]
+        assert names == ["a", "b", "c"]
+        assert dtypes == ["i64", "str", "date"]
+        assert rows == [[1, "x", day], [None, "y", None]]
         assert n == 2
         assert tbl_type == "feather"
 
@@ -2085,26 +2101,9 @@ class TestFromFeatherPandasFallback:
         feather = tmp_path / "test.feather"
         pl.DataFrame({"a": [1]}).write_ipc(str(feather))
 
-        with patch.dict(sys.modules, {"polars": None, "pandas": None}):
+        with patch.dict(sys.modules, {"polars": None, "pyarrow": None}):
             with pytest.raises(ImportError, match="Feather"):
                 _from_feather(str(feather))
-
-    def test_feather_pandas_fallback_via_mock(self, tmp_path: Path):
-        """When polars unavailable, falls back to pandas read_feather."""
-        from great_docs._tables.preview import _from_feather
-
-        mock_df = MagicMock()
-        mock_from_pandas = MagicMock(return_value=(["col1"], ["int64"], [[1]], 1, "feather"))
-        mock_pd = MagicMock()
-        mock_pd.read_feather = MagicMock(return_value=mock_df)
-
-        with (
-            patch.dict(sys.modules, {"polars": None, "pandas": mock_pd}),
-            patch("great_docs._tables.preview._from_pandas", mock_from_pandas),
-        ):
-            result = _from_feather(tmp_path / "data.feather")
-
-        assert result[0] == ["col1"]
 
 
 # ---------------------------------------------------------------------------

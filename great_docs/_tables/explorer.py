@@ -980,8 +980,8 @@ def tbl_explorer(
       badge
     - **Parquet file** (`.parquet`) — requires `polars`, `pandas`, or `pyarrow`; displays
       a purple *Parquet* badge
-    - **Feather / Arrow IPC file** (`.feather` or `.arrow`) — requires `polars`, `pandas`,
-      or `pyarrow`; displays an orange *Feather* badge
+    - **Feather / Arrow IPC file** (`.feather` or `.arrow`) — requires `polars` or `pyarrow`;
+      displays an orange *Feather* badge
     - **Dictionary** (column-oriented, `dict[str, list]`) — displays a gray *Table* badge
     - **List of dictionaries** (row-oriented, `list[dict]`) — displays a gray *Table* badge
 
