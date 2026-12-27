@@ -4,6 +4,7 @@ Compose a generated agent skill from package and documentation facts
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, cast
 
 from yaml12 import format_yaml
@@ -79,7 +80,9 @@ def compose(
         package_name.replace("_", "-") if package_name else ""
     )
 
-    skill_name = install_name.lower()[:64] if install_name else "package"
+    # A project with no Python package, such as a Blood workspace, takes its name from the site.
+    site_name = re.sub(r"[^a-z0-9]+", "-", (config.display_name or "").lower()).strip("-")
+    skill_name = (install_name.lower() or site_name)[:64] or "package"
 
     desc_parts: list[str] = []
     if description:
