@@ -1,0 +1,17 @@
+/// Units of length, and how many metres each is.
+namespace demo.units
+
+/// A unit of length.
+@derive(Eq, Show)
+pub enum Unit {
+    Metre
+    Foot
+}
+
+/// Metres in one `u`.
+pub fn metres(u: Unit) -> f64 {
+    match u {
+        Unit.Metre => 1.0,
+        Unit.Foot => 0.3048,
+    }
+}

@@ -38,6 +38,8 @@ display_name: null
 # : python - (default) Python package; enables the PyPI link
 # : go - Go CLI/library; disables the PyPI link by default
 # : rust - Rust CLI/library; disables the PyPI link by default
+# : blood - Blood workspace or package; writes its API reference with the
+#   `blood` toolchain and disables the PyPI link by default
 # : type(list) - mixed project, e.g. [python, go]
 project_type: python
 
@@ -208,6 +210,16 @@ go_cli:
 # support --help.
 rust_cli:
   enabled: false # Enable Rust CLI documentation (default: false)
+
+# Blood API Reference
+# -------------------
+# Used when `project_type` includes `blood`. Reads the workspace's packages,
+# or the lone package at the project root, with `blood map` and `blood show`.
+# A package with an `entry` is a program and is left out unless named.
+blood:
+  executable: null # The `blood` program (default: on PATH, else ~/.blood/bin/blood)
+  packages: [] # Packages to document, in order (default: every library package)
+  exclude: [] # Package or item names to leave out; `*` and `?` are wildcards
 
 # MCP Server Documentation
 # ------------------------

@@ -194,7 +194,7 @@ def test_automatic_selection_rejects_configs_in_two_conventional_directories(
 
 @pytest.mark.parametrize(
     "manifest",
-    ["pyproject.toml", "setup.py", "go.mod", "Cargo.toml"],
+    ["pyproject.toml", "setup.py", "go.mod", "Cargo.toml", "workspace.blood", "package.blood"],
 )
 def test_nested_invocation_discovers_supported_manifest(
     tmp_path: Path,

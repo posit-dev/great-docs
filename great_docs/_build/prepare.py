@@ -153,6 +153,8 @@ def build_directory(
 
     # Quarto resolves the signature grammar relative to the build directory.
     _ = shutil.copy2(_ASSETS / "pythonsignature.xml", build_dir / "pythonsignature.xml")
+    if config.is_blood_project:
+        _ = shutil.copy2(_ASSETS / "blood.xml", build_dir / "blood.xml")
 
     demo_json_src = _ASSETS / "api-evolution-demo.json"
     if demo_json_src.exists():

@@ -9259,7 +9259,7 @@ def test_build_skill_md_error_handled(tmp_path, capsys):
 
 def test_build_log_numbers_every_step(tmp_path, capsys):
     """
-    Check that the log numbers all twenty-four steps in order and reports all of them as run
+    Check that the log numbers all twenty-five steps in order and reports all of them as run
     """
     docs = _buildable_docs(tmp_path)
 
@@ -9268,7 +9268,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
 
     out = capsys.readouterr().out
     headings = re.findall(r"Step\s+(\d+)/(\d+) \S (.+?) [━-]", out)
-    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 24) for n in range(1, 25)]
+    assert [(int(n), int(total)) for n, total, _ in headings] == [(n, 25) for n in range(1, 26)]
     assert [title for *_, title in headings] == [
         "Prepare build directory",
         "Configure API reference",
@@ -9277,6 +9277,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Generate CLI reference",
         "Generate Go CLI reference",
         "Generate Rust CLI reference",
+        "Generate Blood API reference",
         "Generate MCP server reference",
         "Process User Guide",
         "Process custom sections",
@@ -9295,7 +9296,7 @@ def test_build_log_numbers_every_step(tmp_path, capsys):
         "Write the WebMCP manifest",
         "Generate SEO files",
     ]
-    assert "Build complete — 24/24 steps" in out
+    assert "Build complete — 25/25 steps" in out
 
 
 def test_discover_with_explicit_cli_module(tmp_path):

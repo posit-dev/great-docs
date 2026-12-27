@@ -33,6 +33,7 @@ $label-mcp-resource-color: #3cb44b;
 $label-mcp-resource-template-color: #f032e6;
 $label-mcp-prompt-color: #4363d8;
 $label-mcp-color: mix($primary, $purple-600, 20%);
+$label-package-color: mix($primary, $gray-600, 20%);
 
 $signature-background-color: shade-color(tint-color($primary, 96%), 2%);
 
@@ -366,6 +367,12 @@ h4 span.doc-object-name {
   font-weight: 600;
 }
 
+// A Blood package page links its manifest with no usage label beside it.
+.doc-usage-source.doc-package-source {
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+
 .doc-signature div.sourceCode {
   margin-top: 0.15rem;
   border-radius: 0 !important;
@@ -586,6 +593,8 @@ $all_labels: (
   protocol,
   abc,
   enum,
+  struct,
+  trait,
   method,
   classmethod,
   staticmethod,
@@ -602,9 +611,10 @@ $all_labels: (
   mcp-resource,
   mcp-resource-template,
   mcp-prompt,
-  mcp
+  mcp,
+  package
 );
-$class-like-labels: (class, dataclass, namedtuple, typeddict, protocol, abc, enum);
+$class-like-labels: (class, dataclass, namedtuple, typeddict, protocol, abc, enum, struct, trait);
 $method-like-labels: (method, classmethod, staticmethod);
 
 @mixin dark-doc-label-colours($colour) {
@@ -682,6 +692,10 @@ $method-like-labels: (method, classmethod, staticmethod);
 
 :is(.content, .quarto-secondary-nav-title) span.doc-label-typevar::after {
   @include doc-label-colours($label-typevar-color);
+}
+
+:is(.content, .quarto-secondary-nav-title) span.doc-label-package::after {
+  @include doc-label-colours($label-package-color);
 }
 
 :is(.content, .quarto-secondary-nav-title) span.doc-label-cli::after {
@@ -940,7 +954,7 @@ html:not(.theme-loaded) body {
 
 /* Keep reference object titles compact. The desktop `h1.title` rule otherwise
    gives 1.25rem text a 2.3rem line height. */
-.doc-py-api-page h1.title {
+:is(.doc-py-api-page, .doc-blood-api-page) h1.title {
     margin-top: 0.5rem;
     border-bottom: none;
     padding-bottom: 0;
@@ -949,7 +963,7 @@ html:not(.theme-loaded) body {
 
 /* Keep the end rule in the reference content column. Stretching its grid item
    to the full row height preserves the gap above the footer. */
-.doc-py-api-page #quarto-content::after {
+:is(.doc-py-api-page, .doc-blood-api-page) #quarto-content::after {
     content: "";
     grid-column: body-content-start / body-content-end;
     border-top: 1px solid;
@@ -973,35 +987,36 @@ code span.sig-name {
 }
 
 /* CLI and MCP pages also use `.doc-signature` for Bash and JSON blocks.
-   Scope signature token colours to `pythonsignature`. Each rule also names
+   Scope signature token colours to `pythonsignature`, and to `blood` for the
+   declarations of a Blood reference. Each rule also names
    the `hl-*` class that Quarto 2 (experimental) writes for the token. */
 
 /* Callable name, such as `add_node` in `Graph.add_node`. */
-.doc-signature pre.pythonsignature :is(span.fu, span.hl-function) {
+.doc-signature :is(pre.pythonsignature, pre.blood) :is(span.fu, span.hl-function) {
     color: #4758AB;
     font-weight: 600;
 }
 
 /* Class name, such as `Graph` in `Graph.add_node`. */
-.doc-signature pre.pythonsignature :is(span.dt, span.hl-type) {
+.doc-signature :is(pre.pythonsignature, pre.blood) :is(span.dt, span.hl-type) {
     color: #0e84b5;
     font-weight: 600;
 }
 
 /* `None` constant. */
-.doc-signature pre.pythonsignature :is(span.cn, span.hl-constant) {
+.doc-signature :is(pre.pythonsignature, pre.blood) :is(span.cn, span.hl-constant) {
     color: #7D4E9E;
     font-weight: 500;
 }
 
 /* `True` and `False` constants. */
-.doc-signature pre.pythonsignature :is(span.bn, span.hl-boolean) {
+.doc-signature :is(pre.pythonsignature, pre.blood) :is(span.bn, span.hl-boolean) {
     color: #0077AA;
     font-weight: 600;
 }
 
 /* Operators, such as `=`, `**` and `->`. */
-.doc-signature pre.pythonsignature :is(span.op, span.hl-operator) {
+.doc-signature :is(pre.pythonsignature, pre.blood) :is(span.op, span.hl-operator) {
     color: #D14D00;
     font-weight: 500;
 }
@@ -2704,7 +2719,7 @@ div.sourceCode:hover > .gd-code-nav .gd-code-copy,
         padding-right: 0.4em;
     }
 
-    body.doc-py-api-page .quarto-secondary-nav-title::before {
+    body:is(.doc-py-api-page, .doc-blood-api-page) .quarto-secondary-nav-title::before {
         content: var(--gd-nav-prefix-api, "API") " /";
     }
 
@@ -4289,23 +4304,23 @@ body.quarto-dark code span.sig-name {
     color: var(--gd-syn-name) !important;
 }
 
-body.quarto-dark .doc-signature pre.pythonsignature :is(span.fu, span.hl-function) {
+body.quarto-dark .doc-signature :is(pre.pythonsignature, pre.blood) :is(span.fu, span.hl-function) {
     color: var(--gd-syn-name) !important;
 }
 
-body.quarto-dark .doc-signature pre.pythonsignature :is(span.dt, span.hl-type) {
+body.quarto-dark .doc-signature :is(pre.pythonsignature, pre.blood) :is(span.dt, span.hl-type) {
     color: var(--gd-syn-class) !important;
 }
 
-body.quarto-dark .doc-signature pre.pythonsignature :is(span.cn, span.hl-constant) {
+body.quarto-dark .doc-signature :is(pre.pythonsignature, pre.blood) :is(span.cn, span.hl-constant) {
     color: var(--gd-syn-none) !important;
 }
 
-body.quarto-dark .doc-signature pre.pythonsignature :is(span.bn, span.hl-boolean) {
+body.quarto-dark .doc-signature :is(pre.pythonsignature, pre.blood) :is(span.bn, span.hl-boolean) {
     color: var(--gd-syn-bool) !important;
 }
 
-body.quarto-dark .doc-signature pre.pythonsignature :is(span.op, span.hl-operator) {
+body.quarto-dark .doc-signature :is(pre.pythonsignature, pre.blood) :is(span.op, span.hl-operator) {
     color: var(--gd-syn-operator) !important;
 }
 

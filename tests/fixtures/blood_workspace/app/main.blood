@@ -1,0 +1,6 @@
+namespace demo.app
+
+pub fn main() -> u8 {
+    let s = demo.shapes.circle(demo.shapes.Point { x: 0.0, y: 0.0 }, 1.0)
+    if demo.shapes.Shape.is_empty(s) { 1 } else { 0 }
+}

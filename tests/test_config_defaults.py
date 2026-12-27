@@ -53,6 +53,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     },
     "go_cli": {"enabled": False},
     "rust_cli": {"enabled": False},
+    # Added after the snapshot: how a Blood project's API reference is read.
+    "blood": {"executable": None, "packages": [], "exclude": []},
     "mcp": {"enabled": True, "module": None, "server_var": None, "name": None, "categories": {}},
     "dark_mode_toggle": True,
     "authors": [],

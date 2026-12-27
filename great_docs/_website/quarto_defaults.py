@@ -221,6 +221,9 @@ def register_site(
         grammars = [grammars]
     if "pythonsignature.xml" not in grammars:
         grammars.append("pythonsignature.xml")
+    # Pandoc has no Blood grammar of its own.
+    if config.is_blood_project and "blood.xml" not in grammars:
+        grammars.append("blood.xml")
     html["syntax-definitions"] = grammars
 
     if config.css:

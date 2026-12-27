@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Blood, for the signatures and code blocks of a Blood project's API reference.
+  The keywords follow the TextMate grammar in the Blood repository
+  (editors/textmate/blood.tmLanguage.json).
+-->
+<!DOCTYPE language>
+<language name="Blood" section="Sources" version="1" kateversion="5.0" extensions="*.blood">
+  <highlighting>
+    <list name="declarations">
+      <item>fn</item><item>struct</item><item>enum</item><item>trait</item><item>impl</item>
+      <item>service</item><item>layer</item><item>bundle</item><item>type</item><item>test</item>
+      <item>prop</item><item>namespace</item><item>let</item><item>const</item>
+    </list>
+    <list name="modifiers">
+      <item>pub</item><item>priv</item><item>mut</item><item>move</item><item>view</item>
+      <item>linear</item><item>shareable</item><item>extern</item><item>default</item><item>dyn</item>
+    </list>
+    <list name="clauses">
+      <item>requires</item><item>ensures</item><item>needs</item><item>fails</item>
+      <item>where</item><item>from</item><item>is</item><item>assert</item><item>fail</item>
+      <item>quote</item>
+    </list>
+    <list name="control">
+      <item>if</item><item>else</item><item>match</item><item>loop</item><item>while</item>
+      <item>for</item><item>in</item><item>continue</item><item>return</item><item>break</item>
+      <item>try</item><item>catch</item><item>defer</item><item>errdefer</item><item>provide</item>
+    </list>
+    <list name="constants">
+      <item>true</item><item>false</item>
+    </list>
+    <list name="selves">
+      <item>self</item><item>Self</item>
+    </list>
+    <list name="scalars">
+      <item>bool</item><item>str</item><item>u8</item><item>u16</item><item>u32</item>
+      <item>u64</item><item>i8</item><item>i16</item><item>i32</item><item>i64</item>
+      <item>f16</item><item>f32</item><item>f64</item>
+    </list>
+    <contexts>
+      <context name="Start" attribute="Normal" lineEndContext="#stay">
+        <StringDetect attribute="Doc Comment" String="///" context="Doc Comment"/>
+        <Detect2Chars attribute="Comment" char="/" char1="/" context="Comment"/>
+        <RegExpr attribute="Attribute" String="@[A-Za-z_][A-Za-z0-9_]*"/>
+        <RegExpr attribute="String" String="r(#*)&quot;" context="Raw String"/>
+        <DetectChar attribute="String" char="&quot;" context="String"/>
+        <RegExpr attribute="Char" String="'(\\.|[^'\\])'"/>
+        <keyword attribute="Keyword" String="declarations"/>
+        <keyword attribute="Keyword" String="modifiers"/>
+        <keyword attribute="Keyword" String="clauses"/>
+        <keyword attribute="Control Flow" String="control"/>
+        <keyword attribute="Constant" String="constants"/>
+        <keyword attribute="Self" String="selves"/>
+        <keyword attribute="Type" String="scalars"/>
+        <RegExpr attribute="Hex" String="\b0x[0-9A-Fa-f_]+([iu](8|16|32|64))?\b"/>
+        <RegExpr attribute="Hex" String="\b0b[01_]+([iu](8|16|32|64))?\b"/>
+        <RegExpr attribute="Float" String="\b\d[\d_]*(\.\d[\d_]*([eE][+-]?\d+)?|[eE][+-]?\d+)(f16|f32|f64)?\b"/>
+        <RegExpr attribute="Int" String="\b\d[\d_]*([iu](8|16|32|64)|f16|f32|f64)?\b"/>
+        <RegExpr attribute="Function" String="\b[a-z_][A-Za-z0-9_]*(?=\s*\()"/>
+        <RegExpr attribute="Type" String="\b[A-Z][A-Za-z0-9_]*\b"/>
+        <RegExpr attribute="Normal" String="\b[A-Za-z_][A-Za-z0-9_]*\b"/>
+        <AnyChar attribute="Operator" String="=+-*/%&lt;&gt;!&amp;|^~?:"/>
+      </context>
+      <context name="Comment" attribute="Comment" lineEndContext="#pop"/>
+      <context name="Doc Comment" attribute="Doc Comment" lineEndContext="#pop"/>
+      <context name="String" attribute="String" lineEndContext="#stay">
+        <RegExpr attribute="Escape" String="\\(u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)"/>
+        <Detect2Chars attribute="Interpolation" char="$" char1="(" context="Interpolation"/>
+        <RegExpr attribute="Interpolation" String="\$[A-Za-z_][A-Za-z0-9_]*"/>
+        <DetectChar attribute="String" char="&quot;" context="#pop"/>
+      </context>
+      <context name="Raw String" attribute="String" lineEndContext="#stay" dynamic="true">
+        <StringDetect attribute="String" String="&quot;%1" dynamic="true" context="#pop"/>
+      </context>
+      <context name="Interpolation" attribute="Normal" lineEndContext="#stay">
+        <DetectChar attribute="Interpolation" char=")" context="#pop"/>
+        <IncludeRules context="Start"/>
+      </context>
+    </contexts>
+    <itemDatas>
+      <itemData name="Normal" defStyleNum="dsNormal"/>
+      <itemData name="Keyword" defStyleNum="dsKeyword"/>
+      <itemData name="Control Flow" defStyleNum="dsControlFlow"/>
+      <itemData name="Constant" defStyleNum="dsConstant"/>
+      <itemData name="Self" defStyleNum="dsVariable"/>
+      <itemData name="Type" defStyleNum="dsDataType"/>
+      <itemData name="Function" defStyleNum="dsFunction"/>
+      <itemData name="Attribute" defStyleNum="dsAttribute"/>
+      <itemData name="Int" defStyleNum="dsDecVal"/>
+      <itemData name="Hex" defStyleNum="dsBaseN"/>
+      <itemData name="Float" defStyleNum="dsFloat"/>
+      <itemData name="String" defStyleNum="dsString"/>
+      <itemData name="Char" defStyleNum="dsChar"/>
+      <itemData name="Escape" defStyleNum="dsSpecialChar"/>
+      <itemData name="Interpolation" defStyleNum="dsSpecialChar"/>
+      <itemData name="Comment" defStyleNum="dsComment"/>
+      <itemData name="Doc Comment" defStyleNum="dsDocumentation"/>
+      <itemData name="Operator" defStyleNum="dsOperator"/>
+    </itemDatas>
+  </highlighting>
+  <general>
+    <comments>
+      <comment name="singleLine" start="//"/>
+    </comments>
+    <keywords casesensitive="1"/>
+  </general>
+</language>

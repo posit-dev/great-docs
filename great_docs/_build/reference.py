@@ -1,8 +1,8 @@
 """
 Build steps for reference pages and cross-reference links
 
-Write API, Click, Go CLI, Rust CLI and MCP reference pages with their sidebars and navbar
-links. Keep the Python API reference on the build state for the text export and
+Write API, Blood API, Click, Go CLI, Rust CLI and MCP reference pages with their sidebars and
+navbar links. Keep the Python API reference on the build state for the text export and
 interlinks, and close a failed attempt before retrying. Index documented names to resolve
 cross-reference links. A selected member that cannot be imported is documented from static
 analysis. An API reference extension error stops the build; only other failures of dynamic
@@ -43,6 +43,7 @@ __all__ = [
     "add_api_block",
     "api",
     "api_config",
+    "blood_api",
     "cli",
     "copy_directory_metadata",
     "go_cli",
@@ -450,6 +451,80 @@ def rust_cli(run: Run, config: Config, layout: Layout) -> Outcome:
         return Skipped("Rust CLI introspection failed (is 'cargo' on PATH?)")
     return _write_cli_pages(
         run, config, layout, cli_info, "Rust CLI", f" ({project.binary_names[0]})"
+    )
+
+
+def blood_api(run: Run, config: Config, layout: Layout) -> Outcome:
+    """
+    Write the API reference of a Blood workspace or package
+
+    Parameters
+    ----------
+    run
+        The current build, which supplies the repository for source links and records the
+        pages' sidebar and navbar link.
+    config
+        The project's configuration, including the `blood` settings.
+    layout
+        The project's directories. The package root holds `workspace.blood` or
+        `package.blood`.
+
+    Returns
+    -------
+    :
+        The result line or skip reason. Links that name nothing and items without a doc are
+        reported as warnings.
+
+    Raises
+    ------
+    BloodError
+        If `blood` cannot be found, fails or gives output that cannot be read.
+    """
+    if not config.is_blood_project:
+        return Skipped("not a Blood project")
+    if not config.reference_enabled:
+        return Skipped("API reference disabled")
+    from .._langref import blood, blood_signature
+    from .._langref import render as langref_render
+
+    root = layout.package_root
+    if not blood.is_blood_project(root):
+        return Skipped(f"no {blood.WORKSPACE_FILE} or {blood.PACKAGE_FILE} in {root}")
+    executable = blood.find_executable(config.blood_executable)
+    if executable is None:
+        raise blood.BloodError(
+            "No `blood` program on PATH or in ~/.blood/bin; set `blood.executable`"
+        )
+    api = blood.read(
+        root,
+        executable=executable,
+        packages=config.blood_packages,
+        exclude=config.blood_exclude,
+        report=print_warning,
+    )
+    if not api.packages:
+        return "No Blood packages to document"
+    links = source_links(config, root, run.project.repository, warn=print_warning)
+    wrap = config.callable_signatures_wrap
+    written = langref_render.write_pages(
+        config,
+        layout.build_dir,
+        api,
+        declaration=lambda item: blood_signature.declaration(item, wrap),
+        project_root=root,
+        source=links,
+    )
+    run.contributions.append(langref_render.contribution(config, written.sidebar))
+    if written.unresolved:
+        names = ", ".join(f"`{name}`" for name in sorted(written.unresolved))
+        count = sum(written.unresolved.values())
+        print_warning(f"{count} doc link(s) name nothing in the reference: {names}")
+    if written.undocumented:
+        print_warning(f"{len(written.undocumented)} public item(s) have no doc")
+    n_items = sum(len(package.items) for package in api.packages)
+    return (
+        f"{len(written.paths)} Blood reference page(s): "
+        f"{len(api.packages)} package(s), {n_items} item(s)"
     )
 
 

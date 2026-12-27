@@ -56,6 +56,9 @@ LICENSE_URLS: dict[str, str] = {
 }
 """Canonical licence URLs keyed by lower-case SPDX identifier or common name"""
 
+# Schema.org names for the ecosystems a project can declare; the first one wins.
+_LANGUAGES = {"python": "Python", "go": "Go", "rust": "Rust", "blood": "Blood"}
+
 _JSON_LD = re.compile(r"""type=["']?application/ld\+json""")
 
 # Browsers end a script at `</script>` and do not decode HTML entities in
@@ -149,7 +152,10 @@ class StructuredData:
             "@context": "https://schema.org",
             "@type": config.structured_data_type,
             **{key: value for key, value in optional_fields.items() if value},
-            "programmingLanguage": {"@type": "ComputerLanguage", "name": "Python"},
+            "programmingLanguage": {
+                "@type": "ComputerLanguage",
+                "name": _LANGUAGES.get(config.project_type[0], "Python"),
+            },
         }
         return cls(
             package=package,

@@ -45,7 +45,8 @@ class Identity:
 
         The name is the configured display name, else `package_name`, else the
         name of the project's Go or Rust command-line program when its CLI
-        reference is enabled, else an empty string. The preferred address is
+        reference is enabled, else the name of a Blood project's workspace
+        directory or lone package, else an empty string. The preferred address is
         `seo.canonical.base_url`, else `site_url`, else the repository's GitHub
         Pages address.
 
@@ -67,7 +68,11 @@ class Identity:
             The site's identity.
         """
         return cls(
-            name=config.display_name or package_name or _binary_name(config, package_root) or "",
+            name=config.display_name
+            or package_name
+            or _binary_name(config, package_root)
+            or _blood_name(config, package_root)
+            or "",
             url=config.site_url,
             base_url=page_url.resolve_base_url(config, repository),
         )
@@ -105,3 +110,27 @@ def _binary_name(config: Config, package_root: Path) -> str | None:
         if rust_project:
             name = rust_project.binary_names[0]
     return name
+
+
+def _blood_name(config: Config, package_root: Path) -> str | None:
+    """
+    Name a Blood project
+
+    Parameters
+    ----------
+    config
+        Project configuration, whose `project_type` says whether the project is a Blood one.
+    package_root
+        The project's root directory.
+
+    Returns
+    -------
+    :
+        The workspace directory's name, or the lone package's name, for a Blood project;
+        otherwise `None`.
+    """
+    if not config.is_blood_project:
+        return None
+    from .._langref.blood import project_name
+
+    return project_name(package_root)
