@@ -1037,6 +1037,11 @@ class Config:
         return "python" in self.project_type
 
     @property
+    def is_blood_project(self) -> bool:
+        """Return `True` when the project includes a Blood workspace or package."""
+        return "blood" in self.project_type
+
+    @property
     def pypi(self) -> bool | str:
         """
         Get the PyPI link configuration
@@ -1212,6 +1217,25 @@ class Config:
         section.
         """
         return self["rust_cli.enabled"]
+
+    @property
+    def blood_executable(self) -> str | None:
+        """The `blood` program that reads a Blood project, or `None` to look for it"""
+        return self["blood.executable"]
+
+    @property
+    def blood_packages(self) -> list[str]:
+        """
+        The Blood packages the API reference documents, in order
+
+        An empty list documents every library package of the workspace, in name order.
+        """
+        return self["blood.packages"]
+
+    @property
+    def blood_exclude(self) -> list[str]:
+        """Blood package and item names to leave out of the API reference, with wildcards"""
+        return self["blood.exclude"]
 
     @property
     def mcp_enabled(self) -> bool:
