@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._content import user_guide as user_guide_pages
 from .._contribution import Contribution
+from .._langref.blood import BloodError
 from .._project import Project
 from .._reference.exports import Exports
 from .._subprocess import TEXT_MODE_KWARGS
@@ -495,6 +496,16 @@ def preparation_steps(
             lambda: reference.rust_cli(run, config, layout),
             warn=Warn(
                 (OSError,), "Error generating Rust CLI docs", "Rust CLI generation had issues"
+            ),
+            user_code=True,
+        ),
+        Step(
+            "Generate Blood API reference",
+            lambda: reference.blood_api(run, config, layout),
+            warn=Warn(
+                (OSError, BloodError),
+                "Error generating the Blood API reference",
+                "Blood API reference generation had issues",
             ),
             user_code=True,
         ),
