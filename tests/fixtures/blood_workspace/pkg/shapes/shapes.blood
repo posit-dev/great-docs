@@ -1,0 +1,71 @@
+/// Plane shapes and their measures. Lengths are in [[demo.units.Unit]] values; see [[Shape]]
+/// and [[Nowhere]].
+namespace demo.shapes
+
+/// A point in the plane.
+@derive(Eq, Show)
+pub struct Point {
+    /// Across, in the shape's unit.
+    pub x: f64
+    pub y: f64
+}
+
+/// A shape.
+///
+/// Its [[Shape.area]] is in square units, and [[Point.x]] is across. In code, `[[Shape]]`
+/// stays as written:
+///
+/// ```blood
+/// let s = circle(p, 1.0) // [[Shape]]
+/// ```
+@derive(Eq, Show)
+pub enum Shape {
+    /// A circle by its centre and radius.
+    Circle(Point, f64)
+    /// A square by its corner and side.
+    Square { corner: Point, side: f64 }
+}
+
+/// The area, in square units.
+pub fn Shape.area(s: Shape) -> f64 {
+    match s {
+        Shape.Circle(_, r) => PI * r * r,
+        Shape.Square { corner: _, side } => side * side,
+    }
+}
+
+/// Whether `s` has no area.
+pub fn Shape.is_empty(s: Shape) -> bool { Shape.area(s) == 0.0 }
+
+/// Something with a size.
+pub trait Measured {
+    fn size(v: Self) -> f64;
+}
+
+impl Measured for Shape {
+    fn size(v: Self) -> f64 { Shape.area(v) }
+}
+
+/// The circle constant.
+pub const PI: f64 = 3.141592653589793
+
+/// A circle at `centre` with radius `r`.
+pub fn circle(move centre: Point, r: f64) -> Shape { Shape.Circle(centre, r) }
+
+/// Shapes being built; see [[build]].
+pub struct Build {
+    pub count: u64
+}
+
+/// Starts a [[Build]].
+pub fn build() -> Build { Build { count: 0 } }
+
+// A private type's `pub` method gives it dot syntax without making it public.
+@derive(Eq)
+priv struct Hidden {
+    n: u64
+}
+
+pub fn Hidden.secret(h: Hidden) -> u64 { h.n }
+
+priv fn helper() -> u64 { Hidden.secret(Hidden { n: 1 }) }

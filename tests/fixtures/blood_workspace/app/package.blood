@@ -1,0 +1,10 @@
+/// `demo.app`: the demo program.
+Package {
+    name: "demo.app"
+    version: "0.1.0"
+    entry: "demo.app.main"
+    caps: []
+    deps: [
+        Dep { name: "demo.shapes" }
+    ]
+}

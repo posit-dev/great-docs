@@ -1,0 +1,443 @@
+{
+  "map pkg/shapes --sig --docs --json": {
+    "modules": [],
+    "deps": [],
+    "cycles": [],
+    "hotspots": [],
+    "smells": [],
+    "outline": [],
+    "sigs": [
+      {
+        "name": "demo.shapes.Build",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "struct",
+        "visibility": "pub",
+        "sig": "pub struct Build",
+        "doc": "Shapes being built; see [[build]].",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Eq_for_Hidden",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Eq for demo.shapes.Hidden",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Eq_for_Point",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Eq for demo.shapes.Point",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Eq_for_Shape",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Eq for demo.shapes.Shape",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Hidden.secret",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn Hidden.secret(h: Hidden) -> u64",
+        "exprs": 2,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Measured",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "trait",
+        "visibility": "pub",
+        "sig": "pub trait Measured",
+        "doc": "Something with a size.",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Measured_for_Shape",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Measured for demo.shapes.Shape",
+        "exprs": 2,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.PI",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "const",
+        "visibility": "pub",
+        "sig": "pub const PI: f64",
+        "doc": "The circle constant.",
+        "exprs": 1,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Point",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "struct",
+        "visibility": "pub",
+        "sig": "pub struct Point",
+        "doc": "A point in the plane.",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Shape",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "enum",
+        "visibility": "pub",
+        "sig": "pub enum Shape",
+        "doc": "A shape.",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Shape.area",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn Shape.area(s: Shape) -> f64",
+        "doc": "The area, in square units.",
+        "exprs": 10,
+        "cc": 2,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Shape.is_empty",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn Shape.is_empty(s: Shape) -> bool",
+        "doc": "Whether `s` has no area.",
+        "exprs": 4,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Show_for_Point",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Show for demo.shapes.Point",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.Show_for_Shape",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Show for demo.shapes.Shape",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.build",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn build() -> Build",
+        "doc": "Starts a [[Build]].",
+        "exprs": 2,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.shapes.circle",
+        "file": "pkg/shapes/shapes.blood",
+        "module": "pkg/shapes",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn circle(move centre: Point, r: f64) -> Shape",
+        "doc": "A circle at `centre` with radius `r`.",
+        "exprs": 3,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      }
+    ],
+    "skipped": 0
+  },
+  "show --docs --json demo.shapes.Build demo.shapes.Measured demo.shapes.PI demo.shapes.Point demo.shapes.Shape demo.shapes.build demo.shapes.circle demo.shapes.Shape.area demo.shapes.Shape.is_empty demo.shapes.Build": {
+    "ok": true,
+    "count": 9,
+    "items": [
+      {
+        "name": "demo.shapes.Build",
+        "hash": "9e20bb6daa622aaf3d9915c145b434e37ddabb29a61a5f20a323c13854b93e41",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub struct Build",
+        "doc": "Shapes being built; see [[build]].",
+        "member_docs": [
+          {
+            "name": "count",
+            "ty": "u64",
+            "doc": ""
+          }
+        ],
+        "text": "pub struct Build\nShapes being built; see [[build]].\nMembers:\n  count: u64"
+      },
+      {
+        "name": "demo.shapes.Measured",
+        "hash": "ac13a0555c4ead2a496fcf4ba62caa3a163f0173dba1052c1b3c828c74509bb8",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub trait Measured",
+        "doc": "Something with a size.",
+        "member_docs": [],
+        "text": "pub trait Measured\nSomething with a size."
+      },
+      {
+        "name": "demo.shapes.PI",
+        "hash": "6e449cfbaa2de426b91864febab87bb4326fa6414dd58c574b171c86d3e2a93b",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub const PI: f64",
+        "doc": "The circle constant.",
+        "member_docs": [],
+        "text": "pub const PI: f64\nThe circle constant."
+      },
+      {
+        "name": "demo.shapes.Point",
+        "hash": "71f10a2df388ea35124d6154d86ed0ba116255f7467c6396d069936b54b682aa",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub struct Point",
+        "doc": "A point in the plane.",
+        "member_docs": [
+          {
+            "name": "x",
+            "ty": "f64",
+            "doc": "Across, in the shape's unit."
+          },
+          {
+            "name": "y",
+            "ty": "f64",
+            "doc": ""
+          }
+        ],
+        "text": "pub struct Point\nA point in the plane.\nMembers:\n  x: f64  // Across, in the shape's unit.\n  y: f64"
+      },
+      {
+        "name": "demo.shapes.Shape",
+        "hash": "187b0da0933699a5d394def7ac3576fa11dea52314d5319f63848c5424345790",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub enum Shape",
+        "doc": "A shape.\n\nIts [[Shape.area]] is in square units, and [[Point.x]] is across. In code, `[[Shape]]`\nstays as written:\n\n```blood\nlet s = circle(p, 1.0) // [[Shape]]\n```",
+        "member_docs": [
+          {
+            "name": "Circle",
+            "ty": "(Point, f64)",
+            "doc": "A circle by its centre and radius."
+          },
+          {
+            "name": "Square",
+            "ty": "{ corner: Point, side: f64 }",
+            "doc": "A square by its corner and side."
+          }
+        ],
+        "text": "pub enum Shape\nA shape.\n\nIts [[Shape.area]] is in square units, and [[Point.x]] is across. In code, `[[Shape]]`\nstays as written:\n\n```blood\nlet s = circle(p, 1.0) // [[Shape]]\n```\nMembers:\n  Circle(Point, f64)  // A circle by its centre and radius.\n  Square { corner: Point, side: f64 }  // A square by its corner and side."
+      },
+      {
+        "name": "demo.shapes.build",
+        "hash": "4eba4162cd3c5d233f1c5822777519ca2fee0fb11864988b388abd77a97b80c8",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub fn build() -> Build",
+        "doc": "Starts a [[Build]].",
+        "member_docs": [],
+        "text": "pub fn build() -> Build\nStarts a [[Build]]."
+      },
+      {
+        "name": "demo.shapes.circle",
+        "hash": "cf170557d2810f3120edd86f5a201f837a187967bde17eddd9962586609e5abd",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub fn circle(move centre: Point, r: f64) -> Shape",
+        "doc": "A circle at `centre` with radius `r`.",
+        "member_docs": [],
+        "text": "pub fn circle(move centre: Point, r: f64) -> Shape\nA circle at `centre` with radius `r`."
+      },
+      {
+        "name": "demo.shapes.Shape.area",
+        "hash": "85c6f374baa31b65adf37378678b8fdd2b6d1b1608ec2a8ab3bd358ac6afcfe8",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub fn Shape.area(s: Shape) -> f64",
+        "doc": "The area, in square units.",
+        "member_docs": [],
+        "text": "pub fn Shape.area(s: Shape) -> f64\nThe area, in square units."
+      },
+      {
+        "name": "demo.shapes.Shape.is_empty",
+        "hash": "c5ff8376eb0e21feb233df0d681ada2d37a5e7187fd4b599851e6ca4f4a881e2",
+        "file": "pkg/shapes/shapes.blood",
+        "sig": "pub fn Shape.is_empty(s: Shape) -> bool",
+        "doc": "Whether `s` has no area.",
+        "member_docs": [],
+        "text": "pub fn Shape.is_empty(s: Shape) -> bool\nWhether `s` has no area."
+      }
+    ]
+  },
+  "map pkg/units --sig --docs --json": {
+    "modules": [],
+    "deps": [],
+    "cycles": [],
+    "hotspots": [],
+    "smells": [],
+    "outline": [],
+    "sigs": [
+      {
+        "name": "demo.units.Eq_for_Unit",
+        "file": "pkg/units/units.blood",
+        "module": "pkg/units",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Eq for demo.units.Unit",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.units.Show_for_Unit",
+        "file": "pkg/units/units.blood",
+        "module": "pkg/units",
+        "kind": "impl",
+        "visibility": "pub",
+        "sig": "impl Show for demo.units.Unit",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.units.Unit",
+        "file": "pkg/units/units.blood",
+        "module": "pkg/units",
+        "kind": "enum",
+        "visibility": "pub",
+        "sig": "pub enum Unit",
+        "doc": "A unit of length.",
+        "exprs": 0,
+        "cc": 1,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      },
+      {
+        "name": "demo.units.metres",
+        "file": "pkg/units/units.blood",
+        "module": "pkg/units",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn metres(u: Unit) -> f64",
+        "doc": "Metres in one `u`.",
+        "exprs": 4,
+        "cc": 2,
+        "callers": 0,
+        "callees": 0,
+        "wrapper": false
+      }
+    ],
+    "skipped": 0
+  },
+  "show --docs --json demo.units.Unit demo.units.metres demo.units.Unit": {
+    "ok": true,
+    "count": 2,
+    "items": [
+      {
+        "name": "demo.units.Unit",
+        "hash": "f17c953b872c0749e445b74e569d162b7f7db3fa3c7bf9115412a1a8ce9ccd6f",
+        "file": "pkg/units/units.blood",
+        "sig": "pub enum Unit",
+        "doc": "A unit of length.",
+        "member_docs": [
+          {
+            "name": "Metre",
+            "doc": ""
+          },
+          {
+            "name": "Foot",
+            "doc": ""
+          }
+        ],
+        "text": "pub enum Unit\nA unit of length.\nMembers:\n  Metre\n  Foot"
+      },
+      {
+        "name": "demo.units.metres",
+        "hash": "98f3d1bed42ae6cb9b86778dd44323b56e20ed31fc9cdd832929a3aacec38bf5",
+        "file": "pkg/units/units.blood",
+        "sig": "pub fn metres(u: Unit) -> f64",
+        "doc": "Metres in one `u`.",
+        "member_docs": [],
+        "text": "pub fn metres(u: Unit) -> f64\nMetres in one `u`."
+      }
+    ]
+  }
+}
