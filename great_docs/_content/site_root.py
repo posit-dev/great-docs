@@ -188,6 +188,8 @@ def generated_names(
         if stem not in _COMMUNITY_PAGE_SETTINGS or community_page_enabled(config, stem)
     )
     names.extend(_llms_txt_names(config))
+    if config.is_blood_project:
+        names.append(GeneratedName("blood.xml", "writes `blood.xml` for Blood highlighting"))
     if config.sitemap_enabled:
         names.append(
             GeneratedName("sitemap.xml", "writes `sitemap.xml` while `seo.sitemap.enabled` is true")
