@@ -8,7 +8,14 @@ from pathlib import Path, PureWindowsPath
 
 from ..config import Config, read_user_settings
 
-_PROJECT_MANIFESTS = ("pyproject.toml", "setup.py", "go.mod", "Cargo.toml")
+_PROJECT_MANIFESTS = (
+    "pyproject.toml",
+    "setup.py",
+    "go.mod",
+    "Cargo.toml",
+    "workspace.blood",
+    "package.blood",
+)
 CONVENTIONAL_DOC_DIRS = ("docs", "docs-website", "doc", "website")
 PACKAGE_DIRS = ("src", "python", "lib")
 """Directories beneath the package root that can contain the package"""
