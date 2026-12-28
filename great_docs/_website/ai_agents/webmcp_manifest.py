@@ -21,6 +21,8 @@ from html.parser import HTMLParser
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
+from multimark import NodeType, parse
+
 from ... import __version__
 from ..._interlinks.index import AliasClaims, resolve_aliases, root_modules
 from ..._interlinks.sphinx_inventory import INVENTORY_FILENAME, InventoryEntry, decode
@@ -70,7 +72,7 @@ _REFERENCE = "reference"
 
 _INPUT_SUFFIXES = (".qmd", ".md", ".ipynb", ".rmd")
 
-_CHANGELOG_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+_CHANGELOG_HEADING = re.compile(r"^##[ \t]+(.+?)[ \t]*#*[ \t]*$")
 
 
 @dataclass(frozen=True)
@@ -624,5 +626,9 @@ def _changelog(site_dir: Path) -> dict[str, Any] | None:
             text = (site_dir / md).read_text(encoding="utf-8", errors="replace")
         except OSError:
             text = ""
-        versions = [match.group(1) for match in _CHANGELOG_HEADING.finditer(text)]
+        # Parse the page, since release notes can show a `##` line in code
+        lines = text.split("\n")
+        headings = [block for block in parse(text).children if block.type == NodeType.HEADING]
+        matches = [_CHANGELOG_HEADING.match(lines[block.start_line - 1]) for block in headings]
+        versions = [match.group(1) for match in matches if match]
     return _entry(path="changelog.html", md=md, versions=versions[:_CHANGELOG_VERSIONS])
