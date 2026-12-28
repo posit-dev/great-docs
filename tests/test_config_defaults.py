@@ -55,6 +55,8 @@ FROZEN_DEFAULT_CONFIG: dict[str, Any] = {
     "rust_cli": {"enabled": False},
     # Added after the snapshot: how a Blood project's API reference is read.
     "blood": {"executable": None, "packages": [], "exclude": []},
+    # Added after the snapshot: documenting a Blood program's command line.
+    "blood_cli": {"enabled": False, "program": None},
     "mcp": {"enabled": True, "module": None, "server_var": None, "name": None, "categories": {}},
     "dark_mode_toggle": True,
     "authors": [],
