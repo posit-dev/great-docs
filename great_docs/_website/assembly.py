@@ -62,6 +62,7 @@ def assemble(
     report: Callable[[str], None],
     warn: Callable[[str], None],
     no_freeze: bool = False,
+    language_reference: str | None = None,
 ) -> None:
     """
     Merge Great Docs' site-wide settings into a Quarto configuration
@@ -114,6 +115,10 @@ def assemble(
         Callback for warnings about the social card image.
     no_freeze
         Whether the build executes without a freeze cache.
+    language_reference
+        The language of the site's API reference when it documents a language other than
+        Python, such as `Blood`, or `None`. The reference switcher offers that reference
+        under the language's name.
 
     Returns
     -------
@@ -166,7 +171,11 @@ def assemble(
 
     appearance.register_wide_layout(quarto_config, config)
     reference_switcher.register(
-        quarto_config, config, build_dir, has_api_reference=has_api_reference
+        quarto_config,
+        config,
+        build_dir,
+        has_api_reference=has_api_reference or language_reference is not None,
+        api_label=language_reference,
     )
     reference_switcher.register_directory(quarto_config, config)
     nav_icons.register(quarto_config, config, report=report)
