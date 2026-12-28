@@ -221,6 +221,16 @@ blood:
   packages: [] # Packages to document, in order (default: every library package)
   exclude: [] # Package or item names to leave out; `*` and `?` are wildcards
 
+# Blood CLI Documentation
+# -----------------------
+# Builds the project's Blood program with `blood build` and extracts its command
+# tree via --help. Works with programs that parse their arguments with `cli`
+# from Blood's standard library, or print help in clap's layout. Uses the
+# `blood` program that `blood.executable` sets.
+blood_cli:
+  enabled: false # Enable Blood CLI documentation (default: false)
+  program: null # The program's package (default: the one package with an `entry`)
+
 # MCP Server Documentation
 # ------------------------
 # Auto-generates reference pages from an MCP server's tool/resource/prompt
