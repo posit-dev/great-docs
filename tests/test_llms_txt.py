@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -600,6 +601,36 @@ def test_full_file_holds_the_user_guide_pages_in_order(tmp_path: Path, layout: L
         "",
         "",
     ]
+
+
+def test_full_file_leaves_out_draft_pages(tmp_path: Path, layout: Layout):
+    """Omit draft pages and notebooks, and the heading of a section with nothing but drafts"""
+    draft = "---\ntitle: Unfinished\nguide-section: {}\ndraft: true\n---\n"
+    notebook = {
+        "cells": [
+            {"cell_type": "raw", "metadata": {}, "source": draft.format("Basics")},
+            {"cell_type": "markdown", "metadata": {}, "source": "Secret."},
+        ],
+        "metadata": {},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    guide = _guide(
+        tmp_path,
+        {
+            "01-intro.qmd": "---\ntitle: Intro\nguide-section: Basics\ndraft: false\n---\nHello.\n",
+            "02-wip.qmd": f"{draft.format('Basics')}Secret.\n",
+            "03-wip.ipynb": json.dumps(notebook),
+            "04-soon.qmd": f"{draft.format('Later')}Secret.\n",
+        },
+    )
+
+    text = _write_full(layout, _api_reference("json", SECTION), user_guide=guide)
+
+    assert "## Basics\n\n### Intro\n\nHello.\n" in text
+    assert "Secret" not in text
+    assert "Unfinished" not in text
+    assert "## Later" not in text
 
 
 @pytest.mark.parametrize(

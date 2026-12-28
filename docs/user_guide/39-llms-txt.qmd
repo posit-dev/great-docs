@@ -127,7 +127,7 @@ The comprehensive file includes everything in `llms.txt` plus:
 - **Function and class signatures** with the parameters and annotations that the API reference shows
 - **Recognized docstring sections**, including edits and exclusions from [object and docstring hooks](api-reference-customization.qmd#hooks)
 - **CLI help text** for all commands and subcommands (if CLI documentation is enabled)
-- **User guide content** from all user guide pages, with YAML frontmatter stripped
+- **User guide content** from all user guide pages except drafts, with YAML frontmatter stripped
 
 This file can be large (tens of KB to hundreds of KB depending on your API surface and user guide
 size). It's intended for tools that can handle larger context windows or that retrieve sections
