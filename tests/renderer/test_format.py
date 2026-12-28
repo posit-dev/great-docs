@@ -75,10 +75,19 @@ class TestRenderFormattedExpr:
         assert "&nbsp;" in result
         assert "<br>" in result
 
+    def test_tag_in_fstring_with_mixed_quotes(self, monkeypatch):
+        """A tag must show as text even if the quotes around it don't pair up."""
+        monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+        expr = self._make_expr("""f'''{name.replace("'", "")}<br>'''""")
+
+        assert r"\<br\>" in render_formatted_expr(expr)
+
 
 @pytest.mark.skipif(not shutil.which("quarto"), reason="needs quarto")
-def test_string_values_show_as_written(monkeypatch: pytest.MonkeyPatch):
-    """Pandoc must not read the text of a string as Markdown, HTML or smart punctuation."""
+def test_values_show_as_written(monkeypatch: pytest.MonkeyPatch):
+    """Pandoc must not read the text of a value as Markdown, HTML or smart punctuation."""
+    import griffe as gf
+
     monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
     values = [
         r'"\n"',
@@ -98,9 +107,18 @@ def test_string_values_show_as_written(monkeypatch: pytest.MonkeyPatch):
         r"""'"\t"'""",
         r'("\n", "\t")',
     ]
+    expressions = [
+        "lambda x: x * 2 * 3",
+        "[*a, *b]",
+        "a[1](b)",
+        "_x_",
+    ]
+    source = "\n".join(f"x{i} = {code}" for i, code in enumerate(expressions))
+    with gf.temporary_visited_package("pkg", {"__init__.py": source}) as m:
+        rendered = [render_formatted_expr(m[f"x{i}"].value) for i in range(len(expressions))]
     result = subprocess.run(
         ["quarto", "pandoc", "-f", "markdown", "-t", "html", "--wrap=none"],
-        input="\n\n".join(format_value(value) for value in values),
+        input="\n\n".join([format_value(value) for value in values] + rendered),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -108,7 +126,7 @@ def test_string_values_show_as_written(monkeypatch: pytest.MonkeyPatch):
     )
 
     paragraphs = re.findall(r"<p>(.*?)</p>", result.stdout, flags=re.DOTALL)
-    assert [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in paragraphs] == values
+    assert [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in paragraphs] == values + expressions
 
 
 class TestCSSAnnotationHeight:
