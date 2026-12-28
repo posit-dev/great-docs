@@ -7,6 +7,7 @@
 // - `sections`: the page's `data-gd-ref-sections`, such as `api,cli`
 // - `pathname`: the open page, such as `/reference/cli/index.html` (default `/reference/index.html`)
 // - `refDir`: the page's `gd-reference-dir` meta tag content, or absent for no tag
+// - `apiLabel`: the page's `data-gd-ref-api-label`, such as `Blood`, or absent for none
 //
 // Prints:
 //
@@ -45,7 +46,11 @@ sidebar.querySelector = (selector) =>
     selector === '.sidebar-menu-container' ? menuContainer : null;
 
 const body = {
-    getAttribute: (name) => (name === 'data-gd-ref-sections' ? options.sections : null),
+    getAttribute: (name) => {
+        if (name === 'data-gd-ref-sections') return options.sections;
+        if (name === 'data-gd-ref-api-label') return options.apiLabel || null;
+        return null;
+    },
 };
 const documentListeners = {};
 const context = {
