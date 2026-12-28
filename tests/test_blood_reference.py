@@ -635,6 +635,7 @@ class TestBuild:
         runner.assert_called_once_with("blood")
         assert outcome == "12 Blood reference page(s): 2 package(s), 9 item(s)"
         assert (docs.layout.build_dir / "reference" / "demo.shapes.Shape.qmd").is_file()
+        assert run.language_reference == "Blood"
         contribution = run.contributions[-1]
         assert [link.href for link in contribution.navbar] == ["reference/index.qmd"]
         assert [sidebar.id for sidebar in contribution.sidebars] == ["reference"]
