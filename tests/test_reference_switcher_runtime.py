@@ -21,9 +21,12 @@ _PYTHON_EYE = 'd="M11 6l0 .01"'
 
 
 def _switcher(
-    sections: str, pathname: str = "/reference/index.html", ref_dir: str | None = None
+    sections: str,
+    pathname: str = "/reference/index.html",
+    ref_dir: str | None = None,
+    api_label: str | None = None,
 ) -> str:
-    options = {"sections": sections, "pathname": pathname, "refDir": ref_dir}
+    options = {"sections": sections, "pathname": pathname, "refDir": ref_dir, "apiLabel": api_label}
     completed = subprocess.run(
         ["node", str(HARNESS), str(SCRIPT), json.dumps(options)],
         capture_output=True,
@@ -85,3 +88,10 @@ def test_python_logo_is_decorative_and_takes_the_text_colour():
 def test_dropdown_finds_the_current_section_in_the_configured_reference_directory():
     html = _switcher("api,cli,mcp", "/api/mcp/index.html", ref_dir="api")
     assert _labels(html)[0] == "MCP"
+
+
+def test_an_api_reference_of_another_language_shows_its_name_and_braces():
+    html = _switcher("api,cli", api_label="Blood")
+    assert _icons(html) == ["bi bi-braces", "bi bi-terminal"]
+    assert _labels(html) == ["Blood", "CLI"]
+    assert _PYTHON_EYE not in html
