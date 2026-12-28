@@ -103,6 +103,9 @@ class Run:
         documentation, and its extension's input paths stay readable after it closes.
     api_discovery_reused
         Whether this build reused cached API reference sections.
+    language_reference
+        The language of the API reference a language reference step wrote, such as
+        `Blood`, or `None` when the build has none.
     user_guide
         The user guide discovered during build preparation, or `None` when no guide
         pages were found.
@@ -124,6 +127,7 @@ class Run:
     api_spec: ReferenceSpec | None = None
     api_reference: APIReference | None = None
     api_discovery_reused: bool = False
+    language_reference: str | None = None
     user_guide: UserGuide | None = None
     contributions: list[Contribution] = field(default_factory=lambda: list[Contribution]())
 
@@ -506,6 +510,16 @@ def preparation_steps(
                 (OSError, BloodError),
                 "Error generating the Blood API reference",
                 "Blood API reference generation had issues",
+            ),
+            user_code=True,
+        ),
+        Step(
+            "Generate Blood CLI reference",
+            lambda: reference.blood_cli(run, config, layout),
+            warn=Warn(
+                (OSError, BloodError),
+                "Error generating Blood CLI docs",
+                "Blood CLI generation had issues",
             ),
             user_code=True,
         ),

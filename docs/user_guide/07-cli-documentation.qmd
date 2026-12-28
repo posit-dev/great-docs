@@ -11,14 +11,17 @@ Great Docs can generate reference pages for command-line interfaces automaticall
 subcommand gets its own structured page showing the usage signature, description, typed options, and
 examples, all using the same layout as API reference pages.
 
-Three CLI ecosystems are supported:
+Four CLI ecosystems are supported:
 
 - **Python** (Click): introspects Click commands at import time
 - **Go** (Cobra, urfave/cli): compiles the Go binary and extracts `--help` output
 - **Rust** (clap, structopt, argh): compiles via `cargo build` and extracts `--help` output
+- **Blood** (`cli` from the standard library): compiles via `blood build` and extracts `--help`
+  output
 
-The Go and Rust pipelines work the same way: build the binary, run it with `--help` recursively on
-every subcommand, parse the output, and generate the same structured pages as the Python pipeline.
+The Go, Rust, and Blood pipelines work the same way: build the binary, run it with `--help`
+recursively on every subcommand, parse the output, and generate the same structured pages as the
+Python pipeline.
 This means your CLI documentation stays perfectly in sync with your code regardless of language.
 
 This page covers each ecosystem in turn: how to enable it, how discovery works, and how to write
@@ -406,6 +409,102 @@ rust_cli:
 This enables both the Python API reference and the Rust CLI reference. The generated site shows
 both sections in the Reference sidebar.
 
+## Blood CLI {#blood-cli}
+
+Great Docs can document a Blood program that reads its arguments with `cli` from Blood's standard
+library, or any Blood program whose `--help` output follows clap's layout. Great Docs compiles the
+program via `blood build`, runs it with `--help`, and parses the output into structured reference
+pages.
+
+### Enabling Blood CLI Documentation
+
+Set `project_type` to `blood` and enable `blood_cli`:
+
+```{.yaml filename="docs/great-docs.yml"}
+project_type: blood
+blood_cli:
+  enabled: true
+```
+
+This requires the `blood` toolchain. Great Docs uses the program that `blood.executable` names,
+else `blood` on your `PATH`, else `~/.blood/bin/blood`, where the installer puts it. The program
+is compiled to a temporary directory during each build, so the project tree is never modified.
+
+### Finding the Program
+
+A Blood program is a package whose `package.blood` names an `entry` function. Great Docs reads the
+packages of the project's `workspace.blood`, or the lone package at the project root, and
+documents the one with an `entry`. When the workspace holds several programs, name the one to
+document by its package:
+
+```{.yaml filename="docs/great-docs.yml"}
+blood_cli:
+  enabled: true
+  program: gtx.cli
+```
+
+The command is named as its usage line names it, which is the name the program gives
+`cli.root()`, rather than the package's name. A program in the package `gtx.cli` that calls
+`cli.root("gtx", ...)` is documented as `gtx`.
+
+### How It Works
+
+During each build:
+
+1. **Finds the program**: reads `package.blood` for each package of the project
+2. **Compiles the program**: runs `blood build <entry> -o <temporary directory>` from the project
+   root
+3. **Extracts the command tree**: runs `<program> --help` and parses subcommands recursively
+4. **Generates pages**: creates the same structured `.qmd` pages as the other pipelines
+5. **Updates navigation**: adds a CLI section to the sidebar
+
+`cli` prints help in clap's layout, and Great Docs reads what it adds to it:
+
+- **Sections**: an argument or option given a `section:` is listed under that heading in the help,
+  and the page has a section for each heading, in the same order
+- **Annotations**: `[default: ...]` becomes the option's default, `[possible values: ...]` its
+  type, such as `[geojson|csv]`, and `[env: ...]` a note naming the environment variable
+- **Required options**: an option the usage line names outside brackets, such as `--bbox` in
+  `ship clip [OPTIONS] --bbox <MINX,MINY,MAXX,MAXY> <INPUT>`, is marked **Required.**
+- **Negatable flags**: `-q, --[no-]quiet` is documented as both `--quiet` and `--no-quiet`
+- **Usage lines**: each page shows the command's usage line as the program prints it
+- **Other lists**: a word under a heading other than `Commands:` is a subcommand only if
+  `<program> <command> <word> --help` prints help of its own. Otherwise, as for a list of the
+  functions an expression may call, the page shows the rows under their heading
+
+Great Docs reads `--help`, the long help, so each description keeps all its paragraphs. Hidden
+options, which only `--help-all` lists, are left out.
+
+### Writing Good Help Text
+
+Give every command an `about` and every argument a `help`. The first paragraph of a command's
+`about` becomes the page's subject and its summary in the index; the rest becomes the extended
+description. Text set with `cli.with_after_help()`, such as an `Examples:` section, follows the
+options in the help, and Great Docs shows it under Examples.
+
+```{.blood filename="cli/main.blood"}
+let s = cli.with_after_help(
+    cli.root("ship", "Ships things.\n\nA longer description of the tool."),
+    "Examples:\n  ship clip a.geojson --bbox 0,0,1,1",
+)
+let clip = cli.sub(mut s, cli.ROOT_CMD, "clip", "Keeps the parts of features inside a box.")
+let _ = cli.arg(mut s, clip, "format", cli.Kind.Maybe, cli.Attrs {
+    role: cli.ArgRole.Option {
+        short: "f", long: "format", value_name: "FORMAT", default: .Some("geojson")
+    },
+    help: "The output format.",
+    section: "Output",
+    choices: ["geojson", "csv"],
+})
+```
+
+### A Program and Its Libraries
+
+A Blood workspace can hold libraries and a program. With `project_type: blood`, Great Docs writes
+the libraries' API reference; enabling `blood_cli` adds the program's CLI reference beside it. The
+reference switcher at the top of the sidebar moves between the two, and labels the API reference
+**Blood**.
+
 ## Generated Output
 
 Regardless of which ecosystem your CLI uses, Great Docs generates the same structured pages.
@@ -445,6 +544,10 @@ and help text. Plain text arguments omit the type label.
 An option or argument of type `click.Choice` shows its accepted values as its type, such as
 `[json|yaml|toml]`. A deprecated option or argument has its help text led by **Deprecated.** and
 Click's deprecation message.
+
+When the help lists options under headings of its own, as a Blood program's sections do, the page
+has a section for each heading in place of Arguments and Options. So does a heading that lists
+neither options nor subcommands, such as an `Expressions:` list in a Rust or Blood program's help.
 
 This structured layout gives readers quick access to what they need (usage, options, examples) while
 preserving the full `--help` output for those who want the raw reference.
@@ -504,6 +607,15 @@ If your Go or Rust CLI isn't found:
 3. ensure there is a binary entry point (`main.go` or `src/main.rs`)
 4. check the build log for compilation errors
 
+### Blood CLI Not Found
+
+If your Blood program isn't found or doesn't build:
+
+1. verify that `blood` is on `PATH` or in `~/.blood/bin`, or set `blood.executable`
+2. check that the program's `package.blood` names its `entry` function
+3. set `blood_cli.program` when the workspace holds more than one program
+4. run `blood build <entry>` from the project root and check its errors
+
 ### Help Text Missing
 
 If commands show minimal help:
@@ -511,6 +623,7 @@ If commands show minimal help:
 - **Python**: add docstrings to Click functions and `help=` to all options
 - **Go**: add descriptions to Cobra commands via `Short` and `Long` fields
 - **Rust**: add doc comments or `#[arg(help = "...")]` to clap structs
+- **Blood**: give `cli.root()` and `cli.sub()` an `about`, and each `cli.Attrs` a `help`
 
 The generated page will still show the command's usage signature and options, but the description
 sections will be empty without help text.

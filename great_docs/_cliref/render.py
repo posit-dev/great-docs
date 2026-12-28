@@ -19,7 +19,7 @@ from .._contribution import Contribution, NavbarLink, Sidebar, SidebarItem
 from .._translations import translate
 from .._website.head import raw_inline
 from .._website.navigation import navbar
-from .model import CliArgument, CliCommand, CliOption
+from .model import CliArgument, CliCommand, CliOption, CliTerm
 
 if TYPE_CHECKING:
     from .._project.layout import Layout
@@ -417,24 +417,9 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         lines.append(":::")
         lines.append("")
 
-    arguments = cmd.get("arguments", [])
-    options = cmd.get("options", [])
-    usage_parts = [title]
-    if options:
-        usage_parts.append("[OPTIONS]")
-    for arg in arguments:
-        arg_display = arg.get("name_display", arg.get("name", "")).upper()
-        if not arg.get("required", True):
-            arg_display = f"[{arg_display}]"
-        if arg.get("nargs", 1) == -1:
-            arg_display += "..."
-        usage_parts.append(arg_display)
-    if cmd.get("is_group") and cmd.get("commands"):
-        usage_parts.append("COMMAND [ARGS]...")
-
     lines.append("::: {.doc-signature .doc-function}")
     lines.append("```bash")
-    lines.append(" ".join(usage_parts))
+    lines.append(cmd.get("usage") or _usage(cmd, title))
     lines.append("```")
     lines.append(":::")
     lines.append("")
@@ -490,72 +475,16 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         lines.append(":::")
         lines.append("")
 
-    if arguments:
-        lines.append("## Arguments {.doc-parameters}")
+    for heading, arguments, options, terms in _parameter_sections(cmd):
+        lines.append(f"## {heading} {{.doc-parameters}}")
         lines.append("")
         lines.append("::: {.doc-definition-items}")
         for arg in arguments:
-            display = _html_text(arg.get("name_display", arg.get("name", "")).upper())
-            type_str = _type_text(arg)
-            term = f'<code><span class="doc-parameter-name">{display}</span>'
-            if type_str:
-                term += (
-                    f'<span class="doc-parameter-annotation-sep">:</span>'
-                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
-                )
-            # A raw inline, since Quarto 2 warns on each HTML tag in Markdown
-            lines.append(raw_inline(f"{term}</code>"))
-            arg_help = "Required." if arg.get("required", True) else "Optional."
-            if arg_text := arg.get("help", "").strip():
-                arg_help += " " + backtick_prose(arg_text, option_names)
-            arg_help = _mark_deprecated(arg_help, arg.get("deprecated"), config, option_names)
-            lines.append(f":   {arg_help}")
-            lines.append("")
-        lines.append(":::")
-        lines.append("")
-
-    if options:
-        lines.append("## Options {.doc-parameters}")
-        lines.append("")
-        lines.append("::: {.doc-definition-items}")
+            lines.extend(_argument_item(arg, config, option_names))
         for opt in options:
-            if opt.get("hidden"):
-                continue
-            name_display = opt.get("name_display", "")
-            type_str = _type_text(opt)
-
-            # Pandoc's smart extension turns `--` into an en dash even inside inline HTML.
-            name_display_html = _html_text(name_display).replace("--", "&#45;&#45;")
-
-            code_parts = [f'<span class="doc-parameter-name">{name_display_html}</span>']
-            if type_str and not opt.get("is_flag"):
-                code_parts.append(
-                    f'<span class="doc-parameter-annotation-sep">:</span>'
-                    f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
-                )
-            default_val = opt.get("default")
-            if default_val is not None and not opt.get("is_flag"):
-                code_parts.append(
-                    f' <span class="doc-parameter-default-sep op">=</span>'
-                    f' <span class="doc-parameter-default">{_html_text(str(default_val))}</span>'
-                )
-
-            lines.append(raw_inline(f"<code>{''.join(code_parts)}</code>"))
-
-            help_str = opt.get("help", "")
-            envvar = opt.get("envvar")
-            if envvar:
-                if isinstance(envvar, (list, tuple)):
-                    envvar = ", ".join(envvar)
-                help_str += f" Environment variable: `{envvar}`."
-            help_str = backtick_prose(help_str.strip(), option_names)
-            if opt.get("required"):
-                help_str = f"**Required.** {help_str}" if help_str else "**Required.**"
-            help_str = _mark_deprecated(help_str, opt.get("deprecated"), config, option_names)
-
-            lines.append(f":   {help_str}" if help_str else ":   &nbsp;")
-            lines.append("")
-
+            lines.extend(_option_item(opt, config, option_names))
+        for term in terms:
+            lines.extend(_term_item(term, option_names))
         lines.append(":::")
         lines.append("")
 
@@ -594,6 +523,237 @@ def command_page(config: Config, cmd: CliCommand, is_main: bool = False) -> str:
         lines.append("")
 
     return "\n".join(lines)
+
+
+def _usage(cmd: CliCommand, title: str) -> str:
+    """
+    Build a usage line for a command whose help gives none
+
+    Parameters
+    ----------
+    cmd
+        The command.
+    title
+        The command's invocation, which starts the line.
+
+    Returns
+    -------
+    :
+        The invocation, then `[OPTIONS]` when the command has options, its arguments in upper
+        case, in brackets when optional and followed by `...` when they take any number of
+        values, then `COMMAND [ARGS]...` for a group.
+    """
+    parts = [title]
+    if cmd.get("options"):
+        parts.append("[OPTIONS]")
+    for arg in cmd.get("arguments", []):
+        display = arg.get("name_display", arg.get("name", "")).upper()
+        if not arg.get("required", True):
+            display = f"[{display}]"
+        if arg.get("nargs", 1) == -1:
+            display += "..."
+        parts.append(display)
+    if cmd.get("is_group") and cmd.get("commands"):
+        parts.append("COMMAND [ARGS]...")
+    return " ".join(parts)
+
+
+def _parameter_sections(
+    cmd: CliCommand,
+) -> list[tuple[str, list[CliArgument], list[CliOption], list[CliTerm]]]:
+    """
+    Group a command's arguments, options and terms into the sections of its page
+
+    Parameters
+    ----------
+    cmd
+        The command.
+
+    Returns
+    -------
+    :
+        Each section's heading with its arguments, visible options and terms, for the headings
+        in `param_sections` in order, then Arguments and Options, then the headings of terms
+        that `param_sections` does not list. A parameter goes under the heading its `section`
+        names, or under Arguments or Options when `param_sections` does not list that heading.
+        Sections with nothing in them are left out.
+    """
+    headings = cmd.get("param_sections", [])
+    sections: dict[str, tuple[list[CliArgument], list[CliOption], list[CliTerm]]] = {
+        heading: ([], [], []) for heading in [*headings, "Arguments", "Options"]
+    }
+    for arg in cmd.get("arguments", []):
+        heading = arg.get("section", "Arguments")
+        sections[heading if heading in headings else "Arguments"][0].append(arg)
+    for opt in cmd.get("options", []):
+        if opt.get("hidden"):
+            continue
+        heading = opt.get("section", "Options")
+        sections[heading if heading in headings else "Options"][1].append(opt)
+    for term in cmd.get("terms", []):
+        sections.setdefault(term["section"], ([], [], []))[2].append(term)
+    return [(heading, *items) for heading, items in sections.items() if any(items)]
+
+
+def _argument_item(arg: CliArgument, config: Config, option_names: set[str]) -> list[str]:
+    """
+    Render an argument as a definition-list item
+
+    Parameters
+    ----------
+    arg
+        The argument.
+    config
+        The site configuration, for `lang`.
+    option_names
+        The command's option flags, to format as code in the help.
+
+    Returns
+    -------
+    :
+        The lines of the item: the argument's name and type as code, then whether it is
+        required and its help.
+    """
+    display = _html_text(arg.get("name_display", arg.get("name", "")).upper())
+    type_str = _type_text(arg)
+    term = f'<code><span class="doc-parameter-name">{display}</span>'
+    if type_str:
+        term += (
+            f'<span class="doc-parameter-annotation-sep">:</span>'
+            f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
+        )
+    arg_help = "Required." if arg.get("required", True) else "Optional."
+    if arg_text := arg.get("help", "").strip():
+        arg_help += " " + backtick_prose(arg_text, option_names)
+    arg_help = _mark_deprecated(
+        _indent_definition(arg_help), arg.get("deprecated"), config, option_names
+    )
+    # A raw inline, since Quarto 2 warns on each HTML tag in Markdown
+    return [raw_inline(f"{term}</code>"), f":   {arg_help}", ""]
+
+
+def _term_item(term: CliTerm, option_names: set[str]) -> list[str]:
+    """
+    Render a term as a definition-list item
+
+    Parameters
+    ----------
+    term
+        The term.
+    option_names
+        The command's option flags, to format as code in the help.
+
+    Returns
+    -------
+    :
+        The lines of the item: the term as code, then its help.
+    """
+    name = f'<code><span class="doc-parameter-name">{_html_text(term["term"])}</span></code>'
+    term_help = _indent_definition(backtick_prose(term["help"].strip(), option_names))
+    return [raw_inline(name), f":   {term_help}", ""]
+
+
+def _option_item(opt: CliOption, config: Config, option_names: set[str]) -> list[str]:
+    """
+    Render an option as a definition-list item
+
+    Parameters
+    ----------
+    opt
+        The option.
+    config
+        The site configuration, for `lang`.
+    option_names
+        The command's option flags, to format as code in the help.
+
+    Returns
+    -------
+    :
+        The lines of the item: the option's flags, type and default as code, then its help,
+        with its environment variable and whether it is required. The type is left out when
+        the flags already show it as the value's name, as in `--config <PATH>`.
+    """
+    name_display = opt.get("name_display", "")
+    type_str = _type_text(opt)
+    if type_str and not opt.get("choices") and _shows_value_name(name_display, type_str):
+        type_str = None
+
+    # Pandoc's smart extension turns `--` into an en dash even inside inline HTML.
+    name_display_html = _html_text(name_display).replace("--", "&#45;&#45;")
+
+    code_parts = [f'<span class="doc-parameter-name">{name_display_html}</span>']
+    if type_str and not opt.get("is_flag"):
+        code_parts.append(
+            f'<span class="doc-parameter-annotation-sep">:</span>'
+            f' <span class="doc-parameter-annotation">{_html_text(type_str)}</span>'
+        )
+    default_val = opt.get("default")
+    if default_val is not None and not opt.get("is_flag"):
+        code_parts.append(
+            f' <span class="doc-parameter-default-sep op">=</span>'
+            f' <span class="doc-parameter-default">{_html_text(str(default_val))}</span>'
+        )
+
+    help_str = opt.get("help", "").strip()
+    envvar = opt.get("envvar")
+    if envvar:
+        if isinstance(envvar, (list, tuple)):
+            envvar = ", ".join(envvar)
+        # After help of several paragraphs, the note is a paragraph of its own.
+        separator = "\n\n" if "\n" in help_str else " "
+        help_str += f"{separator}Environment variable: `{envvar}`."
+    help_str = backtick_prose(help_str.strip(), option_names)
+    if opt.get("required"):
+        help_str = f"**Required.** {help_str}" if help_str else "**Required.**"
+    help_str = _mark_deprecated(
+        _indent_definition(help_str), opt.get("deprecated"), config, option_names
+    )
+
+    return [
+        raw_inline(f"<code>{''.join(code_parts)}</code>"),
+        f":   {help_str}" if help_str else ":   &nbsp;",
+        "",
+    ]
+
+
+def _shows_value_name(name_display: str, type_str: str) -> bool:
+    """
+    Check whether an option's flags already show its type as the value's name
+
+    Parameters
+    ----------
+    name_display
+        The option's flags, such as `-c, --config <PATH>` or `--crs CRS`.
+    type_str
+        The option's type, such as `path`.
+
+    Returns
+    -------
+    :
+        Whether the flags hold the type, ignoring case, in angle brackets or as their last
+        word.
+    """
+    display = name_display.lower()
+    name = type_str.lower()
+    return f"<{name}>" in display or display.endswith((f" {name}", f" {name}...", f"={name}"))
+
+
+def _indent_definition(text: str) -> str:
+    """
+    Indent the lines after the first of a definition, so that they stay inside it
+
+    Parameters
+    ----------
+    text
+        The definition's Markdown, which may hold several paragraphs or a list.
+
+    Returns
+    -------
+    :
+        The text with four spaces before each non-empty line after the first.
+    """
+    first, *rest = text.split("\n")
+    return "\n".join([first, *(f"    {line}" if line.strip() else "" for line in rest)])
 
 
 def _html_text(text: str) -> str:

@@ -66,7 +66,12 @@ def _webmcp_features(run: Run, config: Config) -> set[str]:
         repository; and `skills` when skills and their discovery files are enabled.
     """
     features = {"site", "api"}
-    if config.cli_enabled or config.go_cli_enabled or config.rust_cli_enabled:
+    if (
+        config.cli_enabled
+        or config.go_cli_enabled
+        or config.rust_cli_enabled
+        or config.blood_cli_enabled
+    ):
         features.add("cli")
     if config.has_versions:
         features.add("versions")

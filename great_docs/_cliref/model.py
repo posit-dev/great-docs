@@ -1,9 +1,10 @@
 """
 The command tree that a CLI reference documents
 
-The Click, Go and Rust extractors build these dictionaries, and the page renderer and the
-llms.txt writer read them. Keys other than the names are optional, because the Go and Rust
-extractors fill only those their help output provides.
+The Click and Go extractors and the clap-style help reader, which reads Rust and Blood programs,
+build these dictionaries, and the page renderer and the llms.txt writer read them. Keys other
+than the names are optional, because the extractors that read help output fill only those the
+help provides.
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ class CliOption(TypedDict, total=False):
     deprecated: bool | str
     """Whether the option is deprecated, or Click's deprecation message for it."""
 
+    section: str
+    """The help heading the option is listed under, such as `Options` or `Output`."""
+
 
 class CliArgument(TypedDict, total=False):
     """A positional argument of a command"""
@@ -86,6 +90,22 @@ class CliArgument(TypedDict, total=False):
 
     deprecated: bool | str
     """Whether the argument is deprecated, or Click's deprecation message for it."""
+
+    section: str
+    """The help heading the argument is listed under, such as `Arguments` or `Input`."""
+
+
+class CliTerm(TypedDict):
+    """A row of a help section that names no argument, option or subcommand"""
+
+    term: str
+    """The row's term, such as `values` under an `Expressions` heading."""
+
+    help: str
+    """The row's description."""
+
+    section: str
+    """The help heading the row is listed under."""
 
 
 class CliCommand(TypedDict, total=False):
@@ -129,6 +149,15 @@ class CliCommand(TypedDict, total=False):
 
     arguments: list[CliArgument]
     """The command's positional arguments."""
+
+    usage: str
+    """The command's usage lines as its help prints them, such as `app clip [OPTIONS] <INPUT>`."""
+
+    terms: list[CliTerm]
+    """Rows of the help's other sections, such as a list of the values an option takes."""
+
+    param_sections: list[str]
+    """The help headings that list the command's parameters and terms, in the help's order."""
 
     entry_point_name: str
     """The name users type to run the root command; set on the root only."""

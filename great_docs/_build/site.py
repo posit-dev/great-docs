@@ -181,6 +181,7 @@ def update_quarto_config(run: Run, config: Config, layout: Layout, *, remote: Re
         report=print,
         warn=print_warning,
         no_freeze=run.no_freeze,
+        language_reference=run.language_reference,
     )
 
 

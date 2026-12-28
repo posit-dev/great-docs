@@ -15,8 +15,9 @@ import pytest
 from great_docs._apiref.spec import ReferenceSpec
 from great_docs._build.content import page_map
 from great_docs._build.facts import Facts
-from great_docs._content.user_guide import discover
 from great_docs._cliref import render as cli_render
+from great_docs._content.user_guide import discover
+from great_docs._langref import render as langref_render
 from great_docs._mcpref import build as mcp_build
 from great_docs._project.layout import Layout
 from great_docs._reference import sections as reference_sections
@@ -28,7 +29,11 @@ BASE_URL = "https://example.com/pkg/"
 
 
 def _assemble(
-    root: Path, settings: str, *, references: tuple[str, ...] | None = None
+    root: Path,
+    settings: str,
+    *,
+    references: tuple[str, ...] | None = None,
+    language_reference: str | None = None,
 ) -> dict[str, Any]:
     """
     Assemble the Quarto configuration of a project named `pkg`
@@ -41,6 +46,9 @@ def _assemble(
         The contents of `great-docs.yml`.
     references
         Reference sections to contribute, or `None` for the initial defaults.
+    language_reference
+        The language of an API reference that documents a language other than Python, or
+        `None` for a Python API reference.
 
     Returns
     -------
@@ -62,7 +70,9 @@ def _assemble(
         page = layout.build_dir / index
         page.parent.mkdir(parents=True, exist_ok=True)
         page.write_text("---\ntitle: Reference\n---\n", encoding="utf-8")
-        if section == "api":
+        if section == "api" and language_reference:
+            contributions.append(langref_render.contribution(config, []))
+        elif section == "api":
             contributions.append(reference_sections.contribution(config, ReferenceSpec("pkg", [])))
         else:
             producer = cli_render if section == "cli" else mcp_build
@@ -76,7 +86,7 @@ def _assemble(
         identity=Identity(name="Pkg", url=BASE_URL, base_url=BASE_URL),
         package_name="pkg",
         metadata={},
-        has_api_reference=references is None or "api" in references,
+        has_api_reference=not language_reference and (references is None or "api" in references),
         has_cli_reference=references is not None and "cli" in references,
         has_changelog=False,
         has_skills=False,
@@ -84,6 +94,7 @@ def _assemble(
         pages=page_map(config, layout, discover(config, layout, report=lambda _: None)),
         report=lambda _: None,
         warn=lambda _: None,
+        language_reference=language_reference,
     )
     return quarto_config
 
@@ -137,3 +148,12 @@ def test_reference_navbar_opens_the_first_available_index(
     index = "reference/index.qmd" if target == "api" else f"reference/{target}/index.qmd"
     assert links == [{"text": label, "href": index}]
     assert (Layout.make(tmp_path).build_dir / index).is_file()
+
+
+def test_a_language_reference_joins_the_switcher_under_its_name(tmp_path: Path) -> None:
+    quarto_config = _assemble(tmp_path, "", references=("api", "cli"), language_reference="Blood")
+
+    scripts = [item["text"] for item in quarto_config["format"]["html"]["include-in-header"]]
+    switcher = next(text for text in scripts if "data-gd-ref-sections" in text)
+    assert "setAttribute('data-gd-ref-sections','api,cli')" in switcher
+    assert "setAttribute('data-gd-ref-api-label',\"Blood\")" in switcher

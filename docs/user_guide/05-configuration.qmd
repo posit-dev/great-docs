@@ -821,8 +821,8 @@ to the default `index` mode (generating a homepage from your README).
 
 ## CLI Documentation
 
-Great Docs can generate CLI reference pages for Python, Go, and Rust projects. Each ecosystem has
-its own configuration key.
+Great Docs can generate CLI reference pages for Python, Go, Rust, and Blood projects. Each
+ecosystem has its own configuration key.
 
 ### Python CLI (Click)
 
@@ -861,6 +861,18 @@ For Rust projects using clap, structopt, argh, or similar frameworks. Requires `
 project_type: rust
 rust_cli:
   enabled: true
+```
+
+### Blood CLI
+
+For Blood programs that read their arguments with `cli` from the standard library. Requires the
+`blood` toolchain, which `blood.executable` can name:
+
+```{.yaml filename="docs/great-docs.yml"}
+project_type: blood
+blood_cli:
+  enabled: true
+  program: gtx.cli   # The program's package, when the workspace holds several programs
 ```
 
 See [CLI Documentation](cli-documentation.qmd) for full details on each ecosystem, including project
