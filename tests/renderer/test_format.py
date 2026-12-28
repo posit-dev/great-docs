@@ -1,10 +1,13 @@
 """Tests for annotation formatting."""
 
+import html
 import re
+import shutil
+import subprocess
 
 import pytest
 
-from great_docs._apiref._format import render_formatted_expr
+from great_docs._apiref._format import format_value, render_formatted_expr
 
 
 class TestRenderFormattedExpr:
@@ -71,6 +74,41 @@ class TestRenderFormattedExpr:
 
         assert "&nbsp;" in result
         assert "<br>" in result
+
+
+@pytest.mark.skipif(not shutil.which("quarto"), reason="needs quarto")
+def test_string_values_show_as_written(monkeypatch: pytest.MonkeyPatch):
+    """Pandoc must not read the text of a string as Markdown, HTML or smart punctuation."""
+    monkeypatch.delenv("GREAT_DOCS_QUARTO", raising=False)
+    values = [
+        r'"\n"',
+        r'r"\d+\*"',
+        '"*a* **b**"',
+        '"_x_"',
+        '"$x$"',
+        '"~x~ ^2^"',
+        '"<br>"',
+        '"&amp;"',
+        '"`x`"',
+        '"[x]{.y}"',
+        '"[a](b)"',
+        '"@ref"',
+        '"--flag"',
+        '"..."',
+        r"""'"\t"'""",
+        r'("\n", "\t")',
+    ]
+    result = subprocess.run(
+        ["quarto", "pandoc", "-f", "markdown", "-t", "html", "--wrap=none"],
+        input="\n\n".join(format_value(value) for value in values),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+
+    paragraphs = re.findall(r"<p>(.*?)</p>", result.stdout, flags=re.DOTALL)
+    assert [html.unescape(re.sub(r"<[^>]+>", "", p)) for p in paragraphs] == values
 
 
 class TestCSSAnnotationHeight:

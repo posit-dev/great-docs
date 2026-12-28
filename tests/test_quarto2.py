@@ -463,12 +463,12 @@ class TestTitleTemplate:
 
 
 class TestEscapes:
-    def test_quarto_1_escapes_only_a_leading_underscore(self):
+    def test_quarto_1_escapes_a_leading_underscore_and_strings(self):
         assert markdown_escape("__init__") == r"\__init__"
         assert markdown_escape("Alias[*Ts]") == "Alias[*Ts]"
         assert code_html("[k]{.a}") == "<code>[k]{.a}</code>"
         assert escape_code_text("_DEFAULT * 2") == "_DEFAULT * 2"
-        assert format_value("'$HOME'") == "[&quot;$HOME&quot;]{.st}"
+        assert format_value("'$HOME'") == r"[&quot;\$HOME&quot;]{.st}"
         assert pretty_code('"{{"') == "[&quot;{{&quot;]{.st}"
 
     def test_quarto_2_escapes_every_underscore_and_doubled_braces(
