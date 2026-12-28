@@ -2,8 +2,10 @@
 The switcher between a site's API, CLI and MCP references
 
 Sites with a switcher load `reference-switcher.js` on every page. The script reads the
-available sections from the `data-gd-ref-sections` attribute on `<body>`. Sites with only an
-API reference have no switcher and no copy of the script in the build directory.
+available sections from the `data-gd-ref-sections` attribute on `<body>`, and the API
+reference's label from `data-gd-ref-api-label` when it documents a language other than Python.
+Sites with only an API reference have no switcher and no copy of the script in the build
+directory.
 
 The switcher, keyboard navigation and sidebar filter find reference pages by their directory.
 A site whose references are not under `reference/` names the directory in a
@@ -12,6 +14,7 @@ A site whose references are not under `reference/` names the directory in a
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from .. import quarto_yml, scripts
@@ -41,10 +44,16 @@ _OTHER_SECTIONS: tuple[Section, ...] = ("cli", "mcp")
 
 _SCRIPT = "reference-switcher.js"
 _SECTIONS_ATTRIBUTE = "data-gd-ref-sections"
+_API_LABEL_ATTRIBUTE = "data-gd-ref-api-label"
 
 
 def register(
-    quarto_config: dict[str, Any], config: Config, build_dir: Path, *, has_api_reference: bool
+    quarto_config: dict[str, Any],
+    config: Config,
+    build_dir: Path,
+    *,
+    has_api_reference: bool,
+    api_label: str | None = None,
 ) -> None:
     """
     Add the reference switcher when the site has a CLI or MCP reference
@@ -67,6 +76,9 @@ def register(
         The Quarto project directory.
     has_api_reference
         Whether the site has an API reference.
+    api_label
+        The language the API reference documents, such as `Blood`, which labels it in the
+        switcher. `None` labels it `Python`.
 
     Returns
     -------
@@ -88,11 +100,16 @@ def register(
     if sections[0] != "api":
         _point_reference_link(quarto_config, config, f"{directory}/{_INDEX_PAGES[sections[0]]}")
 
+    attributes = f"document.body.setAttribute('{_SECTIONS_ATTRIBUTE}','{','.join(sections)}');"
+    if api_label and "api" in sections:
+        attributes += (
+            f"document.body.setAttribute('{_API_LABEL_ATTRIBUTE}',{json.dumps(api_label)});"
+        )
     attribute_script = {
         "text": (
             "<script>"
             "document.addEventListener('DOMContentLoaded',function(){"
-            f"document.body.setAttribute('{_SECTIONS_ATTRIBUTE}','{','.join(sections)}');"
+            f"{attributes}"
             "});"
             "</script>"
         )
