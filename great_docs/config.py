@@ -1238,6 +1238,25 @@ class Config:
         return self["blood.exclude"]
 
     @property
+    def blood_cli_enabled(self) -> bool:
+        """
+        Whether to document the command line of the project's Blood program
+
+        When `True`, great-docs builds the program with `blood build` and reads its command
+        tree from its `--help` output to write a CLI reference.
+        """
+        return self["blood_cli.enabled"]
+
+    @property
+    def blood_cli_program(self) -> str | None:
+        """
+        The package of the Blood program whose command line is documented
+
+        `None` documents the project's only program, the one package with an `entry`.
+        """
+        return self["blood_cli.program"]
+
+    @property
     def mcp_enabled(self) -> bool:
         """Check if MCP server documentation is enabled."""
         return self["mcp.enabled"]
