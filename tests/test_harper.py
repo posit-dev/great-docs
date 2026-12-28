@@ -371,6 +371,30 @@ def test_proofread_fails_when_a_file_cannot_be_checked(
     assert "No issues found" not in result.stdout
 
 
+def test_proofread_fails_when_harper_fails_on_a_page(tmp_path, monkeypatch):
+    """A page that `harper-cli` fails on is an error, not a page without issues"""
+    lint = {"rule": "SpellCheck", "kind": "Spelling", "line": 1, "column": 11}
+    runs = {
+        "This is a tset.\n": (1, json.dumps([{"file": "<stdin>", "lints": [lint]}]), ""),
+        "Crash.\n": (2, "", "Note: There is no user dictionary\nError: broken"),
+    }
+
+    def run(cmd, *, input, **kwargs):
+        return subprocess.CompletedProcess(cmd, *runs[input])
+
+    monkeypatch.setattr("great_docs._checks.harper.find_harper_cli", lambda: "harper-cli")
+    monkeypatch.setattr("great_docs._checks.harper.get_harper_version", lambda _path: "1.0")
+    monkeypatch.setattr("great_docs._checks.harper.subprocess.run", run)
+    (tmp_path / "a.qmd").write_text("This is a tset.\n")
+    (tmp_path / "b.qmd").write_text("Crash.\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ["proofread", "a.qmd", "b.qmd", "--max-issues", "1"])
+
+    assert result.exit_code == 1, result.output
+    assert "Could not check b.qmd: harper-cli error: Error: broken" in result.stderr
+
+
 def test_check_qmd_page_outside_project_root(tmp_path, stub_harper):
     """Report a `.qmd` page outside the project root by the path given"""
     root = tmp_path / "project"

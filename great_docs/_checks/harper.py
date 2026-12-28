@@ -664,13 +664,7 @@ def run_harper(
 
     if not stdout:
         # No output - could be no files or an error
-        if result.returncode != 0 and result.stderr:
-            # Filter out the "Note:" messages about user dictionary
-            stderr_lines = [
-                line for line in result.stderr.strip().split("\n") if not line.startswith("Note:")
-            ]
-            if stderr_lines:
-                raise HarperError(f"harper-cli error: {' '.join(stderr_lines)}")
+        _raise_on_failure(result)
         return []
 
     try:
@@ -710,6 +704,31 @@ def run_harper(
         )
 
     return results
+
+
+def _raise_on_failure(result: subprocess.CompletedProcess[str]) -> None:
+    """
+    Raise an error for a harper-cli run that failed without printing results
+
+    Call this only when the run printed nothing: harper-cli also exits with a nonzero
+    code when it finds issues.
+
+    Parameters
+    ----------
+    result
+        The completed run.
+
+    Raises
+    ------
+    HarperError
+        If the exit code is nonzero.
+    """
+    if result.returncode == 0:
+        return
+    # Filter out the "Note:" messages about user dictionary
+    lines = [line for line in result.stderr.strip().split("\n") if not line.startswith("Note:")]
+    message = " ".join(lines).strip() or f"exit code {result.returncode}"
+    raise HarperError(f"harper-cli error: {message}")
 
 
 def run_harper_on_text(
@@ -808,6 +827,7 @@ def run_harper_on_text(
     stdout = result.stdout.strip()
 
     if not stdout:
+        _raise_on_failure(result)
         return []
 
     try:
