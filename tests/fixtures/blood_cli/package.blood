@@ -1,0 +1,7 @@
+/// `demo.cli`: a program that reads its arguments with `cli`.
+Package {
+    name: "demo.cli"
+    version: "0.1.0"
+    entry: "demo.cli.main"
+    caps: [.Env, .Stdio, .Process]
+}
