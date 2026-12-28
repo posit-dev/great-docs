@@ -219,8 +219,10 @@ repos:
 
 | Code | Meaning |
 |------|---------|
-| 0 | No issues found |
-| 1 | Issues found or error occurred |
+| 0 | No issues found, or no more than `--max-issues` allows |
+| 1 | Issues found (with `--max-issues`, more than it allows), a file could not be checked, or another error occurred |
+| 2 | Harper failed for the whole run |
+| 3 | Harper is not installed |
 
 ## Default Ignored Rules
 

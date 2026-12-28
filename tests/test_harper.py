@@ -329,6 +329,48 @@ def test_proofread_relative_qmd_page(tmp_path, monkeypatch, stub_harper, args, p
     assert [issue["file"] for issue in json.loads(result.stdout)["issues"]] == [page]
 
 
+@pytest.mark.parametrize(
+    ("args", "exit_code"),
+    [
+        ([], 1),
+        (["--max-issues", "0"], 1),
+        (["--max-issues", "1"], 1),
+        (["--max-issues", "2"], 0),
+        (["--max-issues", "3"], 0),
+        (["--max-issues", "2", "--json-output"], 0),
+        (["--max-issues", "2", "--compact"], 0),
+    ],
+)
+def test_proofread_exit_code_follows_max_issues(
+    tmp_path, monkeypatch, stub_harper, args, exit_code
+):
+    """Two issues fail the command only when `--max-issues` is absent or lower than two"""
+    for name in ("a.qmd", "b.qmd"):
+        (tmp_path / name).write_text("This is a tset.\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ["proofread", "a.qmd", "b.qmd", *args])
+
+    assert result.exit_code == exit_code, result.output
+
+
+@pytest.mark.parametrize("output", [[], ["--json-output"], ["--compact"]])
+@pytest.mark.parametrize("pages", [["bad.qmd"], ["a.qmd", "bad.qmd"]], ids=["alone", "with-issue"])
+def test_proofread_fails_when_a_file_cannot_be_checked(
+    tmp_path, monkeypatch, stub_harper, pages, output
+):
+    """An unreadable page fails the command even when the issues are within `--max-issues`"""
+    (tmp_path / "a.qmd").write_text("This is a tset.\n")
+    (tmp_path / "bad.qmd").write_bytes(b"\xff\n")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ["proofread", *pages, "--max-issues", "1", *output])
+
+    assert result.exit_code == 1, result.output
+    assert "Could not check bad.qmd" in result.stderr
+    assert "No issues found" not in result.stdout
+
+
 def test_check_qmd_page_outside_project_root(tmp_path, stub_harper):
     """Report a `.qmd` page outside the project root by the path given"""
     root = tmp_path / "project"

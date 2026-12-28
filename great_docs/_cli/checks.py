@@ -385,7 +385,7 @@ def check_examples(
         if write_log_file(result, resolved_log):
             click.echo(f"Full tracebacks: {resolved_log}")
 
-    if result.cells_failed > 0:
+    if result.pages_failed > 0:
         sys.exit(1)
     else:
         sys.exit(0)
@@ -717,6 +717,11 @@ def proofread(
                 click.echo("   • List all rules: harper-cli config")
                 click.echo("─" * 66)
 
+        # A file that could not be checked fails the command: its issues are unknown
+        unchecked = [result for result in all_results if result.error is not None]
+        for result in unchecked:
+            click.echo(f"Error: Could not check {result.file}: {result.error}", err=True)
+
         # Determine exit code
         if max_issues is not None and total_issues > max_issues:
             if not json_output and not compact:
@@ -724,10 +729,18 @@ def proofread(
                     f"\n⚠️  Found {total_issues} issue(s), exceeds threshold of {max_issues}."
                 )
             sys.exit(1)
-        elif total_issues > 0:
+        elif max_issues is None and total_issues > 0:
             if not json_output and not compact:
                 click.echo(f"\n⚠️  Found {total_issues} issue(s).")
             sys.exit(1)
+        elif unchecked:
+            sys.exit(1)
+        elif total_issues > 0:
+            if not json_output and not compact:
+                click.echo(
+                    f"\n✅ Found {total_issues} issue(s), within the threshold of {max_issues}."
+                )
+            sys.exit(0)
         else:
             if not json_output and not compact:
                 click.echo("\n✅ No issues found!")
@@ -977,11 +990,13 @@ def seo(
             click.echo("\n" + "─" * 60)
             if issues:
                 click.echo(f"❌ {len(issues)} issue(s) found")
-                sys.exit(1)
             elif warnings:
                 click.echo(f"⚠️  {len(warnings)} warning(s)")
             else:
                 click.echo("✅ All SEO checks passed!")
+
+        if issues:
+            sys.exit(1)
 
     except (*PROJECT_ERRORS, ValueError) as e:
         if json_output:

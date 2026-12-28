@@ -1183,6 +1183,27 @@ def test_seo_json_with_site(tmp_path, monkeypatch):
         assert "status" in data
 
 
+@pytest.mark.parametrize("options", [[], ["--json"]], ids=["console", "json"])
+@pytest.mark.parametrize(
+    ("files", "exit_code"),
+    [([], 1), (["sitemap.xml", "robots.txt"], 0)],
+    ids=["issues", "warnings-only"],
+)
+def test_seo_exit_code_is_the_same_as_json(tmp_path, monkeypatch, options, files, exit_code):
+    """`seo` fails on critical issues, not on warnings, with and without `--json`"""
+    monkeypatch.chdir(tmp_path)
+    Path("pyproject.toml").write_text('[project]\nname = "pkg"\nversion = "1.0"\n')
+    Path("great-docs.yml").write_text("display_name: Pkg\n")
+    site = Path("great-docs") / "_site"
+    site.mkdir(parents=True)
+    for name in files:
+        (site / name).write_text("<urlset/>\n")
+
+    result = CliRunner().invoke(cli, ["seo", *options, "--project-path", "."])
+
+    assert result.exit_code == exit_code, result.output
+
+
 def test_seo_with_html_pages(tmp_path, monkeypatch):
     """seo command analyzes HTML pages."""
     runner = CliRunner()
