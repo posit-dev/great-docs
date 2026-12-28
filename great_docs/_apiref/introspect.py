@@ -445,7 +445,7 @@ def replace_docstring(
     # made of the assignment, so `method = some_function` renders with a
     # signature. The kind follows the value alone; an absent runtime docstring is
     # nothing for it to depend on.
-    if isinstance(obj, gf.Attribute) and inspect.isroutine(runtime_obj) and obj.parent is not None:
+    if isinstance(obj, gf.Attribute) and _is_function(runtime_obj) and obj.parent is not None:
         # A docstring under the assignment is the author writing about the name,
         # so it outranks the function's own even though the promotion stands.
         authored = obj.docstring.value if obj.docstring is not None else doc
@@ -466,6 +466,26 @@ def replace_docstring(
 
     old = obj.docstring
     obj.docstring = _clone_docstring(old, doc, getattr(old, "parent", None))
+
+
+def _is_function(value: object) -> bool:
+    """
+    Report whether `value` is a function, method or other callable routine
+
+    `inspect.isroutine` alone also accepts a descriptor that cannot be called, such as a
+    `functools.cached_property`.
+
+    Parameters
+    ----------
+    value :
+        The runtime value.
+
+    Returns
+    -------
+    :
+        Whether the value is a routine that can be called.
+    """
+    return inspect.isroutine(value) and callable(value)
 
 
 def _locate_runtime_object(obj: gf.Object) -> object | None:
@@ -916,7 +936,7 @@ def _load_documenting_object(
     # A documented function is left to the access path, where `replace_docstring`
     # rebuilds it from the runtime signature. A class is copied here instead,
     # since its members cannot be rebuilt from the runtime object.
-    if isinstance(located.value, type) or (inspect.isroutine(located.value) and authored is None):
+    if isinstance(located.value, type) or (_is_function(located.value) and authored is None):
         home = _canonical_home(located, loader)
         if home is not None:
             if authored is None:
@@ -935,7 +955,7 @@ def _load_documenting_object(
         if home is None:
             raise
         return home
-    override = authored if inspect.isroutine(located.value) else None
+    override = authored if _is_function(located.value) else None
     return _Documented(obj, located.access_path, override)
 
 

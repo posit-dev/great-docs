@@ -407,6 +407,45 @@ def test_documented_alias_to_an_undocumented_function_is_still_promoted(monkeypa
     assert obj.docstring.value == "The g alias."
 
 
+def test_cached_property_stays_an_attribute(monkeypatch, tmp_path):
+    """A `cached_property` is read, not called, so its class must not list it as a method"""
+    from great_docs._apiref.introspect import get_object
+
+    root = _write_package(
+        tmp_path,
+        "gdta_cached_property",
+        {
+            "__init__.py": '''
+                """Package."""
+
+                from functools import cached_property
+
+
+                class Report:
+                    """A report."""
+
+                    @cached_property
+                    def label(self) -> str:
+                        """The label."""
+
+                    def render(self): ...
+
+                    draw = render
+            '''
+        },
+    )
+    _install(monkeypatch, root)
+
+    members = get_object("gdta_cached_property:Report", dynamic=True).members
+    label = get_object("gdta_cached_property:Report.label", dynamic=True)
+
+    for obj in (members["label"], label):
+        assert obj.kind is gf.Kind.ATTRIBUTE
+        assert obj.docstring is not None
+        assert obj.docstring.value == "The label."
+    assert members["draw"].kind is gf.Kind.FUNCTION
+
+
 def test_promoting_an_alias_leaves_the_function_it_points_at_alone(monkeypatch, tmp_path):
     """Documenting `g = f` must not rewrite what `f`'s own page says
 
