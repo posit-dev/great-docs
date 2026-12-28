@@ -37,18 +37,26 @@ def _register(
     build_dir: Path,
     *,
     has_api_reference: bool = True,
+    api_label: str | None = None,
     **settings: Any,
 ) -> dict[str, Any]:
     reference_switcher.register(
-        quarto_config, mock_config(**settings), build_dir, has_api_reference=has_api_reference
+        quarto_config,
+        mock_config(**settings),
+        build_dir,
+        has_api_reference=has_api_reference,
+        api_label=api_label,
     )
     return quarto_config
 
 
-def _sections_script(sections: str) -> dict[str, str]:
+def _sections_script(sections: str, api_label: str | None = None) -> dict[str, str]:
+    label = (
+        f"document.body.setAttribute('data-gd-ref-api-label',\"{api_label}\");" if api_label else ""
+    )
     return {
         "text": "<script>document.addEventListener('DOMContentLoaded',function(){"
-        f"document.body.setAttribute('data-gd-ref-sections','{sections}');"
+        f"document.body.setAttribute('data-gd-ref-sections','{sections}');{label}"
         "});</script>"
     }
 
@@ -106,3 +114,22 @@ def test_switcher_without_python_lists_only_available_references(
     assert quarto_config["website"]["navbar"]["left"] == [
         {"text": "Custom reference", "href": f"reference/{ordered.split(',')[0]}/index.qmd"}
     ]
+
+
+def test_labels_an_api_reference_of_another_language(tmp_path: Path) -> None:
+    _write_index(tmp_path, "cli")
+
+    quarto_config = _register(_quarto_config(), tmp_path, api_label="Blood")
+
+    header = quarto_config["format"]["html"]["include-in-header"]
+    assert header[1] == _sections_script("api,cli", api_label="Blood")
+
+
+def test_a_label_without_an_api_reference_is_left_out(tmp_path: Path) -> None:
+    _write_index(tmp_path, "cli")
+
+    quarto_config = _register(
+        _quarto_config(), tmp_path, has_api_reference=False, api_label="Blood"
+    )
+
+    assert quarto_config["format"]["html"]["include-in-header"][1] == _sections_script("cli")
