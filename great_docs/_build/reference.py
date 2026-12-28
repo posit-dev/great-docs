@@ -1,8 +1,8 @@
 """
 Build steps for reference pages and cross-reference links
 
-Write API, Blood API, Click, Go CLI, Rust CLI and MCP reference pages with their sidebars and
-navbar links. Keep the Python API reference on the build state for the text export and
+Write API, Blood API, Click, Go CLI, Rust CLI, Blood CLI and MCP reference pages with their
+sidebars and navbar links. Keep the Python API reference on the build state for the text export and
 interlinks, and close a failed attempt before retrying. Index documented names to resolve
 cross-reference links. A selected member that cannot be imported is documented from static
 analysis. An API reference extension error stops the build; only other failures of dynamic
@@ -44,6 +44,7 @@ __all__ = [
     "api",
     "api_config",
     "blood_api",
+    "blood_cli",
     "cli",
     "copy_directory_metadata",
     "go_cli",
@@ -515,6 +516,7 @@ def blood_api(run: Run, config: Config, layout: Layout) -> Outcome:
         source=links,
     )
     run.contributions.append(langref_render.contribution(config, written.sidebar))
+    run.language_reference = api.language
     if written.unresolved:
         names = ", ".join(f"`{name}`" for name in sorted(written.unresolved))
         count = sum(written.unresolved.values())
@@ -526,6 +528,52 @@ def blood_api(run: Run, config: Config, layout: Layout) -> Outcome:
         f"{len(written.paths)} Blood reference page(s): "
         f"{len(api.packages)} package(s), {n_items} item(s)"
     )
+
+
+def blood_cli(run: Run, config: Config, layout: Layout) -> Outcome:
+    """
+    Write reference pages for the command line of the project's Blood program
+
+    Parameters
+    ----------
+    run
+        The current build, which records the pages' sidebar and navbar link.
+    config
+        The project's configuration, including the `blood_cli` settings and
+        `blood.executable`.
+    layout
+        The project's directories. The package root holds `workspace.blood` or
+        `package.blood`.
+
+    Returns
+    -------
+    :
+        The result line or skip reason.
+
+    Raises
+    ------
+    BloodError
+        If `blood` cannot be found, `blood_cli.program` names no program of the project, the
+        project has several programs and `blood_cli.program` is not set, or the program does
+        not build or run.
+    """
+    if not config.blood_cli_enabled:
+        return Skipped("Blood CLI not enabled")
+    from .._cliref import blood as blood_cli_ref
+    from .._langref import blood
+
+    root = layout.package_root
+    program = blood_cli_ref.find_program(root, config.blood_cli_program)
+    if program is None:
+        return Skipped(f"no Blood program in {root}")
+    executable = blood.find_executable(config.blood_executable)
+    if executable is None:
+        raise blood.BloodError(
+            "No `blood` program on PATH or in ~/.blood/bin; set `blood.executable`"
+        )
+    cli_info = blood_cli_ref.read(program, executable=executable)
+    name = cli_info.get("entry_point_name") or cli_info["name"]
+    return _write_cli_pages(run, config, layout, cli_info, "Blood CLI", f" ({name})")
 
 
 def _write_cli_pages(
