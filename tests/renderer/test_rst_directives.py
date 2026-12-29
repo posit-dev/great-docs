@@ -78,6 +78,33 @@ def test_directive_followed_by_dedented_prose_is_unchanged():
     assert convert_rst_directives(text) == text
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_rst_directives_inside_fences_remain_literal(fence: str):
+    text = f"{fence}\n.. note:: keep me\n{fence}"
+
+    assert convert_rst_directives(text) == text
+
+
+def test_rst_directive_after_a_fence_is_converted():
+    text = "```\n.. note:: keep me\n```\n.. warning:: Real warning."
+
+    assert convert_rst_directives(text) == (
+        "```\n.. note:: keep me\n```\n::: {.callout-warning}\nReal warning.\n:::"
+    )
+
+
+def test_rst_directive_in_a_doctest_example_remains_literal():
+    text = '>>> print(".. note:: hi")\n.. note:: hi'
+
+    assert convert_rst_directives(text) == text
+
+
+def test_rst_directive_in_a_literal_block_remains_literal():
+    text = "Example::\n\n    .. note:: keep me\n\nAfter."
+
+    assert convert_rst_directives(text) == text
+
+
 def test_version_directive_splits_its_version_from_description():
     text = ".. versionadded:: 2.0\n\n    Use the new API."
 
