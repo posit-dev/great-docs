@@ -131,9 +131,10 @@ def add_to_page(content: str, entries: dict[str, Any]) -> str:
         The page with the entries prepended, creating front matter if needed.
     """
     block = format_yaml(entries).rstrip()
-    opening = FRONT_MATTER_OPENING.match(content)
+    origin = 1 if content.startswith("\ufeff") else 0
+    opening = FRONT_MATTER_OPENING.match(content, origin)
     if opening is not None:
-        return f"---\n{block}\n{content[opening.end() :]}"
+        return f"{content[:origin]}---\n{block}\n{content[opening.end() :]}"
     return f"---\n{block}\n---\n\n{content}"
 
 

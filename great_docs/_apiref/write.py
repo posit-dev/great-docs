@@ -96,7 +96,8 @@ def merge_frontmatter(content: str, extra: dict[str, Any]) -> str:
     ValueError
         If `content` opens a front matter block that it never closes.
     """
-    if content.startswith("---\n"):
+    source = content[1:] if content.startswith("\ufeff") else content
+    if source.startswith("---\n"):
         block = locate_front_matter(content)
         if block is None:
             raise ValueError("Frontmatter block opened with `---` is never closed")

@@ -172,6 +172,20 @@ class YamlMapping:
 FRONT_MATTER_OPENING = re.compile(r"---[ \t]*\n")
 """The first line of a page that opens front matter"""
 
+_UTF8_BOM = "\ufeff"
+"""A UTF-8 byte order mark, which some editors write before a page's first line"""
+
+
+def _front_matter_origin(content: str) -> int:
+    """
+    Return the offset of a page's first content character
+
+    A leading UTF-8 BOM is not part of the page, so front matter that follows
+    it still opens the page.
+    """
+    return 1 if content.startswith(_UTF8_BOM) else 0
+
+
 _ONE_LINE_BODY_CLASSES = re.compile(
     r"^body-classes:[ \t]*[^\s|>&!*][^\n]*\n(?![ \t])", re.MULTILINE
 )
@@ -236,7 +250,7 @@ def _front_matter_span(content: str) -> tuple[int, int] | None:
         The start and end offsets of the YAML text, excluding the opening and closing
         delimiter lines, or `None` when the page does not open with a closed block.
     """
-    opening = FRONT_MATTER_OPENING.match(content)
+    opening = FRONT_MATTER_OPENING.match(content, _front_matter_origin(content))
     if opening is None:
         return None
     closing = content.find("\n---", opening.end() - 1)

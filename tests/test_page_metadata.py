@@ -46,6 +46,16 @@ def test_add_to_page_joins_front_matter_with_a_padded_opening_line():
     )
 
 
+def test_add_to_page_keeps_front_matter_after_a_utf8_bom():
+    content = "\ufeff---\ntitle: Hello\n---\nBody\n"
+    result = add_to_page(content, {"toc": False})
+    assert result.startswith("\ufeff---\n")
+    assert "title: Hello" in result
+    assert "toc: false" in result
+    assert result.endswith("Body\n")
+    assert result.count("---") == 2
+
+
 def test_add_to_page_creates_front_matter():
     assert add_to_page("Body\n", {"description-meta": "Desc"}) == (
         "---\ndescription-meta: Desc\n---\n\nBody\n"

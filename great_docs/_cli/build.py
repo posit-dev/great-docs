@@ -527,9 +527,10 @@ def _freeze_info(project_root: Path, persist_dir: Path, layout: Layout | None = 
     exec_freeze_re = _re.compile(r"^execute:\s*\n\s+freeze:\s+(.+)$", re.MULTILINE)
 
     def _extract_frontmatter(text: str) -> str:
-        if not text.startswith("---"):
+        origin = 1 if text.startswith("\ufeff") else 0
+        if not text.startswith("---", origin):
             return ""
-        end = text.find("\n---", 3)
+        end = text.find("\n---", origin + 3)
         if end == -1:
             return ""
         return text[3:end]
