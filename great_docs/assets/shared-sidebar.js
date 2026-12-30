@@ -10,7 +10,8 @@
  * The script runs while the page loads, before the scripts that read the
  * sidebar, and replaces the short sidebar with the full one as Quarto renders
  * it on the page: links rebased to the page, the page's own link marked as
- * current and the sections around it open.
+ * current and the sections around it open. A page that the sidebar doesn't list,
+ * such as a class member's, names the page whose link to mark in `data-current`.
  *
  * Quarto 1 writes sidebar links from the site root (`../reference/a.html`);
  * Quarto 2 (experimental) writes them from the page (`a.html`) and marks up
@@ -113,13 +114,13 @@
     );
   }
 
-  /** The template's sidebar as Quarto renders it on `page` */
-  function forPage(nav, template, page) {
+  /** The template's sidebar as Quarto renders it on `page`, with the link to `current` marked */
+  function forPage(nav, template, page, current) {
     nav = rebase(nav, template, page);
     var prefix = offset(page);
-    var targets = [prefix + page, page.slice(page.lastIndexOf("/") + 1)];
-    if (/\/index\.html$/.test(page)) {
-      targets.push(prefix + page.slice(0, -"index.html".length));
+    var targets = [prefix + current, current.slice(current.lastIndexOf("/") + 1)];
+    if (/\/index\.html$/.test(current)) {
+      targets.push(prefix + current.slice(0, -"index.html".length));
     }
     var link = new RegExp(
       '<a href="(?:' +
@@ -161,5 +162,7 @@
   var script = document.currentScript;
   var element = script && script.parentNode;
   if (!element || element.id !== "quarto-sidebar") return;
-  element.innerHTML = forPage(sidebar.nav, sidebar.template, script.getAttribute("data-page"));
+  var page = script.getAttribute("data-page");
+  var current = script.getAttribute("data-current") || page;
+  element.innerHTML = forPage(sidebar.nav, sidebar.template, page, current);
 })(GD_SHARED_SIDEBAR);

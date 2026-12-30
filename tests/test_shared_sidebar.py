@@ -100,7 +100,7 @@ _PAGES = {
     "reference/Frame.qmd": f"---\ntitle: Frame\n{_REFERENCE}---\n\n## Usage\n\nA frame.\n",
     "reference/Frame.select.qmd": f"---\ntitle: Frame.select\n{_REFERENCE}---\n\nSelect.\n",
     "reference/Frame.filter.qmd": f"---\ntitle: Frame.filter\n{_REFERENCE}---\n\nFilter.\n",
-    # A class member that no sidebar lists, so it shows none
+    # A page that no sidebar lists, so it shows none
     "reference/Frame.shape.qmd": f"---\ntitle: Frame.shape\n{_REFERENCE}---\n\nShape.\n",
     "reference/load.qmd": f'---\ntitle: "[load]{{.doc-object-name}}"\n{_REFERENCE}---\n\nLoad.\n',
     "reference/cli/index.qmd": f"---\ntitle: CLI\n{_CLI}---\n\nCommands.\n",
@@ -155,10 +155,12 @@ def _load_script():
     return module
 
 
-def _run_browser_script(script: Path, page: str, parent_id: str = "quarto-sidebar") -> str | None:
+def _run_browser_script(
+    script: Path, page: str, parent_id: str = "quarto-sidebar", current: str | None = None
+) -> str | None:
     """Return the HTML a shared sidebar's script gives the sidebar of `page`"""
     completed = subprocess.run(
-        ["node", str(_HARNESS), str(script), page, parent_id],
+        ["node", str(_HARNESS), str(script), page, parent_id, *([current] if current else [])],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -213,7 +215,7 @@ def test_prepare_names_the_sidebar_for_pages_listed_in_it(tmp_path: Path):
     }
     # CLI pages already name theirs; no other directory gains metadata
     assert not (root / "reference" / "cli" / "_metadata.yml").exists()
-    # The class member that shows no sidebar keeps it off; other pages are not edited
+    # The page that shows no sidebar keeps it off; other pages are not edited
     member = "reference/Frame.shape.qmd"
     assert (root / member).read_text() == _PAGES[member].replace(
         "---\n\n", "sidebar: false\n---\n\n"
@@ -315,6 +317,20 @@ def test_prepare_writes_templates_and_manifest(tmp_path: Path):
     assert reference["crumbs"]["reference/index.html"] == ["Reference"]
     # A page naming its sidebar takes the first navbar link's text
     assert cli["crumbs"]["reference/cli/group/run.html"] == ["Guide", "group", "nested", "run"]
+
+
+def test_prepare_shares_the_sidebar_with_class_members_it_doesnt_list(tmp_path: Path):
+    member = "reference/pkg.Frame.size.qmd"
+    front_matter = f"{_REFERENCE}sidebar: reference\ngd-sidebar-page: reference/Frame.qmd\n"
+    pages = {**_PAGES, member: f"---\ntitle: Frame.size\n{front_matter}---\n\nSize.\n"}
+    root = _write_project(tmp_path / "proj", pages=pages)
+
+    assert _prepare(root) == ["reference", "cli-reference"]
+    assert (root / member).read_text() == pages[member]
+    reference, cli = json.loads((root / shared_sidebar.MANIFEST).read_text())["sidebars"]
+    assert "reference/pkg.Frame.size.html" in reference["pages"]
+    assert reference["current"] == {"reference/pkg.Frame.size.html": "reference/Frame.html"}
+    assert cli["current"] == {}
 
 
 def test_prepare_extends_existing_post_render(tmp_path: Path):
@@ -567,11 +583,11 @@ _NAV = """
 _TEMPLATE = "reference/gd-sidebar-reference.html"
 
 
-def _for_page(tmp_path: Path, page: str, nav: str = _NAV) -> str | None:
+def _for_page(tmp_path: Path, page: str, nav: str = _NAV, current: str | None = None) -> str | None:
     """Return the sidebar the browser script gives `page`, from a template's `nav`"""
     script = tmp_path / "gd-sidebar-reference.js"
     script.write_text(_load_script()._browser_code(nav, _TEMPLATE), encoding="utf-8")
-    return _run_browser_script(script, page)
+    return _run_browser_script(script, page, current=current)
 
 
 @_needs_node
@@ -599,6 +615,14 @@ def test_browser_script_leaves_other_sections_closed(tmp_path: Path):
 def test_browser_script_without_the_pages_own_link_only_rebases(tmp_path: Path):
     assert _for_page(tmp_path, "reference/other.html") == _NAV
     assert _for_page(tmp_path, "other.html") == _NAV.replace('"../reference/', '"./reference/')
+
+
+@_needs_node
+def test_browser_script_marks_the_page_a_class_member_belongs_to(tmp_path: Path):
+    member = _for_page(tmp_path, "reference/sub/pkg.b.run.html", current="reference/sub/b.html")
+
+    assert member == _for_page(tmp_path, "reference/sub/b.html")
+    assert member.count(" active") == 1
 
 
 @_needs_node
@@ -656,6 +680,20 @@ def test_share_writes_the_sidebar_once_and_loads_it_into_pages(
     # Sharing again, from the cache, loads the sidebar only once
     assert script._share(sidebar, site, None) == 0
     assert page.read_text().count("<script") == 1
+
+
+def test_share_names_the_page_to_mark_for_a_class_member(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    script = _load_script()
+    monkeypatch.setattr(script, "cache_dir", tmp_path / "_gd_sidebars")
+    site, page, sidebar = _site_with_page(tmp_path, "reference/pkg.A.run.html")
+    sidebar["current"] = {"reference/pkg.A.run.html": "reference/A.html"}
+
+    assert script._share(sidebar, site, None) == 1
+    assert 'data-page="reference/pkg.A.run.html" data-current="reference/A.html"' in (
+        page.read_text()
+    )
 
 
 def test_share_keeps_template_while_previewing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

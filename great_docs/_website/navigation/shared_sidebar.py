@@ -7,13 +7,14 @@ Before rendering, each long sidebar is copied to a `gd-full-<id>` sidebar
 that only a one-page template shows, and the original keeps just the links
 the navbar needs. The pages keep naming the original sidebar, so Quarto
 renders a short one; pages found only by their link in it name it through
-their directory's metadata, and pages there that show no sidebar, such as
-class members the sidebar doesn't list, turn it off. After rendering, `share-sidebars.py` writes the
-template's sidebar once, into a script that each page loads from inside its
-sidebar, and restores the search crumbs Quarto takes from the sidebar. As a
-page loads, the script puts in the full sidebar, marks the page's link as
-current and opens the sections around it, so the page matches what Quarto
-renders on its own without carrying its own copy of the sidebar.
+their directory's metadata, and pages there that show no sidebar turn it off.
+After rendering, `share-sidebars.py` writes the template's sidebar once, into
+a script that each page loads from inside its sidebar, and restores the search
+crumbs Quarto takes from the sidebar. As a page loads, the script puts in the
+full sidebar, marks the page's link as current and opens the sections around
+it, so the page matches what Quarto renders on its own without carrying its
+own copy of the sidebar. A class member's page, which the sidebar doesn't
+list, names its class's page in `gd-sidebar-page` to have that link marked.
 
 A sidebar is left alone when sharing could change a page, for instance when
 its pages show breadcrumbs or previous and next links, which Quarto also
@@ -327,8 +328,7 @@ class _Project:
 
         A directory's metadata names the sidebar for every page below it
         that names none, so it may only cover pages that already show it,
-        or show no sidebar and can turn it off in their front matter (such
-        as API pages for class members, which the sidebar doesn't list).
+        or show no sidebar and can turn it off in their front matter.
         """
         plans = list(plans)
         while plans:
@@ -407,15 +407,20 @@ class _Project:
     def manifest_entry(self, plan: _Plan) -> dict[str, Any]:
         """Describe a shared sidebar for the post-render script"""
         crumbs: dict[str, list[str | None]] = {}
+        current: dict[str, str] = {}
         for page in plan.pages:
             trail = self.crumbs(plan, page)
             if trail is not None:
                 crumbs[_output(page)] = trail
+            listed = self.page_meta(page).get("gd-sidebar-page")
+            if isinstance(listed, str):
+                current[_output(page)] = _output(listed)
         return {
             "id": plan.id,
             "template": _output(plan.template),
             "pages": [_output(page) for page in plan.pages],
             "crumbs": crumbs,
+            "current": current,
         }
 
     def crumbs(self, plan: _Plan, page: str) -> list[str | None] | None:

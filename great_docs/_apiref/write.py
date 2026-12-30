@@ -393,6 +393,7 @@ def collect_pages(
     *,
     site_toc_depth: int,
     show_breadcrumbs: bool = False,
+    member_parents: dict[str, str] | None = None,
 ) -> list[RenderedPage]:
     """
     Render API reference pages without writing them
@@ -415,6 +416,9 @@ def collect_pages(
     show_breadcrumbs :
         Whether the pages show their breadcrumbs. When true, a page shows them even if
         its renderer hides them.
+    member_parents :
+        The path of the listed page that each member page belongs to. A member page names
+        the reference sidebar, which doesn't list it, and the page to mark as current there.
 
     Returns
     -------
@@ -437,6 +441,9 @@ def collect_pages(
         directives: dict[str, Any] = {"page-navigation": False, "html-table-processing": "none"}
         if show_breadcrumbs:
             directives["bread-crumbs"] = True
+        if parent := (member_parents or {}).get(page.path):
+            directives["sidebar"] = "reference"
+            directives["gd-sidebar-page"] = f"{settings.dir}/{parent}{settings.out_page_suffix}"
         rendered = merge_frontmatter(rendered, directives)
 
         collected.append(RenderedPage(Path(page_path), rendered))

@@ -105,7 +105,7 @@ def _share(sidebar, output_dir, rendered):
             continue
         html = path.read_text(encoding="utf-8")
         bounds = _nav_bounds(html)
-        loader = _loader(script, page)
+        loader = _loader(script, page, sidebar.get("current", {}).get(page))
         if bounds is None or loader in html[bounds[0] : bounds[1]]:
             continue
         html = html[: bounds[1]] + loader + html[bounds[1] :]
@@ -121,10 +121,16 @@ def _browser_code(nav, template):
     return code.replace("(GD_SHARED_SIDEBAR)", f"({data})", 1)
 
 
-def _loader(script, page):
-    """Return the tag that loads the full sidebar on `page`, from inside its sidebar"""
+def _loader(script, page, current=None):
+    """
+    Return the tag that loads the full sidebar on `page`, from inside its sidebar
+
+    `current` is the page whose link to mark as current when the sidebar doesn't list `page`.
+    """
     src = posixpath.relpath(script, posixpath.dirname(page) or ".")
     attributes = f'src="{html_lib.escape(src)}" data-page="{html_lib.escape(page)}"'
+    if current:
+        attributes += f' data-current="{html_lib.escape(current)}"'
     return f"<script {attributes}></script>\n"
 
 

@@ -165,7 +165,8 @@ of its own, and leaves out the fields of excluded parameters.
 ### Global policy
 
 By default, up to five selected members appear on their parent page. For larger selections,
-each member gets its own page and the parent's summary table links to it.
+each member gets its own page and the parent's summary table links to it. The member pages show
+the reference sidebar with the parent marked as the current page.
 
 ```{.yaml filename="docs/great-docs.yml"}
 members_on_same_page: null   # Use the automatic limit (default)

@@ -17,6 +17,8 @@ class Manifest:
 
     pages: list[Page]
     items: list[InventoryItem]
+    member_parents: dict[str, str]
+    """The path of the listed page that each member page belongs to, keyed by the member's path"""
 
     @cached_property
     def class_targets(self) -> dict[str, InventoryItem]:
@@ -39,6 +41,7 @@ class _ManifestBuilder(NodeVisitor):
         self.base_dir = base_dir
         self.items: list[InventoryItem] = []
         self.pages: list[Page] = []
+        self.member_parents: dict[str, str] = {}
 
     def visit(self, el: object) -> object:
         """
@@ -164,6 +167,13 @@ class _ManifestBuilder(NodeVisitor):
             The page, unchanged.
         """
         self.pages.append(el)
+        if isinstance(el, MemberPage):
+            # The outermost page is the one that the sections, and so the sidebar, list
+            node = ctx_node.get()
+            while node is not None:
+                if isinstance(node.value, Page):
+                    self.member_parents[el.path] = node.value.path
+                node = node.parent
         return el
 
 
@@ -187,7 +197,7 @@ def build_manifest(sections: list[Section], *, dir: str) -> Manifest:
     b = _ManifestBuilder(base_dir=dir)
     _ = b.visit(sections)
 
-    return Manifest(pages=b.pages, items=b.items)
+    return Manifest(pages=b.pages, items=b.items, member_parents=b.member_parents)
 
 
 class _PackagePrefixRemover(NodeTransformer):
