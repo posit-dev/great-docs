@@ -97,7 +97,7 @@ def _frozen_pages(layout: Layout) -> set[str]:
         if cache.is_dir():
             # A page's results sit at `<page>/execute-results/html.json` in the cache
             pages.update(
-                str(results.relative_to(cache).parent.parent)
+                results.relative_to(cache).parent.parent.as_posix()
                 for results in cache.rglob("execute-results/html.json")
             )
     return pages

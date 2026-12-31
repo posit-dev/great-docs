@@ -276,7 +276,8 @@ def parse_progress(line: str) -> Progress | None:
     match = _PROGRESS.search(_ANSI.sub("", line))
     if match is None:
         return None
-    return Progress(int(match.group(1)), int(match.group(2)), match.group(3).strip())
+    page = match.group(3).strip().replace(os.sep, "/")
+    return Progress(int(match.group(1)), int(match.group(2)), page)
 
 
 @dataclass
