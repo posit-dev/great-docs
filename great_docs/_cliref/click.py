@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, cast, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
 from .._api_evolution.model import CliCommandInfo, CliOptionInfo
 from .._build.steps import USER_CODE_ERRORS
@@ -883,12 +883,15 @@ def _type_name(param: Any) -> str:
     if descriptor.is_ranged:
         return f"{descriptor.ranged_type_name} range"
     annotation = descriptor.annotation
-    if descriptor.is_tuple:
-        return "<" + " ".join(_annotation_name(arg) for arg in get_args(annotation)) + ">"
-    if descriptor.is_list:
-        # A list option is described by the type of its items.
-        items = get_args(annotation)
-        annotation = items[0] if items else str
+    # Typer 0.31 and 0.32 removed `is_list` and `is_tuple`, so work them out from the annotation.
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    is_variadic = origin is tuple and len(args) == 2 and args[1] is Ellipsis
+    if origin is tuple and not is_variadic:
+        return "<" + " ".join(_annotation_name(arg) for arg in args) + ">"
+    if origin is list or is_variadic:
+        # A list option, or a `tuple[X, ...]` one, is described by the type of its items.
+        annotation = args[0] if args else str
     return _annotation_name(annotation)
 
 
