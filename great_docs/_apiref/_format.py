@@ -7,7 +7,7 @@ import tempfile
 from functools import lru_cache, singledispatch
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 import griffe as gf
 
@@ -37,6 +37,9 @@ STR_RE = re.compile(
 INT_RE = re.compile(r"^(?P<int>[+-]?\d+)$")
 FLOAT_RE = re.compile(r"^(?P<float>[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?)$")
 BOOL_RE = re.compile(r"^(?P<bool>True|False)$")
+# Characters in code that Pandoc would read as Markdown, HTML or smart punctuation.
+# Escaping the first mark of `--` or `...` is enough to break it.
+_CODE_SYNTAX_RE = re.compile(r"[\\`*_$\[\]<>&^~@]|-(?=-)|\.(?=\.\.)")
 # Quotes can change without escaping only if the content has no quotes or backslashes.
 _SINGLE_QUOTED_RE = re.compile(r"(?P<prefix>[bBrRuUfF]{0,2})'(?P<content>[^'\"\\]*)'")
 TYPE_RE_LOOKUP = {
@@ -139,8 +142,8 @@ def escape_code_text(s: str) -> str:
     Applies to code such as a parameter's default, `_DEFAULT_DEPTH` or `"$HOME"`, or its
     annotation, `list[str]`, which a page shows as text inside spans. Quarto 2 reports an
     unclosed emphasis or math as an error, and reads `[str]` inside a span as another span,
-    while Pandoc reads them as text. Escape every `_`, `*`, `$`, bracket and brace for
-    Quarto 2, and return the code unchanged for Quarto 1.
+    while Pandoc mostly reads them as text. Escape every `_`, `*`, `$`, bracket and brace for
+    Quarto 2, and return the code unchanged for Quarto 1, where `pretty_code` escapes it.
     """
     if not _is_q2():
         return s
@@ -545,7 +548,7 @@ def _escape_doubled_braces(s: str) -> str:
     return re.sub(r"\}\}+", lambda m: "&#125;" * len(m.group()), s)
 
 
-def _highlight_func(m: re.Match[str]) -> str:
+def _highlight_func(m: re.Match[str], escape: bool) -> str:
     """
     Wrap the matched group in a `Span` for a string
 
@@ -555,6 +558,8 @@ def _highlight_func(m: re.Match[str]) -> str:
     ----------
     m
         A match of one of the value patterns, whose named group gives the value type.
+    escape
+        Whether to escape the Markdown syntax in the value.
 
     Returns
     -------
@@ -564,11 +569,18 @@ def _highlight_func(m: re.Match[str]) -> str:
     matched_type = cast("str", m.lastgroup)
     klass = TYPE_RE_LOOKUP[matched_type][1]
     value = m.group(matched_type)
-    return str(Span(value, Attr(classes=[klass])))
+    return str(Span(_escape_syntax(value) if escape else value, Attr(classes=[klass])))
+
+
+def _escape_syntax(code: str) -> str:
+    """
+    Escape the characters in code that Pandoc would read as markup
+    """
+    return _CODE_SYNTAX_RE.sub(r"\\\g<0>", code)
 
 
 @lru_cache(2048)
-def highlight_repr_value(value: str) -> str:
+def highlight_repr_value(value: str, escape: Literal["strings", "all"] | None = None) -> str:
     """
     Highlight a repr value
 
@@ -580,6 +592,10 @@ def highlight_repr_value(value: str) -> str:
     ----------
     value
         A repr string value.
+    escape
+        What to escape, so that Pandoc shows a value such as `"\\n"` or `"<br>"` as written:
+        only the strings in a value that has Markdown links around them, or all of a value
+        that is only code. Leave it out for a value that is already escaped.
 
     Returns
     -------
@@ -589,11 +605,21 @@ def highlight_repr_value(value: str) -> str:
         - `"3.14"` becomes `'[3.14]{.fl}'`
         - `'"some"'` becomes `"['some']{.st}"`
     """
+    matches: list[re.Match[str]] = []
     for pattern, _ in TYPE_RE_LOOKUP.values():
-        value, count = pattern.subn(_highlight_func, value)
-        if count > 0:
+        if matches := list(pattern.finditer(value)):
             break
-    return value
+
+    pieces: list[str] = []
+    end = 0
+    for m in matches:
+        pieces += [value[end : m.start()], _highlight_func(m, escape is not None)]
+        end = m.end()
+    pieces.append(value[end:])
+    if escape == "all":
+        # The even pieces are the code between the highlighted values
+        pieces[::2] = map(_escape_syntax, pieces[::2])
+    return "".join(pieces)
 
 
 def format_see_also(s: str) -> str:
@@ -752,7 +778,7 @@ def _(obj: gf.ExprName) -> str:
     return obj.name
 
 
-def pretty_code(s: str) -> str:
+def pretty_code(s: str, has_links: bool = True) -> str:
     """
     Make code that pandoc will not syntax-highlight presentable
 
@@ -767,6 +793,9 @@ def pretty_code(s: str) -> str:
         Code to be modified. It should already have markdown for
         the links, but should not be wrapped inside the <code>
         tags. Those tags should wrap the output of this function.
+    has_links
+        Whether `s` can have markdown for links. Code without links is escaped in
+        full, and code with links only within its strings.
 
     Returns
     -------
@@ -774,7 +803,10 @@ def pretty_code(s: str) -> str:
         The dedented code with highlighted values, `&nbsp;` indents, `<br>` line
         breaks and escaped quotes.
     """
-    return escape_quotes(escape_indents(highlight_repr_value(_escape_doubled_braces(dedent(s)))))
+    # For Quarto 2, `escape_code_text` escapes the code instead
+    escape = None if _is_q2() else "strings" if has_links else "all"
+    highlighted = highlight_repr_value(_escape_doubled_braces(dedent(s)), escape)
+    return escape_quotes(escape_indents(highlighted))
 
 
 def render_formatted_expr(el: gf.Expr) -> str:
@@ -796,7 +828,7 @@ def render_formatted_expr(el: gf.Expr) -> str:
         newlines with the `<br>` tag.
     """
     el_str = format_str(str(el))
-    return pretty_code(escape_code_text(el_str))
+    return pretty_code(escape_code_text(el_str), has_links=False)
 
 
 @lru_cache(1)
@@ -877,4 +909,4 @@ def format_value(value: str | gf.Expr | None = None) -> str:
         Escaped and highlighted markdown represenation of the value.
         It is not markedup as code.
     """
-    return pretty_code(escape_code_text(repr_obj(value)))
+    return pretty_code(escape_code_text(repr_obj(value)), has_links=False)
