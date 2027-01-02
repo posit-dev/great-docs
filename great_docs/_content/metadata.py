@@ -229,7 +229,7 @@ def first_paragraph(
         while i < len(lines) and lines[i].strip():
             block.append(lines[i])
             i += 1
-        if consumed := _leading_link_definitions(block):
+        if consumed := leading_link_definitions(block):
             definitions.extend(block[:consumed])
             definitions.append("")
             i = start + consumed
@@ -252,7 +252,7 @@ def first_paragraph(
     return FirstParagraph(fallback="has no content")
 
 
-def _leading_link_definitions(block: list[str]) -> int:
+def leading_link_definitions(block: list[str]) -> int:
     """
     Count the leading lines the Markdown parser consumes as link definitions
 

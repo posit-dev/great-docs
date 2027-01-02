@@ -161,14 +161,66 @@ def test_write_page_limits_the_releases(
     assert _page(layout).count("{.changelog-version}") == expected
 
 
-def test_write_page_nests_note_headings_under_the_release(tmp_path: Path, layout: Layout):
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("## Features\n\n### Detail", "### Features\n\n#### Detail", id="level-2"),
+        pytest.param(
+            "## Fixes\n\n# Thanks\n\n## New",
+            "### Fixes\n\n### Thanks\n\n#### New",
+            id="level-1",
+        ),
+        pytest.param("###### Detail", "###### Detail", id="lowest-level"),
+        pytest.param("Intro\n## Fixes\nText", "Intro\n\n### Fixes\nText", id="after-text"),
+        pytest.param("## Fixes\n---\na: b", "### Fixes\n\n***\na: b", id="above-rule"),
+        pytest.param("## New in C#", "### New in C\\#", id="ends-in-mark"),
+        pytest.param("## New ##", "### New ##", id="closing-marks"),
+        pytest.param("New\nin C#\n---", "### New in C\\#", id="underlined"),
+        pytest.param("[a]:\n/b\nFixes\n---", "[a]:\n/b\n\n### Fixes", id="after-definition"),
+        pytest.param("[Fixes]: two bugs\n---", "### [Fixes]: two bugs", id="like-definition"),
+        pytest.param("\ufeff## Fixes", "### Fixes", id="byte-order-mark"),
+        pytest.param(
+            "Fixes\n---\nText\n| a |\n|---|",
+            "### Fixes\n\nText\n| a |\n|---|",
+            id="above-table",
+        ),
+        pytest.param(
+            "<details>\n<summary>More</summary>\n## Fixes\n</details>",
+            "<details>\n<summary>More</summary>\n### Fixes\n</details>",
+            id="in-html",
+        ),
+    ],
+)
+def test_write_page_nests_note_headings_under_the_release(
+    tmp_path: Path, layout: Layout, body: str, expected: str
+):
     config = write_config(tmp_path)
-    body = "# Title\n\n## Features\n\n### Detail"
     remote = StubRemote(releases=[_release("v1.0.0", body)])
 
     _ = changelog.write_page(config, layout, REPO, remote, report=print)
 
-    assert "# Title\n\n### Features\n\n#### Detail\n" in _page(layout)
+    assert f"\n\n{expected}\n" in _page(layout)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("```sh\n# Install\n## Then run\n```", id="code"),
+        pytest.param("\\# One\n\n\\## Two", id="escaped"),
+    ],
+)
+def test_write_page_nests_only_note_headings(tmp_path: Path, layout: Layout, text: str):
+    """Leave a `#` that doesn't start a heading as written, and nest the heading after it"""
+    config = write_config(tmp_path)
+    remote = StubRemote(
+        releases=[_release("v1.0.0", text), _release("v0.9.0", f"{text}\n\n## Fixes")]
+    )
+
+    _ = changelog.write_page(config, layout, REPO, remote, report=print)
+
+    page = _page(layout)
+    assert page.count(f"\n\n{text}\n") == 2
+    assert f"\n\n{text}\n\n### Fixes\n" in page
 
 
 def test_write_page_shows_note_shortcodes_as_written(tmp_path: Path, layout: Layout):

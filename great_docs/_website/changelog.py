@@ -7,9 +7,11 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from multimark import NodeType, parse
 from yaml12 import format_yaml
 
 from .._build import quarto
+from .._content.metadata import leading_link_definitions
 from .._contribution import Contribution, NavbarLink
 from .._translations import translate
 from . import page_dates
@@ -44,6 +46,10 @@ _LINK = re.compile(
     r"|^[ ]{0,3}\[[^\]]+\]:[^\n]*$",
     re.MULTILINE,
 )
+
+# A heading's `#` marks, or the line under the text of a heading that has none
+_ATX_MARKS = re.compile(r"[ ]{0,3}#{1,6}(?=[ \t]|$)")
+_SETEXT_UNDERLINE = re.compile(r"[ ]{0,3}(?:=+|-+)[ \t]*$")
 
 # A shortcode not already escaped as `{{{< ... >}}}` or `{{</* ... */>}}`
 _SHORTCODE = re.compile(r"(?<!\{)\{\{<(?!/\*)(.*?)>\}\}(?!\})", re.DOTALL)
@@ -81,8 +87,8 @@ def write_page(
 
     The page lists releases newest first, with one section per release. Each section shows
     its date, a pre-release mark and a link to the release. Repository references in
-    the notes become links, note headings move down one level to nest under the release
-    heading, and shortcodes and dollar signs that aren't math in the notes show as written.
+    the notes become links, note headings move down to nest under the release heading, and
+    shortcodes and dollar signs that aren't math in the notes show as written.
 
     Parameters
     ----------
@@ -178,19 +184,82 @@ def _release_lines(release: ReleaseData, repo: Repository) -> list[str]:
 
     # Notes written in the host's web editor can end their lines with CRLF. `_CODE` and
     # `_DOLLAR` find line ends and blank lines by LF alone, so use LF throughout.
-    body = re.sub(r"\r\n?", "\n", release.get("body") or "").strip()
+    body = re.sub(r"\r\n?", "\n", release.get("body") or "").strip().lstrip("\ufeff")
     if body:
+        body = _nest_headings(body)
         body = linkify_references(body, repo)
         # Quarto 2 can't parse a `$` that isn't math. Escape it after linking: linking turns
         # `\\` into `\`, which would undo the escape of the `$` in `\\$`
         body = escape_dollar_signs(body)
-        # Nest the notes' headings under the release's `##` heading
-        body = re.sub(r"^(#{2,6})\s", lambda m: m.group(1) + "# ", body, flags=re.MULTILINE)
         # Notes are written for the repository host, so show their shortcodes as written
         # rather than running them, inside code too
         body = _SHORTCODE.sub(r"{{{<\1>}}}", body)
         lines.extend([body, ""])
     return lines
+
+
+def _nest_headings(text: str) -> str:
+    """
+    Move the headings in release notes down to nest under the release's `##` heading
+
+    The notes are parsed as GitHub parses them, so a `#` in code is not a heading. Each
+    heading is written with `#` marks after a blank line, since Pandoc, unlike GitHub, reads
+    a heading right after a paragraph as text. Headings in lists and quotes are unchanged.
+
+    Parameters
+    ----------
+    text
+        The Markdown text of a release's notes, with LF line ends.
+
+    Returns
+    -------
+    :
+        The notes with their headings nested.
+    """
+    source = text.split("\n")
+    lines = source.copy()
+    # Both `#` and `##` nest right under the release, but a `##` after a `#` belongs to it
+    shift = 1
+    # Text right above a table has no line number: the table's lines include it
+    blocks = [block for block in parse(text, extensions=("table",)).children if block.start_line]
+
+    for block, following in zip(blocks, [*blocks[1:], None], strict=False):
+        start = block.start_line - 1
+        end = following.start_line - 1 if following else len(source)
+        if block.type == NodeType.HEADING:
+            if marks := _ATX_MARKS.match(source[start]):
+                title = source[start][marks.end() :].rstrip(" \t")
+                # Pandoc, unlike GitHub, drops the last mark of a title such as `C#`
+                title = re.sub(r"(?<![\s#\\])(#*)#$", r"\1\\#", title)
+                # Pandoc reads a line of `-` or `=` right below as underlining this one, and
+                # `---` after a blank line as the start of metadata
+                if start + 1 < len(source) and _SETEXT_UNDERLINE.match(source[start + 1]):
+                    below = source[start + 1]
+                    lines[start + 1] = "\n***" if below.strip().startswith("---") else f"\n{below}"
+            else:
+                # Link definitions can come right before the text. Look for them in a few lines
+                # first, since the search parses the lines many times.
+                size = 20
+                while (
+                    count := leading_link_definitions(source[start : min(start + size, end)])
+                ) > size - 10:
+                    size *= 2
+                start += count
+                underline = next(
+                    i for i in range(start + 1, end) if _SETEXT_UNDERLINE.match(source[i])
+                )
+                title = " " + " ".join(line.strip(" \t") for line in source[start:underline])
+                title = re.sub(r"(?<!\\)#$", r"\\#", title)
+                lines[start + 1 : underline + 1] = [""] * (underline - start)
+            blank = "\n" if start and source[start - 1].strip(" \t") else ""
+            if block.heading_level == 1:
+                shift = 2
+            lines[start] = f"{blank}{'#' * min(block.heading_level + shift, 6)}{title}"
+        elif block.type == NodeType.HTML_BLOCK:
+            # Pandoc reads headings in HTML, such as `<details>`, that GitHub doesn't
+            for i in range(start, end):
+                lines[i] = re.sub(r"^(#{2,6})(?=[ \t]|$)", r"\1#", source[i])
+    return "\n".join(lines)
 
 
 def linkify_references(text: str, repo: Repository) -> str:
@@ -244,8 +313,9 @@ def _linkify_prose(text: str, repo: Repository) -> str:
     base = repo.url
 
     # Remove escapes first. They hide `@` and `#` from the patterns below and break
-    # Markdown rendering.
-    text = re.sub(r"\\([\\@#!'\"])", r"\1", text)
+    # Markdown rendering. Keep the escape of a `#` that isn't a reference, as in `\## Text`,
+    # which would become a heading.
+    text = re.sub(r"\\([\\@!'\"]|#(?=\d))", r"\1", text)
 
     # "gh issue #NNN" / "gh pr #NNN" (case-insensitive)
     if repo.provider == "github":

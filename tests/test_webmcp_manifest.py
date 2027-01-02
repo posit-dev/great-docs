@@ -185,7 +185,10 @@ def _site(tmp_path: Path) -> Root:
         _write(site_dir / path, content)
     for md in ["index.md", "user-guide/intro.md", "reference/Widget.md", "reference/cli/index.md"]:
         _write(site_dir / md, "# Page\n")
-    _write(site_dir / "changelog.md", "# Changelog\n\n## v1.2.0\n\nText.\n\n## v1.1.0 ##\n")
+    _write(
+        site_dir / "changelog.md",
+        "# Changelog\n\n## v1.2.0\n\n```md\n## Code\n```\n\n- ```md\n  text\n  ```\n\n## v1.1.0 ##\n",
+    )
     _write(site_dir / "llms.txt", "# example\n")
     _write(site_dir / ".well-known" / "agent-skills" / "index.json", '{"skills": []}')
     _write(
