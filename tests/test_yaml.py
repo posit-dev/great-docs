@@ -162,5 +162,8 @@ def test_front_matter_is_read_after_a_utf8_bom():
     assert front_matter.get("draft") is True
     assert body == "Body\n"
     assert set_front_matter_option(content, "toc", False) == (
-        "\ufeff---\ntitle: Hello\ndraft: true\ntoc: false\n---\nBody\n"
+        "---\ntitle: Hello\ndraft: true\ntoc: false\n---\nBody\n"
+    )
+    assert set_front_matter_option("\ufeffBody\n", "toc", False) == (
+        "---\ntoc: false\n---\n\nBody\n"
     )
