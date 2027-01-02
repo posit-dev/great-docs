@@ -13,6 +13,7 @@ from great_docs._builtin.directives._callouts import (
     join_content,
     render_callout,
 )
+from great_docs._source_refs import fenced_lines
 from great_docs.hooks import on_object_resolved
 from great_docs.pandoc.blocks import Div
 from great_docs.pandoc.components import Attr
@@ -88,13 +89,14 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
     if ".." not in text:
         return text
 
-    lines = text.splitlines()
+    lines, fenced = fenced_lines(text)
+    protected = _protected_lines(lines, fenced)
     converted: list[str] = []
     index = 0
 
     while index < len(lines):
         line = lines[index]
-        candidate = line.lstrip().startswith("..")
+        candidate = not protected[index] and line.lstrip().startswith("..")
         match = _DIRECTIVE_RE.match(line) if candidate else None
         if match is None or match.group("name") not in directives:
             converted.append(line)
@@ -138,6 +140,81 @@ def convert_rst_directives(text: str, directives: frozenset[str] = _RST_DIRECTIV
         converted.extend(indent + part if part else part for part in replacement.splitlines())
 
     return "\n".join(converted)
+
+
+def _protected_lines(lines: list[str], fenced: list[bool]) -> list[bool]:
+    """
+    Mark lines whose RST directives must stay as written
+
+    Directives inside Markdown fences, doctest examples and RST literal
+    blocks are examples, not markup to convert.
+    """
+    protected = list(fenced)
+    _mark_doctest_lines(lines, protected)
+    _mark_literal_lines(lines, protected)
+    return protected
+
+
+def _mark_doctest_lines(lines: list[str], protected: list[bool]) -> None:
+    """Mark doctest prompts and the example lines that follow them"""
+    index = 0
+    while index < len(lines):
+        if protected[index]:
+            index += 1
+            continue
+        stripped = lines[index].lstrip()
+        # A `...` line only continues an example, so alone it is prose
+        if not (stripped.startswith(">>> ") or stripped == ">>>"):
+            index += 1
+            continue
+        indent = len(lines[index]) - len(stripped)
+        protected[index] = True
+        index += 1
+        while index < len(lines) and not protected[index]:
+            current = lines[index]
+            current_stripped = current.lstrip()
+            if current_stripped and len(current) - len(current_stripped) >= indent:
+                protected[index] = True
+                index += 1
+            else:
+                break
+
+
+def _mark_literal_lines(lines: list[str], protected: list[bool]) -> None:
+    """Mark the indented body of an RST literal block introduced by `::`"""
+    index = 0
+    while index < len(lines):
+        if protected[index]:
+            index += 1
+            continue
+        line = lines[index]
+        stripped = line.rstrip()
+        if not stripped.endswith("::") or stripped.lstrip().startswith(".."):
+            index += 1
+            continue
+        opener_indent = len(line) - len(line.lstrip())
+        index += 1
+        while index < len(lines) and not lines[index].strip():
+            index += 1
+        while index < len(lines) and not protected[index]:
+            current = lines[index]
+            if not current.strip():
+                look = index
+                while look < len(lines) and not lines[look].strip():
+                    look += 1
+                if look < len(lines) and (
+                    len(lines[look]) - len(lines[look].lstrip()) > opener_indent
+                ):
+                    while index < look:
+                        protected[index] = True
+                        index += 1
+                    continue
+                break
+            if len(current) - len(current.lstrip()) > opener_indent:
+                protected[index] = True
+                index += 1
+            else:
+                break
 
 
 def _without_options(body_lines: list[str]) -> list[str]:
