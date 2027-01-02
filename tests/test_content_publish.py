@@ -334,6 +334,28 @@ def test_a_page_is_written_with_its_includes_and_rebased_links(tmp_path: Path, l
     )
 
 
+def test_a_published_page_drops_a_utf8_bom(tmp_path: Path, layout: Layout):
+    source = tmp_path / "user_guide/intro.qmd"
+    source.parent.mkdir()
+    source.write_bytes(b"\xef\xbb\xbf---\ntitle: Intro\n---\n\nBody\n")
+    destination = layout.build_dir / "user-guide/intro.qmd"
+
+    front_matter = publish.page(
+        source,
+        destination,
+        layout=layout,
+        pages=page_map(tmp_path, layout),
+        add_dates=stamp,
+        strip_prefix=True,
+        show_breadcrumbs=False,
+    )
+
+    assert front_matter.string("title") == "Intro"
+    assert destination.read_text(encoding="utf-8") == (
+        "---\ntitle: Intro\nbread-crumbs: false\n---\n\nBody\n<!-- dates of intro.qmd -->\n"
+    )
+
+
 def test_a_page_moved_to_the_homepage_has_no_dates(tmp_path: Path, layout: Layout):
     source = tmp_path / "user_guide/intro.qmd"
     source.parent.mkdir()

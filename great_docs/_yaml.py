@@ -207,9 +207,9 @@ def locate_front_matter(content: str) -> FrontMatterBlock | None:
     """
     Find and parse the front matter that opens a page
 
-    Front matter must start with `---` on the first line, optionally followed
-    by spaces or tabs, and ends at the next line beginning with `---`. A page
-    with leading blank lines has no front matter, as in Quarto.
+    Front matter must start with `---` on the first line, after any UTF-8 BOM,
+    optionally followed by spaces or tabs, and ends at the next line beginning
+    with `---`. A page with leading blank lines has no front matter, as in Quarto.
 
     Parameters
     ----------
@@ -300,8 +300,10 @@ def set_front_matter_option(content: str, key: str, value: bool | int | str) -> 
     -------
     :
         The page with `key` set to `value`. An existing `key` line is replaced, a new one is
-        appended to the block, and a page without front matter gains a block.
+        appended to the block, and a page without front matter gains a block. A UTF-8 BOM
+        is dropped, as Quarto doesn't read front matter after one.
     """
+    content = content.removeprefix(_UTF8_BOM)
     if isinstance(value, bool):
         yaml_value = "true" if value else "false"
     elif isinstance(value, str):
