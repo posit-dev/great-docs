@@ -22,6 +22,14 @@ class TestParseProgress:
             1, 42, "user-guide/overview.html"
         )
 
+    @pytest.mark.parametrize(
+        ("separator", "expected"),
+        [("\\", "guide/page.qmd"), ("/", r"guide\page.qmd")],
+    )
+    def test_normalizes_only_native_path_separators(self, separator, expected):
+        with patch("os.sep", separator):
+            assert quarto.parse_progress(r"[1/2] guide\page.qmd") == quarto.Progress(1, 2, expected)
+
     def test_double_digit(self):
         assert quarto.parse_progress("[ 12/42] reference/GT.html") == quarto.Progress(
             12, 42, "reference/GT.html"
