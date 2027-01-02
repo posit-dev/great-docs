@@ -81,7 +81,8 @@ def page(
             lambda text: rebase_references(text, source, target, layout=layout, pages=pages),
         )
         return front_matter
-    content = source.read_text(encoding="utf-8")
+    # Quarto doesn't read front matter after a UTF-8 BOM, so the copy drops it
+    content = source.read_text(encoding="utf-8-sig")
     content = code_includes.expand(
         content,
         source.parent,
