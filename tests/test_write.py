@@ -20,6 +20,14 @@ class TestMergeFrontmatter:
         with pytest.raises(ValueError, match="never closed"):
             merge_frontmatter(content, {"key": "val"})
 
+    def test_merge_keeps_front_matter_after_a_utf8_bom(self):
+        content = "\ufeff---\ntitle: Hello\n---\nBody\n"
+        result = merge_frontmatter(content, {"key": "val"})
+        assert "title: Hello" in result
+        assert "key: val" in result
+        assert result.endswith("Body\n")
+        assert result.count("---") == 2
+
 
 class TestInsertContents:
     def test_sentinel_in_dict_nested_in_list(self):
