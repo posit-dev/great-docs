@@ -497,7 +497,7 @@ def _render_page_with_quarto(
             return PageResult(
                 path=page_label,
                 status="error",
-                cells_checked=len(cells),
+                cells_checked=0,
                 message=f"Quarto render timed out after {render_limit}s",
             )
         except OSError as e:

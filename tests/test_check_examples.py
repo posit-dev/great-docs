@@ -1694,6 +1694,8 @@ class TestCheckExamplesOrchestrator:
         assert run.call_args.kwargs["timeout"] == 80
         assert result.pages[0].status == "error"
         assert result.pages[0].message == "Quarto render timed out after 80s"
+        # A page that never finished rendering has no checked or passed cells
+        assert (result.cells_checked, result.cells_passed) == (0, 0)
 
     @patch("great_docs._checks.examples._check_quarto_available", return_value=None)
     def test_render_bug_propagates(self, mock_quarto, tmp_path):
@@ -2000,6 +2002,21 @@ class TestCheckExamplesCLI:
         runner = CliRunner()
         result = runner.invoke(cli, ["check-examples", "--no-docstrings"])
         assert result.exit_code == 1
+
+    @pytest.mark.parametrize("options", [[], ["--json-output"]], ids=["console", "json"])
+    @patch("great_docs._checks.examples._check_quarto_available", return_value=None)
+    def test_cli_page_that_does_not_render_exit_code_1(
+        self, mock_quarto, tmp_path, monkeypatch, options
+    ):
+        """A page that Quarto cannot render fails the command, though no cell failed"""
+        monkeypatch.chdir(tmp_path)
+        self._write_qmd(tmp_path / "page.qmd", "```{python}\nx = 1\n```\n")
+        with patch(
+            "great_docs._checks.examples._render_page_with_quarto",
+            return_value=PageResult("page.qmd", "error", message="Quarto render failed"),
+        ):
+            result = CliRunner().invoke(cli, ["check-examples", "--no-docstrings", *options])
+        assert result.exit_code == 1, result.output
 
     def test_cli_quarto_not_found_exit_code_2(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
