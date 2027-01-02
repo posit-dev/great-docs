@@ -99,6 +99,14 @@ def test_rst_directive_in_a_doctest_example_remains_literal():
     assert convert_rst_directives(text) == text
 
 
+def test_rst_directive_after_prose_opening_with_an_ellipsis_is_converted():
+    text = "Wait for it\n... and more.\n.. note:: Real note."
+
+    assert convert_rst_directives(text) == (
+        "Wait for it\n... and more.\n::: {.callout-note}\nReal note.\n:::"
+    )
+
+
 def test_rst_directive_in_a_literal_block_remains_literal():
     text = "Example::\n\n    .. note:: keep me\n\nAfter."
 
