@@ -750,9 +750,9 @@ def _user_guide_text(user_guide: Mapping[str, Any]) -> str:
     -------
     :
         The combined page text, with a heading for each new section and a title heading for
-        each page that does not start with a heading. Missing pages and pages that cannot
-        be read or decoded are omitted. A page without a closed front matter block
-        retains its full source.
+        each page that does not start with a heading. Drafts, missing pages and pages that
+        cannot be read or decoded are omitted, and so is the heading of a section left
+        without pages. A page without a closed front matter block retains its full source.
     """
     lines: list[str] = []
     current_section = None
@@ -765,9 +765,9 @@ def _user_guide_text(user_guide: Mapping[str, Any]) -> str:
         if not file_path or not file_path.exists():
             continue
 
-        if section and section != current_section:
-            lines.append(f"\n## {section}\n")
-            current_section = section
+        metadata = guide_pages.read_front_matter(file_path)
+        if metadata is not None and metadata.get("draft") is True:
+            continue
 
         try:
             content = file_path.read_text(encoding="utf-8")
@@ -777,6 +777,10 @@ def _user_guide_text(user_guide: Mapping[str, Any]) -> str:
         front_matter = locate_front_matter(content)
         if front_matter is not None:
             content = content[front_matter.end :].lstrip()
+
+        if section and section != current_section:
+            lines.append(f"\n## {section}\n")
+            current_section = section
         if not content.strip().startswith("#"):
             lines.append(f"### {title}\n")
         lines += [content, ""]
