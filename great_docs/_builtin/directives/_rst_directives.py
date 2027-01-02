@@ -163,7 +163,8 @@ def _mark_doctest_lines(lines: list[str], protected: list[bool]) -> None:
             index += 1
             continue
         stripped = lines[index].lstrip()
-        if not (stripped.startswith(">>> ") or stripped == ">>>" or stripped.startswith("... ")):
+        # A `...` line only continues an example, so alone it is prose
+        if not (stripped.startswith(">>> ") or stripped == ">>>"):
             index += 1
             continue
         indent = len(lines[index]) - len(stripped)
