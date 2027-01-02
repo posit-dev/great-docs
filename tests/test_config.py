@@ -53,6 +53,11 @@ class TestConfigIsolation:
         cfg = write_config(tmp_project, "parser: google\n")
         assert cfg.parser == "google"
 
+    def test_loads_user_config_after_a_utf8_bom(self, tmp_project: Path):
+        (tmp_project / "great-docs.yml").write_bytes(b"\xef\xbb\xbfparser: google\n")
+        cfg = Config(tmp_project)
+        assert cfg.parser == "google"
+
     def test_yaml_error_prints_warning(self, tmp_project: Path, capsys):
         """Covers lines 167-168 (YAMLError handler)."""
         cfg = write_config(tmp_project, "invalid: [\nunmatched bracket")

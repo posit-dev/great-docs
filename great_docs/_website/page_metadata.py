@@ -128,9 +128,11 @@ def add_to_page(content: str, entries: dict[str, Any]) -> str:
     Returns
     -------
     :
-        The page with the entries prepended, creating front matter if needed.
+        The page with the entries prepended, creating front matter if needed. A UTF-8 BOM
+        is dropped, as Quarto doesn't read front matter after one.
     """
     block = format_yaml(entries).rstrip()
+    content = content.removeprefix("\ufeff")
     opening = FRONT_MATTER_OPENING.match(content)
     if opening is not None:
         return f"---\n{block}\n{content[opening.end() :]}"

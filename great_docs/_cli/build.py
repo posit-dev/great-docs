@@ -545,7 +545,7 @@ def _freeze_info(project_root: Path, persist_dir: Path, layout: Layout | None = 
         if not src_path.is_dir():
             continue
         for qmd_file in sorted(src_path.rglob("*.qmd")):
-            content = qmd_file.read_text(encoding="utf-8", errors="replace")
+            content = qmd_file.read_text(encoding="utf-8-sig", errors="replace")
             frontmatter = _extract_frontmatter(content)
             match = freeze_re.search(frontmatter) or exec_freeze_re.search(frontmatter)
             if match:

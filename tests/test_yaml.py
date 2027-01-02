@@ -151,3 +151,19 @@ def test_setting_an_option_keeps_dashes_inside_a_value():
     result = set_front_matter_option(content, "toc", False)
 
     assert result == "---\ntitle: A---B\ntoc: false\n---\nBody\n"
+
+
+def test_front_matter_is_read_after_a_utf8_bom():
+    content = "\ufeff---\ntitle: Hello\ndraft: true\n---\nBody\n"
+
+    front_matter, body = split_front_matter(content)
+
+    assert front_matter.string("title") == "Hello"
+    assert front_matter.get("draft") is True
+    assert body == "Body\n"
+    assert set_front_matter_option(content, "toc", False) == (
+        "---\ntitle: Hello\ndraft: true\ntoc: false\n---\nBody\n"
+    )
+    assert set_front_matter_option("\ufeffBody\n", "toc", False) == (
+        "---\ntoc: false\n---\n\nBody\n"
+    )
