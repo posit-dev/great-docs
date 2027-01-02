@@ -230,6 +230,28 @@ class TestTyperHelpers:
         # Typer matches an `Enum` choice by its value, not its name.
         assert options["--level"]["choices"] == ["low", "high"]
 
+    @pytest.mark.skipif(
+        tuple(int(part) for part in typer.__version__.split(".")[:2]) < (0, 29),
+        reason="Typer supports `tuple[X, ...]` from 0.29",
+    )
+    def test_extract_command_names_a_variadic_tuple_typer_type_by_its_items(self):
+        """Name a `tuple[X, ...]` option by the type of its items, as Typer treats it as a list"""
+        from great_docs._cliref.click import to_click_command
+
+        app = typer.Typer()
+
+        @app.command()
+        def load(sizes: Annotated[tuple[int, ...] | None, typer.Option()] = None):
+            """Load."""
+
+        @app.command()
+        def other():
+            """Other."""
+
+        info = cli_click.extract_command(to_click_command(app).commands["load"], "load")
+
+        assert info["options"][0]["type"] == "INT"
+
 
 # ---------------------------------------------------------------------------
 # Discovery and extraction

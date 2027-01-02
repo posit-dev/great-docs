@@ -95,7 +95,7 @@ class ConfigError(ValueError):
 def read_user_settings(path: Path, *, report: Callable[[str], None]) -> ConfigDict:
     """Read authored settings and report unreadable or non-mapping configuration"""
     try:
-        with open(path, encoding="utf-8") as file:
+        with open(path, encoding="utf-8-sig") as file:
             value = read_yaml(file)
     except FileNotFoundError:
         return {}
